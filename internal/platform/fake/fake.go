@@ -43,6 +43,10 @@ type Platform struct {
 	secrets   *Secrets
 	paths     *Paths
 
+	// A11y is the scriptable accessibility tree behind the platform's
+	// platform.Accessibility and platform.PointerClick methods.
+	A11y *Accessibility
+
 	mu       sync.Mutex
 	controls []string
 	// ControlErr, if set, is returned by the volume and media methods.
@@ -74,6 +78,7 @@ func New(cfg registry.Config) (*Platform, error) {
 		service:   &Service{},
 		secrets:   &Secrets{m: map[string]string{}},
 		paths:     &Paths{Root: opts.Root},
+		A11y:      NewAccessibility(),
 	}, nil
 }
 

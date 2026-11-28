@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-11-25
 - Amends: 0003, 0006
+- Amended by: 0046
 
 ## Context
 Design §6 sketches the core interfaces. Writing them as Go (S0-02) turned up a few points where the sketch had to be filled in or bent:
@@ -25,3 +26,12 @@ Design §6 sketches the core interfaces. Writing them as Go (S0-02) turned up a 
 - Callers of `Chat` and `Speak` must always `Close` the stream; `llm.Collect` and `audio.ReadAll` cover the common "read it all" case.
 - Options structs use `json` tags until the config package (S0-03) decides how TOML tables are decoded; it only has to implement `registry.Config`.
 - The interfaces are small enough to change freely while everything is in `internal/`; later changes get a new ADR.
+
+## Amendment (ADR-0046)
+`platform.Accessibility` (`internal/platform/accessibility.go`) is a new optional extension of `Platform`, found by type assertion like `SystemInfo`, and `platform.PointerClick` is a second, separate optional interface for the pointer grant. The shape follows this ADR's rules and adds:
+- **Elements with capabilities, not AT-SPI.** An `Element` has an opaque `ElementRef`, a small portable `Role` set, `State` and `Capability` bit sets (`CapText`, `CapEditableText`, `CapAction`, `CapComponent`, `CapValue`, `CapSelection`), bounds in window coordinates, the window's bounds when known, and `Sensitive`. No bus names, object paths or role numbers cross the interface.
+- **Rune offsets.** Every text offset and `TextRange` is in code points. Backends convert from UTF-16 (UI Automation, macOS) or characters (AT-SPI) with `RuneToUTF16`, `UTF16ToRune`, `RuneToByte`, `ByteToRune` and `SliceRunes`. An offset outside the text returns `ErrRange`; nothing is clamped silently.
+- **Errors.** An operation the element cannot do wraps `ErrUnsupported`; a stale ref wraps `ErrNotFound`, never a stale success. New `ErrSensitive`: every operation on a `Sensitive` element is refused (ADR-0046 section 9.1), and `Focused` reports such an element with an empty name so dictation can say "that's a password field". `Actionable` never lists one.
+- **Events are focus and window only.** `Subscribe` has no text, caret or key event, by design.
+- **Bounded walks.** `Actionable` takes a size and time budget and reports `Truncated`.
+- **A fake** (`fake.Platform.A11y`) is an in-memory scriptable tree that enforces the same rules, with an app-undo stand-in, and is what the tools and grammar are tested against. The interface and fake have no OS-specific code, so the existing `cross` CI job builds them for Windows and macOS.
