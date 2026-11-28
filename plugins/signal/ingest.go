@@ -113,7 +113,7 @@ func (s *store) ingest(params json.RawMessage) (from who, incoming bool) {
 		}
 	case env.SyncMessage != nil && env.SyncMessage.SentMessage != nil:
 		sm := env.SyncMessage.SentMessage
-		t := sm.dataMessage.text()
+		t := sm.text()
 		num := sm.DestinationNumber
 		if num == "" {
 			num = sm.Destination
