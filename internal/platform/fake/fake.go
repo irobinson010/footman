@@ -57,6 +57,13 @@ type Platform struct {
 	SysStatus platform.SystemStatus
 	SysErr    error
 	StatusTop int
+	// WatchErr, if set, is returned by WatchNotifications; DNDErr by
+	// DoNotDisturb.
+	WatchErr, DNDErr error
+
+	watchers    []*watcher
+	watchStarts int
+	dnd         bool
 }
 
 // New builds a Platform from cfg (key "root": the directory under which Paths

@@ -434,8 +434,11 @@ func TestFastPathVolumeMedia(t *testing.T) {
 func TestFastRulesDeclareAct(t *testing.T) {
 	for _, rule := range core.DefaultFastRules(map[string]string{"Docs": "https://go.dev"}) {
 		want := plugins.Act
-		if rule.Name == "forget" {
+		switch rule.Name {
+		case "forget":
 			want = plugins.Read // it only clears Footman's own memory
+		case "notifications", "notifications_offer":
+			want = plugins.Read // they read the inbox aloud to the owner (ADR-0054)
 		}
 		if rule.Permission != want {
 			t.Errorf("rule %s permission = %v, want %v", rule.Name, rule.Permission, want)

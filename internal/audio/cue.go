@@ -45,6 +45,18 @@ func MissCue(rate int) Clip {
 	})
 }
 
+// NotifyChime returns the sound for a notification arriving
+// (notifications.announce = "chime"): two soft falling notes, a little
+// brighter than MissCue and unlike WakeEarcon, so it is not taken for the wake
+// word being heard. 260 ms in all, peak 0.15. It is generated, so there is no
+// sound file to ship.
+func NotifyChime(rate int) Clip {
+	return cue(rate, []blip{
+		{freq: 1175, dur: 110 * time.Millisecond, gain: 0.15},
+		{freq: 880, dur: 140 * time.Millisecond, gain: 0.15},
+	})
+}
+
 // cue renders notes one after another, with cueGap of silence between them,
 // as mono float samples at rate (CueRate if it is not positive).
 func cue(rate int, notes []blip) Clip {

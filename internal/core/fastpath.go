@@ -25,10 +25,15 @@ type FastRule struct {
 	// Name identifies the rule in events and logs.
 	Name string
 	// Permission is the level of what the rule does (design §29). Every
-	// built-in rule is Act, except forget, which is Read.
+	// built-in rule is Act, except forget and the rules that read the
+	// notification inbox aloud, which are Read.
 	Permission plugins.Permission
 	// Match recognizes the command.
 	Match func(text string) (FastAction, bool)
+	// When, if set, says whether the rule applies at all right now, such as
+	// "read it" only while an announcement waits for an answer. A rule it
+	// rejects is skipped before Match runs.
+	When func(p *Pipeline) bool
 }
 
 // DefaultSites maps spoken site names to URLs for "open <site>".
@@ -228,7 +233,7 @@ func DefaultFastRules(sites map[string]string) []FastRule {
 	for k, v := range sites {
 		all[dictation.Norm(k)] = v
 	}
-	return []FastRule{DictationRule(), OpenRule(all), VolumeRule(), MediaRule(), ForgetRule()}
+	return []FastRule{DictationRule(), OpenRule(all), VolumeRule(), MediaRule(), ForgetRule(), NotificationOfferRule(), NotificationsRule(), NotificationsClearRule()}
 }
 
 // fillers are words people start a command with that change nothing, as in

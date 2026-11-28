@@ -48,6 +48,23 @@ func TestCues(t *testing.T) {
 	}
 }
 
+// The notification chime is a quiet, faded cue, and not the wake earcon.
+func TestNotifyChime(t *testing.T) {
+	c := audio.NotifyChime(audio.CueRate)
+	if d := c.Duration(); d < 200*time.Millisecond || d > 320*time.Millisecond {
+		t.Errorf("lasts %v, want about 260 ms", d)
+	}
+	if p := peak(c); p < 0.05 || p > 0.2 {
+		t.Errorf("peak %.3f, want a quiet cue", p)
+	}
+	if first, last := math.Abs(float64(c.Samples[0])), math.Abs(float64(c.Samples[len(c.Samples)-1])); first > 0.005 || last > 0.005 {
+		t.Errorf("starts at %.4f and ends at %.4f, want ~0", first, last)
+	}
+	if c.Samples[100] == audio.WakeEarcon(audio.CueRate).Samples[100] {
+		t.Error("the chime sounds the same as the wake earcon")
+	}
+}
+
 func TestCueRate(t *testing.T) {
 	if c := audio.WakeEarcon(16000); c.Format.SampleRate != 16000 || c.Duration() < 140*time.Millisecond {
 		t.Errorf("16 kHz earcon: %+v, %v", c.Format, c.Duration())

@@ -174,7 +174,11 @@ func (p *Pipeline) converse(ctx context.Context, id uint64, text string) (string
 			p.setState(id, RunningTool)
 			res, how := p.runTool(ctx, tools[call.Name], call, untrusted)
 			untrusted, ownUntrusted = untrusted || res.Untrusted, ownUntrusted || res.Untrusted
-			bus.Publish(p.d.Bus, ToolCalled, ToolRan{Turn: id, Name: call.Name, Args: call.Args, Result: res.Text, IsError: res.IsError, Confirmation: how})
+			shown := res.Text
+			if res.Private {
+				shown = privateNote // personal text goes to the AI, never to the log (ADR-0054)
+			}
+			bus.Publish(p.d.Bus, ToolCalled, ToolRan{Turn: id, Name: call.Name, Args: call.Args, Result: shown, IsError: res.IsError, Confirmation: how})
 			msgs = append(msgs, llm.Message{Role: llm.ToolResult, ToolCallID: call.ID, Text: res.Text, IsError: res.IsError})
 		}
 		if err := ctx.Err(); err != nil {
@@ -278,6 +282,9 @@ func (p *Pipeline) allTools() []plugins.Tool {
 	}
 	if _, ok := p.d.Platform.(platform.SystemInfo); ok {
 		builtin = append(builtin, systemStatusTool{p})
+	}
+	if p.notificationsOn() {
+		builtin = append(builtin, listNotificationsTool{p})
 	}
 	for _, t := range builtin {
 		if !have[t.Spec().Name] {

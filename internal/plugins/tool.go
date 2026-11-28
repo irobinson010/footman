@@ -119,6 +119,11 @@ type Result struct {
 	// every outward or destructive action in that task needs confirmation
 	// (design §29).
 	Untrusted bool `json:"untrusted,omitempty"`
+	// Private marks personal content, such as the text of notifications
+	// (ADR-0053), that goes to the AI and the user but is never recorded:
+	// the action log and the API's tool events carry a placeholder in its
+	// place.
+	Private bool `json:"private,omitempty"`
 }
 
 // Tool is one action Footman can take: a built-in tool or one exposed by a

@@ -251,6 +251,40 @@ type Outcome struct {
 	Err string
 }
 
+// InboxChange is published when a notification is kept in the inbox
+// (ADR-0054). It carries no text, so it can be logged.
+type InboxChange struct {
+	// Source is where the notification came from, such as "Teams".
+	Source string `json:"source"`
+	// Total and Unread count the messages kept now.
+	Total  int `json:"total"`
+	Unread int `json:"unread"`
+}
+
+// Announcement results (Announced.Result).
+const (
+	// AnnouncedSpoken: "New Teams message from Sam Lee. Read it?" was said.
+	AnnouncedSpoken = "spoken"
+	// AnnouncedRead: the messages were read out in full.
+	AnnouncedRead = "read"
+	// AnnouncedChime: the chime played.
+	AnnouncedChime = "chime"
+	// AnnouncedSkipped: nothing was said, for Reason.
+	AnnouncedSkipped = "skipped"
+)
+
+// Announced is published when a burst of notifications has been announced or
+// passed over. It carries no text, so it can be logged.
+type Announced struct {
+	// Result is one of the Announced constants.
+	Result string `json:"result"`
+	// Reason is why nothing was said: "quiet" (quiet mode), "quiet_hours",
+	// "muted", "do_not_disturb", "no_voice" or "off".
+	Reason string `json:"reason,omitempty"`
+	// Count is how many messages the burst held.
+	Count int `json:"count"`
+}
+
 // Failure is published when handling an utterance fails.
 type Failure struct {
 	Turn  uint64
@@ -283,4 +317,10 @@ var (
 	SettingChanged = bus.NewTopic[SettingChange]("settings.changed")
 	// JobUpdated carries progress of background jobs.
 	JobUpdated = bus.NewTopic[JobEvent]("jobs.update")
+	// InboxChanged reports a notification arriving in the inbox
+	// (ADR-0054), with counts only: never the text.
+	InboxChanged = bus.NewTopic[InboxChange]("notifications.inbox")
+	// InboxAnnounced reports what became of arriving notifications: they
+	// were announced, or why they were not (ADR-0054). No text.
+	InboxAnnounced = bus.NewTopic[Announced]("notifications.announced")
 )

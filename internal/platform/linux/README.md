@@ -12,6 +12,7 @@ windows (KDE), clipboard, audio and the systemd user service.
 | Input: layout | `Typeable` (a `dictation.Layout`) reads the xkb keymap the compositor sends; `input_keysyms_table.go` is generated from `xkbcommon-keysyms.h` (`go generate`) |
 | Launcher | `xdg-open` for URLs and files; `gio launch` (or `gtk-launch`) for apps, found by `.desktop` ID or name |
 | Notifier | `org.freedesktop.Notifications` over D-Bus, with action buttons. `SetTray` is a stub |
+| Notifications (other apps') | `platform.Notifications` and `platform.DoNotDisturb` (ADR-0054). A bus monitor on its own connection (`BecomeMonitor`, rule: `Notify` method calls only; nothing else is ever sent), parsed into app, desktop entry, summary and body (markup stripped), urgency and the web site a browser names. Do Not Disturb is a read-only `Inhibited` property read (Plasma). Only used when `notifications.enabled` is on. Not run against the real bus in tests |
 | Paths | XDG folders: `~/.config/footman`, `~/.local/share/footman`, `~/.cache/footman`, `$XDG_RUNTIME_DIR` |
 | Secrets | Secret Service (`org.freedesktop.secrets`): KWallet or gnome-keyring. A clear `ErrNoKeyring` if none is running |
 | Windows | KWin scripting over D-Bus (KDE Plasma only; `ErrUnsupported` elsewhere) |

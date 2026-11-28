@@ -192,6 +192,15 @@ type Config struct {
 	// the clip bank. Nil means none. (The start of a session is already
 	// marked by the acknowledgement clip.)
 	StopCue AckSource
+	// NotifyChime is the sound for notifications.announce = "chime"
+	// (ADR-0054); none means that mode is silent.
+	NotifyChime audio.Clip
+	// NotifySettle, NotifyMaxWait and NotifyRetry time the announcement of
+	// arriving notifications: how long after the latest one to wait for more
+	// of a burst, the longest to wait in all, and how often to try again while
+	// Footman is busy (defaults DefaultNotifySettle, DefaultNotifyMaxWait and
+	// DefaultNotifyRetry).
+	NotifySettle, NotifyMaxWait, NotifyRetry time.Duration
 }
 
 // Pipeline is the voice pipeline state machine. Create one with New, drive it
@@ -252,11 +261,12 @@ type Pipeline struct {
 	hotkeyErrs map[string]string // hotkeys that could not be registered
 	jobSeq     int
 	jobs       map[string]jobs.Job
-	persona    Persona   // voice, system prompt and lines (SetPersona)
-	system     string    // facts about the computer for the AI, or "" (SetSystemContext)
-	webSearch  bool      // offer the AI web search, when the provider has it (SetWebSearch)
-	fu         followUp  // the follow-up window and what goes with it (followup.go)
-	mem        shortTerm // the AI's conversation across commands (memory.go)
+	persona    Persona     // voice, system prompt and lines (SetPersona)
+	system     string      // facts about the computer for the AI, or "" (SetSystemContext)
+	webSearch  bool        // offer the AI web search, when the provider has it (SetWebSearch)
+	fu         followUp    // the follow-up window and what goes with it (followup.go)
+	mem        shortTerm   // the AI's conversation across commands (memory.go)
+	nf         notifyState // the notification inbox and its announcements (notify.go)
 }
 
 // New builds a pipeline in the Idle state.
@@ -340,6 +350,7 @@ func New(d Deps, cfg Config) (*Pipeline, error) {
 		jobs:    map[string]jobs.Job{},
 		persona: Persona{Voice: cfg.Voice, System: cfg.System},
 		fu:      followUp{enabled: cfg.FollowUp, timeout: cfg.FollowUpTimeout},
+		nf:      newNotifyState(cfg.Now),
 	}
 	pl.setContextLocked(cfg.ContextTurns, cfg.ContextTTL)
 	return pl, nil
@@ -849,6 +860,8 @@ func (p *Pipeline) command(ctx context.Context, id uint64, text string, ended ti
 	typed, _ := ctx.Value(typedKey{}).(bool)
 	silent := new(bool)
 	ctx = context.WithValue(ctx, silentKey{}, silent)
+	flags := new(replyFlags)
+	ctx = context.WithValue(ctx, replyFlagsKey{}, flags)
 	var sp *speaker
 	if p.shouldSpeak(typed) {
 		sp = p.newSpeaker(ctx, id)
@@ -879,7 +892,7 @@ func (p *Pipeline) command(ctx context.Context, id uint64, text string, ended ti
 		return handler, err
 	}
 	rerr := p.reply(ctx, id, reply)
-	if rerr == nil && sp != nil && ctx.Err() == nil && endsWithQuestion(reply) {
+	if rerr == nil && sp != nil && ctx.Err() == nil && !flags.noFollowUp && endsWithQuestion(reply) {
 		// Footman asked something aloud: listen for the answer (ADR-0047).
 		p.openFollowUp(ctx, false)
 	}
@@ -891,6 +904,9 @@ func (p *Pipeline) command(ctx context.Context, id uint64, text string, ended ti
 func (p *Pipeline) act(ctx context.Context, id uint64, text string) (reply, handler string, err error) {
 	match := stripFillers(text)
 	for _, rule := range p.cfg.FastRules {
+		if rule.When != nil && !rule.When(p) {
+			continue
+		}
 		run, ok := rule.Match(match)
 		if !ok {
 			continue
@@ -910,6 +926,9 @@ func (p *Pipeline) act(ctx context.Context, id uint64, text string) (reply, hand
 		}
 		reply, err := run(ctx, p)
 		ev := FastPathRan{Turn: id, Rule: rule.Name, Reply: reply, Confirmation: how}
+		if f, _ := ctx.Value(replyFlagsKey{}).(*replyFlags); f != nil && f.private {
+			ev.Reply = privateNote // personal text is spoken, never recorded (ADR-0054)
+		}
 		if err != nil {
 			ev.Err = err.Error()
 		}

@@ -39,6 +39,13 @@ func TestVoiceChangeTightenLoosen(t *testing.T) {
 		{"ai.web_search", true, false, VoiceAllowed},
 		{"ai.web_search", false, true, VoiceNeedsClick},
 		{"ai.web_search", true, true, VoiceAllowed},
+		// The notification inbox is switched on and styled by voice, as the
+		// owner asked (ADR-0054); which apps it covers is a click.
+		{"notifications.enabled", false, true, VoiceAllowed},
+		{"notifications.announce", "sender", "full", VoiceAllowed},
+		{"notifications.quiet_hours", "", "22:00-07:00", VoiceAllowed},
+		{"notifications.apps", list(), list("Teams"), VoiceNeedsClick},
+		{"notifications.keep", int64(50), int64(500), VoiceNeedsClick},
 		// user.location is plain text the user may say.
 		{"user.location", "", "Raleigh", VoiceAllowed},
 		// Context: removing items tightens, adding loosens.

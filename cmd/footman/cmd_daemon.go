@@ -21,6 +21,7 @@ import (
 	"github.com/irobinson010/footman/internal/core"
 	"github.com/irobinson010/footman/internal/dictation"
 	"github.com/irobinson010/footman/internal/filefind"
+	"github.com/irobinson010/footman/internal/inbox"
 	"github.com/irobinson010/footman/internal/install"
 	"github.com/irobinson010/footman/internal/jobs"
 	"github.com/irobinson010/footman/internal/llm"
@@ -364,6 +365,32 @@ func runDaemon(ctx context.Context, o daemonOptions, logw io.Writer) (err error)
 			logf("%s", outcomeLine(ev.Data))
 		}
 	})
+	// Notifications (ADR-0054): only counts are logged, never the text.
+	inboxes := bus.Subscribe(b, core.InboxChanged, 64)
+	defer inboxes.Close()
+	bg.Go(func() {
+		for ev := range inboxes.C() {
+			logf("notification from %s kept (%d kept, %d unread)", ev.Data.Source, ev.Data.Total, ev.Data.Unread)
+		}
+	})
+	announced := bus.Subscribe(b, core.InboxAnnounced, 64)
+	defer announced.Close()
+	bg.Go(func() {
+		for ev := range announced.C() {
+			a := ev.Data
+			if a.Reason != "" {
+				logf("notifications: %d not announced (%s)", a.Count, a.Reason)
+			} else {
+				logf("notifications: %d announced (%s)", a.Count, a.Result)
+			}
+		}
+	})
+	applyNotifications := func(c *config.Config) {
+		if err := p.SetNotifications(notifyConfig(c)); err != nil {
+			logf("notifications are on but cannot be watched here: %v", err)
+		}
+	}
+	applyNotifications(cfg)
 
 	// Pick up edits to the config file (by hand, config.set or voice): the
 	// reply policy and the persona apply at once; other pipeline settings
@@ -381,6 +408,7 @@ func runDaemon(ctx context.Context, o daemonOptions, logw io.Writer) (err error)
 			p.SetDictation(dictationConfig(c))
 			p.SetFollowUp(c.Bool("speech.followup.enabled"), followUpTimeout(c))
 			p.SetContext(contextTurns(c), contextTTL(c))
+			applyNotifications(c)
 			p.SetEarcon(c.Bool("speech.wake.earcon"))
 			p.SetWakeDebug(c.Bool("speech.wake.debug"))
 			personas.apply(c)
@@ -632,6 +660,7 @@ func pipelineConfig(cfg *config.Config) core.Config {
 		VerifyWake:      cfg.Bool("speech.wake.verify"),
 		Quiet:           cfg.Bool("replies.quiet"),
 		Earcon:          audio.WakeEarcon(audio.CueRate),
+		NotifyChime:     audio.NotifyChime(audio.CueRate),
 		MissCue:         audio.MissCue(audio.CueRate),
 		NoEarcon:        !cfg.Bool("speech.wake.earcon"),
 		WakeDebug:       cfg.Bool("speech.wake.debug"),
@@ -686,6 +715,23 @@ func followUpTimeout(cfg *config.Config) time.Duration {
 		return core.DefaultFollowUpTimeout
 	}
 	return d
+}
+
+// notifyConfig maps the notifications.* keys (ADR-0054). The retention is
+// validated as a duration; a bad one falls back to the default.
+func notifyConfig(cfg *config.Config) core.NotifyConfig {
+	keepFor, err := time.ParseDuration(cfg.String("notifications.keep_for"))
+	if err != nil || keepFor <= 0 {
+		keepFor = inbox.DefaultTTL
+	}
+	return core.NotifyConfig{
+		Enabled:    cfg.Bool("notifications.enabled"),
+		Announce:   cfg.String("notifications.announce"),
+		Apps:       cfg.Strings("notifications.apps"),
+		QuietHours: cfg.String("notifications.quiet_hours"),
+		Max:        int(cfg.Int("notifications.keep")),
+		Retention:  keepFor,
+	}
 }
 
 // contextTurns is ai.context.turns: how many exchanges the AI remembers.

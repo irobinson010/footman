@@ -57,3 +57,4 @@ Each significant decision is recorded here, numbered and never deleted. A change
 | [0051](0051-faster-first-spoken-word.md) | Faster first spoken word: low effort, key and connection warm-up, early first clause | Accepted |
 | [0052](0052-short-term-conversation-memory.md) | Short-term conversation memory | Accepted |
 | [0053](0053-plugin-host-core.md) | Plugin host core: manifest, stdio MCP, lazy start, gated dev plugins | Accepted |
+| [0054](0054-notification-inbox.md) | Notification inbox: read and announce other apps' notifications | Accepted |
