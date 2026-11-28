@@ -167,7 +167,7 @@ func (s *server) logLine(l string) {
 	if err != nil {
 		return
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	_, _ = fmt.Fprintln(f, l)
 }
 

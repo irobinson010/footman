@@ -206,7 +206,7 @@ func runDaemon(ctx context.Context, o daemonOptions, logw io.Writer) (err error)
 	if err != nil {
 		return err
 	}
-	defer plugs.Close()
+	defer func() { _ = plugs.Close() }()
 	if err := plugs.Load(ctx); err != nil {
 		logf("plugins: %v", err)
 	}
