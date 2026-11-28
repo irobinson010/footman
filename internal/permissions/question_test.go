@@ -19,6 +19,9 @@ func TestQuestion(t *testing.T) {
 		{"open", `{"command":"open youtube."}`, "Shall I open youtube?"},
 		{"delete_file", `{"path":"/tmp/x"}`, "Shall I go ahead with delete file?"},
 		{"send_email", ``, "Shall I go ahead with send email?"},
+		{"signal__send_message", `{"contact":"Kate","text":"running  late\nsee you soon"}`, "Send to Kate: running late see you soon?"},
+		{"signal__reply", `{"text":"on my way"}`, "Send this reply: on my way?"},
+		{"signal__reply", `{"contact":"Sam Lee","text":"ok"}`, "Send to Sam Lee: ok?"},
 	} {
 		if got := permissions.Question(c.name, json.RawMessage(c.args)); got != c.want {
 			t.Errorf("Question(%s, %s) = %q, want %q", c.name, c.args, got, c.want)

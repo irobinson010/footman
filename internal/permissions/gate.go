@@ -175,6 +175,14 @@ func Question(name string, args json.RawMessage) string {
 	if name == "start_dictation" {
 		return "Shall I start dictation?"
 	}
+	// A message to someone is read back whole, so the user hears exactly
+	// what will go out and to whom (a messaging plugin's send tools).
+	switch text := spokenText(str("text")); {
+	case text != "" && str("contact") != "":
+		return "Send to " + str("contact") + ": " + text + "?"
+	case text != "" && strings.HasSuffix(name, "reply"):
+		return "Send this reply: " + text + "?"
+	}
 	switch {
 	case str("url") != "":
 		return "Shall I open " + spokenHost(str("url")) + "?"
@@ -186,6 +194,16 @@ func Question(name string, args json.RawMessage) string {
 		return "Shall I do this: " + strings.TrimRight(str("action"), ".!? ") + "?"
 	}
 	return "Shall I go ahead with " + strings.ReplaceAll(name, "_", " ") + "?"
+}
+
+// spokenText is message text made fit to read aloud: one line, at most 500
+// characters (the full text is always in the click prompt's detail).
+func spokenText(s string) string {
+	s = strings.Join(strings.Fields(s), " ")
+	if r := []rune(s); len(r) > 500 {
+		return string(r[:500]) + "..."
+	}
+	return s
 }
 
 // spokenHost is the host of a URL without "www.", or the text itself when it

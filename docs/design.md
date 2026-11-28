@@ -513,6 +513,11 @@ Annotations are hints from the plugin, so they can only be trusted as far as the
 - **Tools the AI sees:** `<plugin>__<tool>`, never below Act, results always untrusted, and (until approval exists) `AlwaysConfirm`, which makes the gate ask even when the policy is `auto`.
 - **Where Teams would plug in (not built):** core-mediated `footman/` extensions announced in the handshake, namely window and app detection for desktop app versus Brave web app, the accessibility layer for acting on the screen, notifications and confirmation for the device-code prompt, and a secrets method limited to the plugin's own keys; Microsoft Graph itself is plain HTTP in the plugin under its `network` permission. See ADR-0053 section 8.
 
+### Built: the Signal plugin (ADR-0055)
+- `plugins/signal/`: a first-party plugin over signal-cli's JSON-RPC mode, linked to the owner's phone as a secondary device. Tools `list_contacts` and `read_messages` (Read) and `send_message` and `reply` (Outward). Messages are cached in memory only, for what arrives while it runs; signal-cli keeps its own store.
+- Names are matched by whole words, prefix and sound-alike spelling; two matches is a question to the user. Sending takes saved contacts and whole-word matches only, so the confirmation ("Send to Kate: ...?", ADR-0047) names a person the user actually said.
+- Setup and the privacy model are in `plugins/signal/README.md`.
+
 ### Decided
 - **Install by URL** to start. A community plugin index repo comes later.
 - **Event access** is allowed, but only with the explicit `events` permission approved at install.

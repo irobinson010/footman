@@ -1,0 +1,52 @@
+# The Signal plugin (ADR-0055). Build it first:
+#   go build -o plugins/signal/bin/signal-plugin ./plugins/signal
+# Then read README.md for installing and linking signal-cli.
+
+[plugin]
+id = "signal"
+name = "Signal"
+version = "0.1.0"
+description = "Read and send Signal messages by voice through signal-cli, linked as a secondary device"
+license = "Apache-2.0"
+footman = ">=0.1"
+
+[run]
+# Options (until the install flow can pass plugin config, they live here):
+#   --signal-cli PATH   the signal-cli program (default: "signal-cli" on PATH, then ~/.local/bin/signal-cli)
+#   --account +NUMBER   the linked number (optional when only one account is linked)
+#   --data-dir DIR      signal-cli's data folder (default: ~/.local/share/signal-cli)
+#   --notify            say who a new message is from (needs the core's footman/notify)
+command = ["./bin/signal-plugin"]
+# signal-cli only delivers messages while it is running, and the plugin keeps
+# them in memory, so a long idle time keeps what arrived since the last call.
+# Messages that arrive after the plugin stops wait on Signal's servers and are
+# delivered at the next start.
+idle_timeout = "24h"
+platforms = ["linux", "darwin"]
+
+[permissions]
+# What signal-cli, which the plugin starts, connects to.
+network = ["chat.signal.org", "storage.signal.org", "cdn.signal.org", "cdn2.signal.org", "cdn3.signal.org", "svr2.signal.org"]
+# signal-cli's own data folder (keys and its message store). Messages are
+# never written anywhere else by the plugin.
+filesystem = { read = ["~/.local/share/signal-cli"], write = ["~/.local/share/signal-cli"] }
+sandbox = "auto"
+
+# Reading is Read. Sending is Outward: the core asks "Send to <name>: <text>?"
+# and a spoken yes is enough. Until plugin approval exists the host raises
+# every plugin tool to at least Act and always confirms (ADR-0053).
+[[tools]]
+name = "list_contacts"
+permission = "read"
+
+[[tools]]
+name = "read_messages"
+permission = "read"
+
+[[tools]]
+name = "send_message"
+permission = "outward"
+
+[[tools]]
+name = "reply"
+permission = "outward"
