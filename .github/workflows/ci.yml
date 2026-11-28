@@ -32,6 +32,9 @@ jobs:
         with:
           go-version-file: go.mod
       - run: go test ./...
+      # The AT-SPI probe spike is its own module; its tests use a fake bus.
+      - run: go vet ./... && go test ./...
+        working-directory: spikes/atspi
 
   # The real speech engines (ADR-0027): whisper.cpp built for the CPU
   # (cached), sherpa-onnx from its Go module, and a short real transcription
