@@ -1,0 +1,284 @@
+// Package host runs plugins: it launches them as child processes, speaks MCP
+// to them over stdio (design §26, ADR-0053), caches what they offer, and
+// exposes their tools through the plugins.Tool interface, so the permission
+// gate and the AI see them like any built-in tool.
+//
+// Until install and approval exist (P-02), only plugins in a development
+// folder that the config names are loaded, and every plugin tool needs
+// confirmation (ADR-0053).
+package host
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/irobinson010/footman/internal/plugins"
+	"github.com/irobinson010/footman/internal/plugins/manifest"
+)
+
+// Defaults for the zero values in Config.
+const (
+	DefaultStartTimeout = 15 * time.Second
+	DefaultCallTimeout  = 60 * time.Second
+	DefaultStopGrace    = 3 * time.Second
+	DefaultBackoffBase  = time.Second
+	DefaultBackoffMax   = time.Minute
+	DefaultStableAfter  = time.Minute
+	DefaultMaxCrashes   = 3
+	DefaultMaxResult    = 64 << 10
+)
+
+// Config says what to load and how patient to be. The zero value of every
+// timing field means its default.
+type Config struct {
+	// DevDir holds one folder per plugin (DevDir/<id>/footman.toml). Only
+	// plugins listed in Enabled are loaded from it.
+	DevDir  string
+	Enabled []string
+	// StateDir keeps each plugin's data folder and tool cache:
+	// StateDir/<id>/data and StateDir/<id>/tools.json.
+	StateDir string
+	// CoreVersion is this Footman's version, checked against a manifest's
+	// `footman` range and sent to plugins.
+	CoreVersion string
+
+	// ExtraEnv is added to every plugin's environment ("KEY=value"). It is
+	// the hook P-02 uses to inject a plugin's own config; tests use it too.
+	ExtraEnv []string
+
+	// Logf writes to the journal; every plugin line carries "plugin <id>:".
+	Logf func(format string, args ...any)
+	// Notify tells the user something, such as a plugin being switched off.
+	Notify func(text string)
+	// Progress receives MCP progress notifications for running calls.
+	Progress func(Progress)
+
+	StartTimeout time.Duration // initialize and tools/list
+	CallTimeout  time.Duration // one tools/call
+	StopGrace    time.Duration // between the steps of a stop
+	BackoffBase  time.Duration // wait after the first crash; doubles each time
+	BackoffMax   time.Duration
+	StableAfter  time.Duration // a process this old that crashes starts the count again
+	MaxCrashes   int           // consecutive crashes before the plugin is switched off
+	MaxResult    int           // bytes of text kept from one result
+
+	// GOOS overrides the platform check (tests).
+	GOOS string
+}
+
+// Progress is an MCP progress notification for a running call.
+type Progress struct {
+	Plugin, Tool string
+	Progress     float64
+	Total        float64 // 0 when unknown
+	Message      string
+}
+
+// backoff is the wait after the nth consecutive crash.
+func (c *Config) backoff(n int) time.Duration {
+	d := c.BackoffBase
+	for i := 1; i < n && d < c.BackoffMax; i++ {
+		d *= 2
+	}
+	return min(d, c.BackoffMax)
+}
+
+func (c *Config) setDefaults() {
+	set := func(p *time.Duration, d time.Duration) {
+		if *p <= 0 {
+			*p = d
+		}
+	}
+	set(&c.StartTimeout, DefaultStartTimeout)
+	set(&c.CallTimeout, DefaultCallTimeout)
+	set(&c.StopGrace, DefaultStopGrace)
+	set(&c.BackoffBase, DefaultBackoffBase)
+	set(&c.BackoffMax, DefaultBackoffMax)
+	set(&c.StableAfter, DefaultStableAfter)
+	if c.MaxCrashes <= 0 {
+		c.MaxCrashes = DefaultMaxCrashes
+	}
+	if c.MaxResult <= 0 {
+		c.MaxResult = DefaultMaxResult
+	}
+}
+
+// Host owns the loaded plugins.
+type Host struct {
+	cfg Config
+
+	mu      sync.Mutex
+	plugins []*Plugin
+}
+
+// New returns a Host. Call Load to start it up and Close when done.
+func New(cfg Config) (*Host, error) {
+	if cfg.DevDir != "" && cfg.StateDir == "" {
+		return nil, errors.New("plugin host: StateDir is required")
+	}
+	cfg.setDefaults()
+	if cfg.GOOS == "" {
+		cfg.GOOS = goos()
+	}
+	return &Host{cfg: cfg}, nil
+}
+
+func (h *Host) logf(format string, args ...any) {
+	if h.cfg.Logf != nil {
+		h.cfg.Logf(format, args...)
+	}
+}
+
+func (h *Host) notify(text string) {
+	if h.cfg.Notify != nil {
+		h.cfg.Notify(text)
+	}
+}
+
+var idRe = regexp.MustCompile(`^[a-z][a-z0-9]*(-[a-z0-9]+)*$`)
+
+// Load reads the enabled plugins' manifests and tool lists. A plugin that
+// fails is skipped and reported in the returned error (joined); the others
+// still load. A plugin with a valid tool cache is not started.
+func (h *Host) Load(ctx context.Context) error {
+	if h.cfg.DevDir == "" || len(h.cfg.Enabled) == 0 {
+		return nil
+	}
+	var errs []error
+	seen := map[string]bool{}
+	for _, id := range h.cfg.Enabled {
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		p, err := h.loadOne(ctx, id)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("plugin %q: %w", id, err))
+			continue
+		}
+		h.mu.Lock()
+		h.plugins = append(h.plugins, p)
+		h.mu.Unlock()
+		h.logf("plugin %s %s loaded (%d tools)", id, p.man.Plugin.Version, len(p.tools))
+	}
+	return errors.Join(errs...)
+}
+
+func (h *Host) loadOne(ctx context.Context, id string) (*Plugin, error) {
+	if !idRe.MatchString(id) {
+		return nil, errors.New("not a valid plugin id")
+	}
+	dir := filepath.Join(h.cfg.DevDir, id)
+	man, data, err := manifest.Load(dir)
+	if err != nil {
+		return nil, err
+	}
+	if man.Plugin.ID != id {
+		return nil, fmt.Errorf("the folder is %q but footman.toml says id = %q", id, man.Plugin.ID)
+	}
+	if !man.SupportsPlatform(h.cfg.GOOS) {
+		return nil, fmt.Errorf("does not support %s (it runs on %s)", h.cfg.GOOS, strings.Join(man.Run.Platforms, ", "))
+	}
+	if man.Plugin.Footman != "" {
+		r, _ := manifest.ParseRange(man.Plugin.Footman)
+		if !r.Contains(h.cfg.CoreVersion) {
+			return nil, fmt.Errorf("needs Footman %s, this is %s", man.Plugin.Footman, h.cfg.CoreVersion)
+		}
+	}
+	if err := os.MkdirAll(h.cfg.StateDir, 0o700); err != nil {
+		return nil, err
+	}
+	p := newPlugin(h, man, dir, data)
+	if err := p.loadTools(ctx); err != nil {
+		return nil, err
+	}
+	return p, nil
+}
+
+// Tools returns the tools of every loaded plugin, ordered by name. Their
+// names are "<plugin>__<tool>".
+func (h *Host) Tools() []plugins.Tool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	var out []plugins.Tool
+	for _, p := range h.plugins {
+		out = append(out, p.agentTools()...)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Spec().Name < out[j].Spec().Name })
+	return out
+}
+
+// Status describes one plugin.
+type Status struct {
+	ID      string
+	Name    string
+	Version string
+	// Running: a process is up now.
+	Running bool
+	// Disabled: it crashed too often and is switched off (Reenable).
+	Disabled bool
+	// Crashes counts consecutive crashes.
+	Crashes int
+	// Footman is the version of the footman/* extensions the plugin
+	// announced in its handshake; 0 for a plain MCP server.
+	Footman int
+	Tools   []string
+}
+
+// Status lists the loaded plugins.
+func (h *Host) Status() []Status {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	out := make([]Status, 0, len(h.plugins))
+	for _, p := range h.plugins {
+		p.mu.Lock()
+		s := Status{
+			ID: p.ID(), Name: p.man.Plugin.Name, Version: p.man.Plugin.Version,
+			Running: p.proc != nil && p.proc.ready.Load(), Disabled: p.disabled,
+			Crashes: p.crashes, Footman: p.info.Footman,
+		}
+		p.mu.Unlock()
+		for _, t := range p.tools {
+			s.Tools = append(s.Tools, t.Name)
+		}
+		out = append(out, s)
+	}
+	return out
+}
+
+// Reenable switches a plugin that was disabled for crashing back on.
+func (h *Host) Reenable(id string) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	i := slices.IndexFunc(h.plugins, func(p *Plugin) bool { return p.ID() == id })
+	if i < 0 {
+		return fmt.Errorf("no plugin %q is loaded", id)
+	}
+	p := h.plugins[i]
+	p.mu.Lock()
+	p.disabled, p.crashes, p.retryAt = false, 0, time.Time{}
+	p.mu.Unlock()
+	return nil
+}
+
+// Close stops every plugin. The host cannot be used afterwards.
+func (h *Host) Close() error {
+	h.mu.Lock()
+	ps := h.plugins
+	h.mu.Unlock()
+	var wg sync.WaitGroup
+	for _, p := range ps {
+		wg.Go(p.close)
+	}
+	wg.Wait()
+	return nil
+}

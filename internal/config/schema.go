@@ -138,6 +138,8 @@ var schema = []Key{
 	{Path: "jobs.worker", Type: String, Default: "claude-code", Enum: []string{"builtin", "claude-code", "codex"}, Description: "Worker that runs background jobs.", Reload: Live},
 	{Path: "jobs.code_edits.new_branch", Type: Bool, Default: true, Description: "Do code edits on a new git branch.", Reload: Live},
 	{Path: "jobs.code_edits.show_diff", Type: Bool, Default: true, Description: "Show the diff after a code edit.", Reload: Live},
+	{Path: "plugin_host.dev_dir", Type: String, Default: "", Description: "A folder with one subfolder per plugin under development (<dir>/<id>/footman.toml). Until plugin install and approval exist, plugins load only from here and only when listed in plugin_host.dev_enabled (ADR-0053).", Reload: Restart, Sensitive: true},
+	{Path: "plugin_host.dev_enabled", Type: StringList, Default: []string{}, Description: "Ids of the plugins in plugin_host.dev_dir to load. Every tool of such a plugin asks for confirmation on each call, whatever permissions.* says (ADR-0053).", Reload: Restart, Sensitive: true},
 
 	{Path: "coaching.enabled", Type: Bool, Default: false, Description: "Offer coaching tips on how you dictate.", VoiceSettable: true, Reload: Live},
 

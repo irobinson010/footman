@@ -29,6 +29,7 @@ import (
 	"github.com/irobinson010/footman/internal/persona"
 	"github.com/irobinson010/footman/internal/persona/clipbank"
 	"github.com/irobinson010/footman/internal/platform"
+	"github.com/irobinson010/footman/internal/plugins/host"
 	"github.com/irobinson010/footman/internal/registry"
 	"github.com/irobinson010/footman/internal/speech"
 	"github.com/irobinson010/footman/internal/speech/accel"
@@ -189,6 +190,33 @@ func runDaemon(ctx context.Context, o daemonOptions, logw io.Writer) (err error)
 	// broker for a click.
 	settings := &core.Settings{Store: cfgFile, Bus: b, Confirm: broker}
 	deps.Tools = append(deps.Tools, core.SettingsTools(settings)...)
+	// Plugins under development (ADR-0053): only those the config names,
+	// started on first use, each tool confirmed on every call.
+	plugs, err := host.New(host.Config{
+		DevDir: cfg.String("plugin_host.dev_dir"), Enabled: cfg.Strings("plugin_host.dev_enabled"),
+		StateDir: filepath.Join(o.dataDir, "plugins"), CoreVersion: version, Logf: logf,
+		Notify: func(text string) {
+			nctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			if _, err := broker.Notifier.Notify(nctx, platform.Notification{Title: "Footman", Body: text}); err != nil {
+				logf("plugins: %s (no notification: %v)", text, err)
+			}
+		},
+	})
+	if err != nil {
+		return err
+	}
+	defer plugs.Close()
+	if err := plugs.Load(ctx); err != nil {
+		logf("plugins: %v", err)
+	}
+	deps.Tools = append(deps.Tools, plugs.Tools()...)
+	if len(plugs.Status()) > 0 {
+		// The plugins' data folders and tool caches are Footman's to remove.
+		if err := install.RecordIn(o.dataDir, install.Entry{Kind: install.KindTree, Group: install.GroupData, Path: filepath.Join(o.dataDir, "plugins")}); err != nil {
+			logf("could not record the plugin folder in the install receipt: %v", err)
+		}
+	}
 	if o.deps != nil {
 		o.deps(&deps)
 	}

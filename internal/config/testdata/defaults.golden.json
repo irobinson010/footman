@@ -48,6 +48,8 @@
   "personas.listening": [
     "ashford"
   ],
+  "plugin_host.dev_dir": "",
+  "plugin_host.dev_enabled": [],
   "replies.notify": true,
   "replies.quiet": false,
   "replies.quiet_hours": "",

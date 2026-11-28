@@ -1,0 +1,184 @@
+package manifest
+
+import (
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/irobinson010/footman/internal/plugins"
+)
+
+const full = `[plugin]
+id = "troupe"
+name = "Troupe"
+version = "0.1.0"
+description = "Queue and monitor audiobook renders"
+license = "Apache-2.0"
+footman = ">=0.1"
+
+[run]
+command = ["./bin/troupe-plugin"]
+idle_timeout = "2m"
+platforms = ["linux", "darwin"]
+
+[permissions]
+network = ["troupe.example.com:8443"]
+filesystem = { read = ["~/books"], write = [] }
+desktop = false
+events = true
+sandbox = "always"
+
+[config]
+url   = { type = "string", required = true, description = "Troupe server URL" }
+token = { type = "secret", description = "API token" }
+poll  = { type = "int", default = 5 }
+
+[[tools]]
+name = "queue_render"
+permission = "act"
+phrases = ["render {book}"]
+
+[[tools]]
+name = "render_status"
+permission = "read"
+`
+
+func TestParseFull(t *testing.T) {
+	m, err := Parse([]byte(full))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.Plugin.ID != "troupe" || m.Plugin.Version != "0.1.0" || m.Run.Command[0] != "./bin/troupe-plugin" {
+		t.Errorf("plugin = %+v run = %+v", m.Plugin, m.Run)
+	}
+	if time.Duration(m.Run.IdleTimeout) != 2*time.Minute {
+		t.Errorf("idle = %v", time.Duration(m.Run.IdleTimeout))
+	}
+	if !m.Permissions.Events || m.Permissions.Sandbox != "always" || m.Permissions.Filesystem.Read[0] != "~/books" {
+		t.Errorf("permissions = %+v", m.Permissions)
+	}
+	if m.Config["token"].Type != "secret" || !m.Config["url"].Required || m.Config["poll"].Default != int64(5) {
+		t.Errorf("config = %+v", m.Config)
+	}
+	qt, ok := m.Tool("queue_render")
+	if !ok || qt.Permission != plugins.Act || qt.Phrases[0] != "render {book}" {
+		t.Errorf("tool = %+v %v", qt, ok)
+	}
+	if st, _ := m.Tool("render_status"); st.Permission != plugins.Read {
+		t.Errorf("status tool = %+v", st)
+	}
+	if _, ok := m.Tool("nope"); ok {
+		t.Error("found a tool that is not there")
+	}
+	if !m.SupportsPlatform("linux") || m.SupportsPlatform("windows") {
+		t.Error("platform check wrong")
+	}
+}
+
+func TestParseDefaults(t *testing.T) {
+	m, err := Parse([]byte("[plugin]\nid = \"a\"\nversion = \"1\"\n[run]\ncommand = [\"uvx\", \"thing\"]\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if time.Duration(m.Run.IdleTimeout) != DefaultIdleTimeout || m.Permissions.Sandbox != "auto" || m.Plugin.Name != "a" {
+		t.Errorf("defaults not applied: %+v %+v", m.Run, m.Permissions)
+	}
+	if !m.SupportsPlatform("windows") {
+		t.Error("no platform list should mean every platform")
+	}
+}
+
+func TestParseErrors(t *testing.T) {
+	const head = "[plugin]\nid = \"a\"\nversion = \"1\"\n[run]\ncommand = [\"x\"]\n"
+	tests := []struct {
+		name string
+		src  string
+		line int // 0 = any
+		want string
+	}{
+		{"unknown top-level key", head + "extra = 1\n", 0, "unknown key"},
+		{"unknown plugin key", "[plugin]\nid = \"a\"\nversion = \"1\"\nbogus = true\n[run]\ncommand = [\"x\"]\n", 4, "unknown key plugin.bogus"},
+		{"unknown tool key", head + "[[tools]]\nname = \"t\"\nlevel = \"act\"\n", 8, "unknown key"},
+		{"invalid level", head + "[[tools]]\nname = \"t\"\npermission = \"root\"\n", 8, "unknown permission"},
+		{"bad toml", head + "[[tools\n", 6, ""},
+		{"bad duration", "[plugin]\nid = \"a\"\nversion = \"1\"\n[run]\ncommand = [\"x\"]\nidle_timeout = \"soon\"\n", 6, "invalid duration"},
+		{"negative duration", head + "idle_timeout = \"-1s\"\n", 0, "negative"},
+		{"no id", "[plugin]\nversion = \"1\"\n[run]\ncommand = [\"x\"]\n", 0, "[plugin].id"},
+		{"upper id", "[plugin]\nid = \"Foo\"\nversion = \"1\"\n[run]\ncommand = [\"x\"]\n", 2, "[plugin].id"},
+		{"no version", "[plugin]\nid = \"a\"\n[run]\ncommand = [\"x\"]\n", 0, "version is required"},
+		{"no command", "[plugin]\nid = \"a\"\nversion = \"1\"\n", 0, "command is required"},
+		{"command escapes", "[plugin]\nid = \"a\"\nversion = \"1\"\n[run]\ncommand = [\"../x\"]\n", 5, "leaves the plugin folder"},
+		{"bad platform", head + "platforms = [\"plan9\"]\n", 6, "unknown platform"},
+		{"bad sandbox", head + "[permissions]\nsandbox = \"maybe\"\n", 7, "auto, always or never"},
+		{"bad host", head + "[permissions]\nnetwork = [\"a b\"]\n", 7, "not a host"},
+		{"bad config type", head + "[config]\nk = { type = \"blob\" }\n", 7, "unknown type"},
+		{"secret default", head + "[config]\nk = { type = \"secret\", default = \"x\" }\n", 7, "cannot have a default"},
+		{"default mismatch", head + "[config]\nk = { type = \"int\", default = \"x\" }\n", 7, "does not match"},
+		{"bad config name", head + "[config]\nBad = { type = \"string\" }\n", 7, "lowercase"},
+		{"bad footman range", "[plugin]\nid = \"a\"\nversion = \"1\"\nfootman = \"newer\"\n[run]\ncommand = [\"x\"]\n", 4, "version constraint"},
+		{"duplicate tool", head + "[[tools]]\nname = \"t\"\n[[tools]]\nname = \"t\"\n", 0, "listed twice"},
+		{"bad tool name", head + "[[tools]]\nname = \"has space\"\n", 0, "must be 1 to 48"},
+		{"empty phrase", head + "[[tools]]\nname = \"t\"\nphrases = [\" \"]\n", 0, "empty phrase"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := Parse([]byte(tc.src))
+			if err == nil {
+				t.Fatal("no error")
+			}
+			var me *Error
+			if !errors.As(err, &me) {
+				t.Fatalf("error is %T, want *Error", err)
+			}
+			if tc.line != 0 && me.Line != tc.line {
+				t.Errorf("line = %d, want %d (%v)", me.Line, tc.line, err)
+			}
+			if !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("error = %q, want it to mention %q", err, tc.want)
+			}
+			if me.Line > 0 && !strings.HasPrefix(err.Error(), "footman.toml:") {
+				t.Errorf("error %q does not start with the file and line", err)
+			}
+		})
+	}
+}
+
+func TestRange(t *testing.T) {
+	tests := []struct {
+		rng, v string
+		want   bool
+	}{
+		{">=0.1", "0.1.0", true},
+		{">=0.1", "0.0.9", false},
+		{">=0.1", "v1.2.3", true},
+		{">=0.2, <1.0", "0.5.0", true},
+		{">=0.2, <1.0", "1.0.0", false},
+		{">0.2", "0.2.0", false},
+		{"<=0.2", "0.2.0", true},
+		{"0.2.1", "0.2.1", true},
+		{"=0.2.1", "0.2.2", false},
+		{">=0.1", "dev", true}, // a development build passes
+		{">=0.1", "0.3.0-rc1+abc", true},
+	}
+	for _, tc := range tests {
+		r, err := ParseRange(tc.rng)
+		if err != nil {
+			t.Fatalf("%q: %v", tc.rng, err)
+		}
+		if got := r.Contains(tc.v); got != tc.want {
+			t.Errorf("%q contains %q = %v, want %v", tc.rng, tc.v, got, tc.want)
+		}
+	}
+	for _, bad := range []string{"", ">=", "x", "1.2.3.4", ">=1.a"} {
+		if _, err := ParseRange(bad); err == nil {
+			t.Errorf("ParseRange(%q) succeeded", bad)
+		}
+	}
+}
+
+func TestLoad(t *testing.T) {
+	if _, _, err := Load(t.TempDir()); err == nil {
+		t.Error("Load of an empty folder succeeded")
+	}
+}

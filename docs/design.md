@@ -306,6 +306,7 @@ Diagrams go in `docs/diagrams/`, with PDF exports committed (tool *TBD*).
 - Up to **2 simultaneous jobs** by default (configurable); more are queued.
 - **Code-edit jobs** run on a new branch or worktree and show the diff before finishing (on by default, configurable).
 - **Plugin trust:** when a plugin is installed, Footman shows the permissions it requests and asks for approval. Unknown plugins are sandboxed by default. All of this is configurable, and Footman can do it for you by voice.
+- **Plugin host (ADR-0053).** Built so far: the host core of §26 (manifest, MCP over stdio, lazy start, idle stop, crash backoff). Install, the approval click and the sandbox are not built, so until they are only plugins in `plugin_host.dev_dir` that are listed in `plugin_host.dev_enabled` load, and every plugin tool needs a confirmation on each call.
 
 ## 20. Diagrams
 
@@ -500,6 +501,15 @@ Annotations are hints from the plugin, so they can only be trusted as far as the
 - **Tool selection:** only the tools relevant to a request are sent to the AI (matched from plugin and tool descriptions), so many installed plugins don't bloat every prompt.
 - **Data:** each plugin gets its own data folder; removing a plugin asks whether to keep that folder.
 
+### Built: the host core (ADR-0053)
+- **Packages:** `internal/plugins/manifest` (strict `footman.toml`, errors name the line) and `internal/plugins/host` (launch, MCP client, cache, lifecycle).
+- **Handshake:** `initialize` offers `experimental.footman = {version = 1, extensions = []}`; the plugin's own `experimental.footman.version` marks a Footman plugin, absent means a plain MCP server. `footman/*` requests from a plugin get "method not found" until the extensions exist (P-03).
+- **Cache:** `tools/list` and the handshake result are cached in `<data>/plugins/<id>/tools.json` for the plugin's id, version, manifest text and program, so loading never starts a plugin that has a valid cache.
+- **Lifecycle:** lazy start; idle stop after `idle_timeout`; stop is stdin close, SIGTERM, SIGKILL; a crash backs off 1 s, doubling to 1 minute; three consecutive crashes switch the plugin off with a notification; 15 s handshake and 60 s call timeouts, with MCP cancellation; stderr goes to the journal as `plugin <id>: ...`.
+- **Environment:** a plugin inherits only `PATH`, `LANG`, `LC_ALL` and `TZ`; `HOME` is its own data folder (`<data>/plugins/<id>/data`).
+- **Tools the AI sees:** `<plugin>__<tool>`, never below Act, results always untrusted, and (until approval exists) `AlwaysConfirm`, which makes the gate ask even when the policy is `auto`.
+- **Where Teams would plug in (not built):** core-mediated `footman/` extensions announced in the handshake, namely window and app detection for desktop app versus Brave web app, the accessibility layer for acting on the screen, notifications and confirmation for the device-code prompt, and a secrets method limited to the plugin's own keys; Microsoft Graph itself is plain HTTP in the plugin under its `network` permission. See ADR-0053 section 8.
+
 ### Decided
 - **Install by URL** to start. A community plugin index repo comes later.
 - **Event access** is allowed, but only with the explicit `events` permission approved at install.
@@ -677,6 +687,10 @@ destructive = "confirm"
 outward = "confirm"
 action_log = true
 action_log_retention_days = 90
+
+[plugin_host]                    # plugins under development, until install and approval exist (ADR-0053); restart required
+dev_dir = ""                     # folder with <id>/footman.toml per plugin
+dev_enabled = []                 # ids to load from it; every call of their tools asks first
 
 [jobs]
 max_concurrent = 2

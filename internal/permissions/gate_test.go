@@ -215,3 +215,36 @@ func TestDetail(t *testing.T) {
 		t.Errorf("Detail without args = %q", got)
 	}
 }
+
+// A tool marked AlwaysConfirm (from a plugin nobody has approved yet,
+// ADR-0053) asks even when the policy for its level is auto; deny still
+// denies, and a tool without the mark is unchanged.
+func TestGateAlwaysConfirm(t *testing.T) {
+	args := json.RawMessage(`{}`)
+	for _, level := range []plugins.Permission{plugins.Read, plugins.Act, plugins.Destructive, plugins.Outward} {
+		for _, policy := range []string{"auto", "confirm", "deny"} {
+			t.Run(fmt.Sprintf("%s/%s", level, policy), func(t *testing.T) {
+				cfg := policyConfig(t, level, policy)
+				fc := &fakeConfirmer{d: permissions.Decision{Allowed: true, How: permissions.HowClick}}
+				g := &permissions.Gate{Config: func() *config.Config { return cfg }, Confirmer: fc}
+				how, err := g.Decide(context.Background(), plugins.ToolSpec{Name: "p__t", Permission: level, AlwaysConfirm: true}, args, false)
+				asked := len(fc.asked())
+				switch policy {
+				case "deny":
+					if !errors.Is(err, permissions.ErrDenied) || asked != 0 {
+						t.Errorf("deny: err %v, asked %d", err, asked)
+					}
+				default:
+					if err != nil || asked != 1 || how != permissions.HowClick {
+						t.Errorf("err %v, asked %d, how %q; want one click confirmation", err, asked, how)
+					}
+				}
+				if policy == "auto" {
+					if _, err := g.Decide(context.Background(), plugins.ToolSpec{Name: "t", Permission: level}, args, false); err != nil || len(fc.asked()) != asked {
+						t.Errorf("a tool without AlwaysConfirm was asked about: %v", err)
+					}
+				}
+			})
+		}
+	}
+}

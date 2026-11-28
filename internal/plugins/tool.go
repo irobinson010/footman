@@ -87,6 +87,10 @@ type ToolSpec struct {
 	// Phrases are optional simple-tier fast-path triggers, such as
 	// "open {site}", matched locally without the AI.
 	Phrases []string `json:"phrases,omitempty"`
+	// AlwaysConfirm makes the permission gate ask before every call even
+	// when the policy for Permission is "auto". "deny" still denies. It is
+	// set on tools from plugins that nobody has approved yet (ADR-0053).
+	AlwaysConfirm bool `json:"always_confirm,omitempty"`
 }
 
 // Validate reports whether the spec has a name and a valid permission.

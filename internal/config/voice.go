@@ -27,7 +27,7 @@ const (
 // neverByVoice lists key prefixes that are never changed by voice even if
 // the schema were to mark them voice-settable: permissions, plugin trust,
 // remote access, secrets and what the AI may see.
-var neverByVoice = []string{"permissions.", "plugins", "web.", "ai.providers.", "ai.budget.", "context.", "memory."}
+var neverByVoice = []string{"permissions.", "plugins", "plugin_host.", "web.", "ai.providers.", "ai.budget.", "context.", "memory."}
 
 // VoicePolicy decides whether the key at path may be changed by voice,
 // whatever the new value. Only keys the schema marks VoiceSettable, that are

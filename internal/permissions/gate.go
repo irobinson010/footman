@@ -82,6 +82,12 @@ func (g *Gate) Decide(ctx context.Context, spec plugins.ToolSpec, args json.RawM
 		policy = PolicyConfirm
 		reason = "untrusted content (a web page, message, file or plugin output) is in this task, and it may be trying to make me do this"
 	}
+	if spec.AlwaysConfirm && policy == PolicyAuto {
+		// A tool nobody has approved yet (a plugin before install approval
+		// exists, ADR-0053) asks every time.
+		policy = PolicyConfirm
+		reason = "this tool comes from a plugin that has not been approved yet"
+	}
 	switch policy {
 	case PolicyAuto:
 		return HowAuto, nil
