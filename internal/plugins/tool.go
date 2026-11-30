@@ -91,6 +91,15 @@ type ToolSpec struct {
 	// when the policy for Permission is "auto". "deny" still denies. It is
 	// set on tools from plugins that nobody has approved yet (ADR-0053).
 	AlwaysConfirm bool `json:"always_confirm,omitempty"`
+	// Drives marks a tool that presses keys, clicks or types into other
+	// applications, so one call can send mail or submit a form whatever its
+	// own Permission says. Once untrusted content is in the task, the gate
+	// treats a Drives tool as Outward and the confirmation shows exactly what
+	// will be pressed, clicked or typed, and where (ADR-0046 section 9,
+	// amending ADR-0015). Only built-in tools set it: plugins never drive
+	// the screen directly (ADR-0053 section 8), so the plugin host leaves it
+	// false.
+	Drives bool `json:"drives,omitempty"`
 }
 
 // Validate reports whether the spec has a name and a valid permission.

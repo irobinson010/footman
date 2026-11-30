@@ -60,6 +60,23 @@ func TestVoiceChangeTightenLoosen(t *testing.T) {
 		{"context.cloud", list(), list("system"), VoiceNeedsClick},
 		{"context.cloud", list("all"), list("window_title", "clipboard", "selection"), VoiceAllowed}, // all minus system
 		{"context.local", list("system", "clipboard"), list("system"), VoiceAllowed},
+		// The screen item (ADR-0046 section 9): "stop telling the cloud about my
+		// screen" works at once, adding it needs a click, and "all" covers it.
+		{"context.cloud", list("system", "screen"), list("system"), VoiceAllowed},
+		{"context.cloud", list("screen"), list(), VoiceAllowed},
+		{"context.cloud", list("all"), list("system", "window_title", "clipboard", "selection"), VoiceAllowed}, // all minus screen
+		{"context.cloud", list("system"), list("system", "screen"), VoiceNeedsClick},
+		{"context.local", list(), list("screen"), VoiceNeedsClick},
+		{"context.local", list("system", "screen"), list("all"), VoiceNeedsClick},
+		{"context.cloud", list("screen"), list("screen"), VoiceAllowed}, // no change
+		// Sensitive-field settings: more words or apps tightens, fewer loosens.
+		{"handsfree.secret_words", list("password", "PIN"), list("password", "PIN", "iban"), VoiceAllowed},
+		{"handsfree.secret_words", list("password", "PIN"), list("PIN", "password", "IBAN"), VoiceAllowed},
+		{"handsfree.secret_words", list("password", "PIN"), list("password"), VoiceNeedsClick},
+		{"handsfree.secret_words", list("password", "PIN"), list("password", "iban"), VoiceNeedsClick},
+		{"handsfree.deny_apps", list("KeePassXC"), list("KeePassXC", "Signal"), VoiceAllowed},
+		{"handsfree.deny_apps", list("KeePassXC"), list(), VoiceNeedsClick},
+		{"handsfree.deny_apps", list("KeePassXC", "Bitwarden"), list("Bitwarden", "Signal"), VoiceNeedsClick},
 		// No safe direction: always a click.
 		{"web.listen", "127.0.0.1:7878", "127.0.0.1:7879", VoiceNeedsClick},
 		{"ai.providers.x.url", "", "http://x", VoiceNeedsClick},

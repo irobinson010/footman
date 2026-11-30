@@ -126,8 +126,11 @@ var schema = []Key{
 	{Path: "ai.budget.*.monthly_usd", Type: Float, Description: "Monthly spend limit in US dollars.", Min: f(0), Reload: Live},
 	{Path: "ai.budget.*.warn_at", Type: Float, Description: "Warn when this fraction of the budget is used.", Min: f(0), Max: f(1), Reload: Live},
 
-	{Path: "context.local", Type: StringList, Default: []string{"system"}, Enum: contextItems, Description: "What a local AI may see besides your words (system: OS, desktop, hardware, time; ADR-0043).", Reload: Live, Sensitive: true},
-	{Path: "context.cloud", Type: StringList, Default: []string{"system"}, Enum: contextItems, Description: "What a cloud AI may see besides your words (system: OS, desktop, hardware, time; ADR-0043).", Reload: Live, Sensitive: true},
+	{Path: "context.local", Type: StringList, Default: []string{"system"}, Enum: contextItems, Description: "What a local AI may see besides your words (system: OS, desktop, hardware, time, ADR-0043; screen: text and element names read from the focused window, ADR-0046).", Reload: Live, Sensitive: true},
+	{Path: "context.cloud", Type: StringList, Default: []string{"system"}, Enum: contextItems, Description: "What a cloud AI may see besides your words (system: OS, desktop, hardware, time, ADR-0043; screen: text and element names read from the focused window, ADR-0046).", Reload: Live, Sensitive: true},
+
+	{Path: "handsfree.secret_words", Type: StringList, Default: DefaultSecretWords(), Description: "Words that make a field or window sensitive when they appear in its name (whole words, any case): hands-free control never reads, searches, copies or types into it (ADR-0046 section 9). Adding words works by voice; removing them needs a click.", Reload: Live, Sensitive: true},
+	{Path: "handsfree.deny_apps", Type: StringList, Default: DefaultDenyApps(), Description: "Apps whose windows hands-free control treats as sensitive: nothing in them is read, searched, copied or typed into (ADR-0046 section 9). Adding apps works by voice; removing them needs a click.", Reload: Live, Sensitive: true},
 
 	{Path: "memory.enabled", Type: Bool, Default: false, Description: "Let the assistant remember things between sessions.", VoiceSettable: true, Reload: Live, Sensitive: true},
 
@@ -153,7 +156,17 @@ var schema = []Key{
 	{Path: "web.listen", Type: String, Default: "127.0.0.1:7878", Format: "hostport", Description: "Address of the local web UI and API.", Reload: Restart, Sensitive: true},
 }
 
-var contextItems = []string{"system", "window_title", "clipboard", "selection", "all"}
+var contextItems = []string{"system", "window_title", "clipboard", "selection", "screen", "all"}
+
+// DefaultSecretWords is the default of handsfree.secret_words.
+func DefaultSecretWords() []string {
+	return []string{"password", "passcode", "PIN", "secret", "token", "API key", "card number", "CVV", "security code"}
+}
+
+// DefaultDenyApps is the default of handsfree.deny_apps.
+func DefaultDenyApps() []string {
+	return []string{"KeePassXC", "Bitwarden", "1Password", "KWalletManager", "Seahorse"}
+}
 
 // Schema returns every known key, in documentation order. The result is a
 // copy and safe to modify. Plugin tables ([plugins.<id>]) are free-form and

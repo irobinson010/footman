@@ -71,16 +71,20 @@ func (g *Gate) Decide(ctx context.Context, spec plugins.ToolSpec, args json.RawM
 	if !spec.Permission.Valid() {
 		return HowPolicy, fmt.Errorf("%s has invalid permission %v", spec.Name, spec.Permission)
 	}
-	key := "permissions." + spec.Permission.String()
+	level := EffectiveLevel(spec, untrusted)
+	key := "permissions." + level.String()
 	policy := g.config().String(key)
-	reason := fmt.Sprintf("%s actions need confirmation (%s = %q)", spec.Permission, key, policy)
+	reason := fmt.Sprintf("%s actions need confirmation (%s = %q)", level, key, policy)
 	// Everything but Read: once untrusted content is in the task, Act
 	// actions need confirmation too (ADR-0047, amending ADR-0015).
-	risky := spec.Permission != plugins.Read
+	risky := spec.Permission != plugins.Read || spec.Drives
 	if risky && untrusted && policy != PolicyDeny {
 		// The untrusted content rule (ADR-0015): whatever the config says.
 		policy = PolicyConfirm
 		reason = "untrusted content (a web page, message, file or plugin output) is in this task, and it may be trying to make me do this"
+		if spec.Drives {
+			reason = "untrusted content (a web page, message, file or plugin output) is in this task, and it may be trying to make me click, press or type something"
+		}
 	}
 	if spec.AlwaysConfirm && policy == PolicyAuto {
 		// A tool nobody has approved yet (a plugin before install approval
@@ -92,7 +96,7 @@ func (g *Gate) Decide(ctx context.Context, spec plugins.ToolSpec, args json.RawM
 	case PolicyAuto:
 		return HowAuto, nil
 	case PolicyDeny:
-		return HowPolicy, fmt.Errorf("%s is a %s action and %s is \"deny\": %w", spec.Name, spec.Permission, key, ErrDenied)
+		return HowPolicy, fmt.Errorf("%s is a %s action and %s is \"deny\": %w", spec.Name, level, key, ErrDenied)
 	case PolicyConfirm:
 	default:
 		// An unknown value cannot get through config validation; treat
@@ -100,19 +104,23 @@ func (g *Gate) Decide(ctx context.Context, spec plugins.ToolSpec, args json.RawM
 		reason = fmt.Sprintf("%s has an unknown value %q", key, policy)
 	}
 	if g.Confirmer == nil {
-		return HowPolicy, fmt.Errorf("%s is a %s action and %w (%s)", spec.Name, spec.Permission, ErrNoConfirmer, reason)
+		return HowPolicy, fmt.Errorf("%s is a %s action and %w (%s)", spec.Name, level, ErrNoConfirmer, reason)
+	}
+	detail := Detail(spec.Name, args)
+	if spec.Drives {
+		detail = DriveDetail(spec.Name, args)
 	}
 	req := Request{
 		ID:     fmt.Sprintf("perm-%d", g.seq.Add(1)),
 		Kind:   KindTool,
-		Level:  spec.Permission,
-		Title:  fmt.Sprintf("Allow %s (%s)?", spec.Name, spec.Permission),
-		Detail: Detail(spec.Name, args),
+		Level:  level,
+		Title:  fmt.Sprintf("Allow %s (%s)?", spec.Name, level),
+		Detail: detail,
 		Reason: reason,
 		// Voice may approve Act and Outward actions, never a Destructive
 		// one (ADR-0047).
 		Question:  Question(spec.Name, args),
-		ClickOnly: spec.Permission == plugins.Destructive,
+		ClickOnly: level == plugins.Destructive,
 	}
 	timeout := g.Timeout
 	if timeout <= 0 {
@@ -238,4 +246,41 @@ func Detail(name string, args json.RawMessage) string {
 		return name + " " + string(args)
 	}
 	return name + " " + b.String()
+}
+
+// EffectiveLevel is the permission level the gate applies to a call. It is
+// the tool's own level, except that a tool that drives the screen counts as
+// Outward once untrusted content is in the task, since a click or a key press
+// can send, submit or delete (ADR-0046 section 9, amending ADR-0015). A
+// Destructive tool stays Destructive.
+func EffectiveLevel(spec plugins.ToolSpec, untrusted bool) plugins.Permission {
+	if spec.Drives && untrusted && spec.Permission != plugins.Destructive {
+		return plugins.Outward
+	}
+	return spec.Permission
+}
+
+// driveFields are the argument names a screen-driving tool uses for what it
+// presses, clicks or types, and where, in the order they are shown.
+var driveFields = []string{"action", "op", "app", "window", "target", "name", "label", "number", "keys", "chord", "text"}
+
+// DriveDetail is Detail for a tool that drives the screen: a plain summary of
+// what will be clicked, pressed or typed, and where, then the exact
+// arguments. Like Detail it is not redacted, because the user must see
+// exactly what would be typed.
+func DriveDetail(name string, args json.RawMessage) string {
+	var a map[string]any
+	_ = json.Unmarshal(args, &a)
+	var b strings.Builder
+	b.WriteString(name + " drives the screen")
+	for _, k := range driveFields {
+		v, ok := a[k]
+		if !ok {
+			continue
+		}
+		fmt.Fprintf(&b, "\n  %s: %v", k, v)
+	}
+	b.WriteString("\n")
+	b.WriteString(Detail(name, args))
+	return b.String()
 }

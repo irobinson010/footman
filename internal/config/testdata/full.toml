@@ -46,7 +46,7 @@ monthly_usd = 10
 warn_at = 0.8
 
 [context]                        # what the AI may see besides your words
-local = []                       # e.g. ["window_title", "clipboard", "selection"] or ["all"]
+local = []                       # e.g. ["window_title", "clipboard", "selection", "screen"] or ["all"]
 cloud = []
 
 [memory]

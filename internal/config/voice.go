@@ -88,6 +88,27 @@ func Tightens(path string, old, new any) bool {
 		return old != true && new == true
 	case "memory.enabled":
 		return old != false && new == false
+	case "handsfree.secret_words", "handsfree.deny_apps":
+		// More words or apps treated as sensitive is stricter.
+		o, ok1 := asList(old)
+		n, ok2 := asList(new)
+		if !ok1 || !ok2 || len(n) <= len(o) {
+			return false
+		}
+		fold := func(l []string) []string {
+			out := make([]string, len(l))
+			for i, x := range l {
+				out[i] = strings.ToLower(strings.TrimSpace(x))
+			}
+			return out
+		}
+		o, n = fold(o), fold(n)
+		for _, x := range o {
+			if !slices.Contains(n, x) {
+				return false
+			}
+		}
+		return true
 	case "context.local", "context.cloud":
 		o, ok1 := asList(old)
 		n, ok2 := asList(new)

@@ -59,6 +59,9 @@ func (g DefaultGate) Check(ctx context.Context, spec plugins.ToolSpec, args json
 func (DefaultGate) Decide(_ context.Context, spec plugins.ToolSpec, _ json.RawMessage, untrusted bool) (string, error) {
 	switch spec.Permission {
 	case plugins.Read:
+		if spec.Drives && untrusted {
+			return howPolicy, fmt.Errorf("%s drives the screen and untrusted content is in this task: %w", spec.Name, ErrNeedsConfirmation)
+		}
 		return howAuto, nil
 	case plugins.Act:
 		if untrusted {
@@ -178,7 +181,8 @@ func (p *Pipeline) converse(ctx context.Context, id uint64, text string) (string
 			if res.Private {
 				shown = privateNote // personal text goes to the AI, never to the log (ADR-0054)
 			}
-			bus.Publish(p.d.Bus, ToolCalled, ToolRan{Turn: id, Name: call.Name, Args: call.Args, Result: shown, IsError: res.IsError, Confirmation: how})
+			drives := tools[call.Name] != nil && tools[call.Name].Spec().Drives
+			bus.Publish(p.d.Bus, ToolCalled, ToolRan{Turn: id, Name: call.Name, Args: call.Args, Result: shown, IsError: res.IsError, Confirmation: how, Drives: drives})
 			msgs = append(msgs, llm.Message{Role: llm.ToolResult, ToolCallID: call.ID, Text: res.Text, IsError: res.IsError})
 		}
 		if err := ctx.Err(); err != nil {

@@ -2,6 +2,7 @@ package permissions
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"sync"
 	"time"
@@ -114,7 +115,7 @@ func (l *Log) handle(turns map[uint64]*turnInfo, data any) {
 		}
 		l.append(store.ActionEntry{
 			Actor: actor(d.Turn), Action: ActionTool, Tool: d.Name,
-			Args: RedactJSON(d.Args), Result: res, Confirmation: d.Confirmation, Reason: reason(d.Turn),
+			Args: logArgs(d), Result: res, Confirmation: d.Confirmation, Reason: reason(d.Turn),
 		})
 	case core.FastPathRan:
 		res := d.Reply
@@ -184,4 +185,43 @@ func truncate(s string) string {
 		cut--
 	}
 	return s[:cut] + "…"
+}
+
+// screenLogFields are the arguments of a screen-driving tool the action log
+// keeps: the operation, where, and counts. Typed text, element names and
+// anything else are dropped (ADR-0046 section 9).
+var screenLogFields = []string{"op", "action", "app", "role", "count", "n", "number", "direction"}
+
+// logArgs is the argument text recorded for a tool call.
+func logArgs(d core.ToolRan) string {
+	if !d.Drives {
+		return RedactJSON(d.Args)
+	}
+	return ScreenLogArgs(d.Args)
+}
+
+// ScreenLogArgs reduces the arguments of a screen-driving tool to the
+// operation, app, role and counts, for the action log. Document text, field
+// contents and element names never reach the log. Arguments that are not a
+// JSON object record nothing.
+func ScreenLogArgs(raw json.RawMessage) string {
+	var a map[string]any
+	if err := json.Unmarshal(raw, &a); err != nil {
+		return ""
+	}
+	kept := map[string]any{}
+	for _, k := range screenLogFields {
+		if v, ok := a[k]; ok {
+			kept[k] = v
+		}
+	}
+	if len(kept) == 0 {
+		return ""
+	}
+	return RedactJSON(mustJSON(kept))
+}
+
+func mustJSON(v any) json.RawMessage {
+	b, _ := json.Marshal(v)
+	return b
 }

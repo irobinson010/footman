@@ -14,3 +14,6 @@ Some extra clicks, in exchange for strong protection against spoofing and prompt
 
 ## Amendment (ADR-0047)
 Rule (3) now covers **Act** actions too: once untrusted content is in a task, every tool call except a Read one needs confirmation. A spoken yes can answer an Act or Outward confirmation; a Destructive one, and security-sensitive changes (rule 1), still need the physical click.
+
+## Amendment (ADR-0046, section 9)
+Rule (3) also covers **tools that drive the screen**. A tool that presses keys, clicks or types into other applications carries `ToolSpec.Drives`; pressing a key or clicking can send mail, submit a form or delete a file, whatever the tool's own level. Once untrusted content is in a task, the gate treats every `Drives` tool as **Outward** (a Destructive one stays Destructive), so `permissions.outward = "deny"` refuses it and any other policy asks, and the confirmation shows exactly what will be clicked, pressed or typed, and where. A fresh utterance starts a clean task, and deterministic voice commands are not AI tasks, so neither is tainted. Plugin tools never set `Drives` (plugins do not drive the screen directly, ADR-0053 section 8). The `screen` context item, the sensitive-field guard and the limits on screen text sent to the AI are in ADR-0046 section 9.

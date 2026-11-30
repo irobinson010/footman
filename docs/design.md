@@ -699,8 +699,8 @@ monthly_usd = 10
 warn_at = 0.8
 
 [context]                        # what the AI may see besides your words
-local = ["system"]               # e.g. ["system", "window_title", "clipboard", "selection"] or ["all"]
-cloud = ["system"]               # system: OS, desktop, hardware, time (ADR-0043)
+local = ["system"]               # e.g. ["system", "window_title", "clipboard", "selection", "screen"] or ["all"]
+cloud = ["system"]               # system: OS, desktop, hardware, time (ADR-0043); screen: text and names read from the focused window (ADR-0046)
 
 [memory]
 enabled = false
@@ -716,6 +716,10 @@ destructive = "confirm"
 outward = "confirm"
 action_log = true
 action_log_retention_days = 90
+
+[handsfree]                      # hands-free control safety (ADR-0046 section 9)
+secret_words = ["password", "passcode", "PIN", "secret", "token", "API key", "card number", "CVV", "security code"]  # whole words; fields named so are never read
+deny_apps = ["KeePassXC", "Bitwarden", "1Password", "KWalletManager", "Seahorse"]  # windows of these are never read; adding is by voice, removing needs a click
 
 [plugin_host]                    # plugins under development, until install and approval exist (ADR-0053); restart required
 dev_dir = ""                     # folder with <id>/footman.toml per plugin

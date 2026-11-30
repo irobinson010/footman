@@ -138,6 +138,11 @@ type ToolRan struct {
 	// Confirmation is how the permission gate decided ("auto", "click",
 	// "voice", "policy" or "timeout"); empty for an unknown tool.
 	Confirmation string `json:",omitempty"`
+	// Drives is true for a tool that drives the screen; the action log then
+	// records only the operation, app, role and counts from its arguments,
+	// never typed text or element names (ADR-0046 section 9). It is not
+	// sent on the API.
+	Drives bool `json:"-"`
 }
 
 // Actors recorded in the action log (design §29): the owner until speaker
