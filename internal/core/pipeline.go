@@ -196,6 +196,8 @@ type Config struct {
 	// HandsFree is the text-editing settings (config handsfree.*); see
 	// SetHandsFree.
 	HandsFree HandsFreeConfig
+	// Files is the file search settings (config files.*); see SetFiles.
+	Files FilesConfig
 	// FocusTimeout, FocusSettle and FocusPoll time how a new note's window
 	// is waited for (defaults DefaultFocusTimeout, DefaultFocusSettle and
 	// DefaultFocusPoll). A negative FocusSettle means no pause.
@@ -232,6 +234,8 @@ type Pipeline struct {
 	win *handsfree.WindowEngine
 	// scr is the "keep scrolling" run, if one is going (scroll.go).
 	scr scroller
+	// files is the file search: its open candidate list (files.go).
+	files *handsfree.FileEngine
 
 	// ctx bounds background jobs; Close cancels it.
 	ctx    context.Context
@@ -366,7 +370,7 @@ func New(d Deps, cfg Config) (*Pipeline, error) {
 		lang = "en"
 	}
 	pl := &Pipeline{
-		d: d, cfg: cfg, formatter: dictation.NewFormatter(lang), edit: handsfree.NewEngine(), click: handsfree.NewClickEngine(), win: handsfree.NewWindowEngine(), ctx: ctx, cancel: cancel,
+		d: d, cfg: cfg, formatter: dictation.NewFormatter(lang), edit: handsfree.NewEngine(), click: handsfree.NewClickEngine(), win: handsfree.NewWindowEngine(), files: handsfree.NewFileEngine(), ctx: ctx, cancel: cancel,
 		state: Idle, quiet: cfg.Quiet, changed: make(chan struct{}),
 		turns:   map[uint64]context.CancelFunc{},
 		jobs:    map[string]jobs.Job{},
@@ -1104,6 +1108,7 @@ func (p *Pipeline) stop(src StopSource) {
 	p.click.Reset()
 	p.scr.stop() // and ends a "keep scrolling" run
 	p.win.Reset()
+	p.files.Reset()
 	p.edit.Reset()   // and drops an open candidate list (ADR-0046 section 9.10)
 	p.forgetLocked() // the break-glass stop forgets the conversation too
 	if p.rec != nil {

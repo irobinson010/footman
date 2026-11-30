@@ -58,6 +58,10 @@ Which apps work:
 
 Details: [ADR-0046](../adr/0046-hands-free-accessibility-layer.md), [ADR-0061](../adr/0061-atspi-backend.md), [ADR-0062](../adr/0062-screen-control-enablement.md).
 
+## Files by voice
+
+Say "Alfred, open my budget spreadsheet", "open the last PDF I downloaded", "open notes dot text", "show recent files", "find the file called invoice" or "open the Downloads folder". One match opens in your default app; with several, Footman reads a numbered list ("budget.ods in Documents") and you say "the second one" or "cancel". Kind words narrow the search: spreadsheet, document, text file, PDF, presentation, picture, video, song. Footman looks in Documents, Downloads, Desktop, Pictures, Music and Videos (add more in `files.extra_roots`, skip folders with `files.exclude`), never in hidden folders or other drives, and stops at `files.search_timeout`. It uses KDE's Baloo index when you have it. It only opens: it never reads, changes, moves or deletes a file, and it refuses programs and scripts. File names stay out of Footman's log, and the AI sees names only, never folders or contents. Details: [ADR-0067](../adr/0067-files-by-voice.md).
+
 ## Coming soon
 
 - Install: downloading the binary or running the install script

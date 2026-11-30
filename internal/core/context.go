@@ -46,6 +46,9 @@ func (p *Pipeline) openContexts() []ctxEntry {
 	if c := p.WindowsContext(); c != nil {
 		out = append(out, ctxEntry{"windows", c, p.win.Reset})
 	}
+	if c := p.FilesContext(); c != nil {
+		out = append(out, ctxEntry{"files", c, p.files.Reset})
+	}
 	if c := p.offerContext(); c != nil {
 		out = append(out, ctxEntry{"offer", c, p.clearOffer})
 	}

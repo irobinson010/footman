@@ -47,6 +47,8 @@ type Platform struct {
 	// platform.Accessibility and platform.PointerClick methods.
 	A11y *Accessibility
 
+	files Files
+
 	mu       sync.Mutex
 	controls []string
 	// ControlErr, if set, is returned by the volume and media methods.

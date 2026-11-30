@@ -439,6 +439,7 @@ func runDaemon(ctx context.Context, o daemonOptions, logw io.Writer) (err error)
 			p.SetDictation(dictationConfig(c))
 			p.SetKeys(core.KeysConfig{Deny: c.Strings("keys.deny")})
 			p.SetHandsFree(handsFreeConfig(c))
+			p.SetFiles(filesConfig(c))
 			p.SetFollowUp(c.Bool("speech.followup.enabled"), followUpTimeout(c))
 			p.SetContext(contextTurns(c), contextTTL(c))
 			applyNotifications(c)
@@ -704,11 +705,29 @@ func pipelineConfig(cfg *config.Config) core.Config {
 		Dictation:       dictationConfig(cfg),
 		Keys:            core.KeysConfig{Deny: cfg.Strings("keys.deny")},
 		HandsFree:       handsFreeConfig(cfg),
+		Files:           filesConfig(cfg),
 		FollowUp:        cfg.Bool("speech.followup.enabled"),
 		FollowUpTimeout: followUpTimeout(cfg),
 		ContextTurns:    contextTurns(cfg),
 		ContextTTL:      contextTTL(cfg),
 	}
+}
+
+// filesConfig maps the files.* keys (ADR-0067): a leading tilde in an extra
+// folder is the home folder, and a bad timeout falls back to the default.
+func filesConfig(cfg *config.Config) core.FilesConfig {
+	fc := core.FilesConfig{Exclude: cfg.Strings("files.exclude"), MaxEntries: int(cfg.Int("files.max_entries"))}
+	home, _ := os.UserHomeDir()
+	for _, r := range cfg.Strings("files.extra_roots") {
+		if rest, ok := strings.CutPrefix(r, "~"); ok && (rest == "" || rest[0] == '/') && home != "" {
+			r = filepath.Join(home, rest)
+		}
+		fc.ExtraRoots = append(fc.ExtraRoots, r)
+	}
+	if d, err := time.ParseDuration(cfg.String("files.search_timeout")); err == nil && d > 0 {
+		fc.Timeout = d
+	}
+	return fc
 }
 
 // handsFreeConfig maps the handsfree.* keys for spoken text editing (ADR-0046,

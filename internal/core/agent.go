@@ -296,6 +296,7 @@ func (p *Pipeline) allTools() []plugins.Tool {
 	if _, ok := p.d.Platform.Input().(platform.InputKeys); ok {
 		builtin = append(builtin, uiScrollTool{p})
 	}
+	builtin = append(builtin, filesTools(p)...)
 	if _, ok := p.d.Platform.(platform.SystemInfo); ok {
 		builtin = append(builtin, systemStatusTool{p})
 	}

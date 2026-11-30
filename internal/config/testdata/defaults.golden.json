@@ -25,6 +25,22 @@
     "that's all"
   ],
   "dictation.terminal_mode": true,
+  "files.exclude": [
+    "node_modules",
+    "__pycache__",
+    "site-packages",
+    "venv",
+    "vendor",
+    "snap",
+    "steamapps",
+    "target",
+    "dist",
+    "build",
+    "Trash"
+  ],
+  "files.extra_roots": [],
+  "files.max_entries": 100000,
+  "files.search_timeout": "1500ms",
   "handsfree.accessibility": "off",
   "handsfree.deny_apps": [
     "KeePassXC",
