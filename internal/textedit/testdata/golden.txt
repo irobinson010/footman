@@ -1,0 +1,298 @@
+== abbreviations
+text: "Mr. and Mrs. Jones met Dr. Who at 5 p.m. on Main St. Then they left. It was etc. and more."
+normalized: "mr and mrs jones met dr who at 5 p m on main st then they left it was etc and more"
+sentences:
+  [0,68) "Mr. and Mrs. Jones met Dr. Who at 5 p.m. on Main St. Then they left."
+  [69,90) "It was etc. and more."
+paragraphs:
+  [0,90) "Mr. and Mrs. Jones met Dr. Who at 5 p.m. on Main St. Then they left. It was etc. and more."
+words:
+  [0,2) "Mr"
+  [4,7) "and"
+  [8,11) "Mrs"
+  [13,18) "Jones"
+  [19,22) "met"
+  [23,25) "Dr"
+  [27,30) "Who"
+  [31,33) "at"
+  [34,35) "5"
+  [36,37) "p"
+  [38,39) "m"
+  [41,43) "on"
+  [44,48) "Main"
+  [49,51) "St"
+  [53,57) "Then"
+  [58,62) "they"
+  [63,67) "left"
+  [69,71) "It"
+  [72,75) "was"
+  [76,79) "etc"
+  [81,84) "and"
+  [85,89) "more"
+== initials and urls
+text: "J. R. R. Tolkien wrote it. See https://example.com/a.b?c=1. Version 3.14.2 is out."
+normalized: "j r r tolkien wrote it see https example com a b c 1 version 3.14.2 is out"
+sentences:
+  [0,26) "J. R. R. Tolkien wrote it."
+  [27,59) "See https://example.com/a.b?c=1."
+  [60,82) "Version 3.14.2 is out."
+paragraphs:
+  [0,82) "J. R. R. Tolkien wrote it. See https://example.com/a.b?c=1. Version 3.14.2 is out."
+words:
+  [0,1) "J"
+  [3,4) "R"
+  [6,7) "R"
+  [9,16) "Tolkien"
+  [17,22) "wrote"
+  [23,25) "it"
+  [27,30) "See"
+  [31,36) "https"
+  [39,46) "example"
+  [47,50) "com"
+  [51,52) "a"
+  [53,54) "b"
+  [55,56) "c"
+  [57,58) "1"
+  [60,67) "Version"
+  [68,74) "3.14.2"
+  [75,77) "is"
+  [78,81) "out"
+== ellipsis
+text: "Well... maybe. Or not… Then again, who knows? Yes!"
+normalized: "well maybe or not then again who knows yes"
+sentences:
+  [0,14) "Well... maybe."
+  [15,22) "Or not…"
+  [23,45) "Then again, who knows?"
+  [46,50) "Yes!"
+paragraphs:
+  [0,50) "Well... maybe. Or not… Then again, who knows? Yes!"
+words:
+  [0,4) "Well"
+  [8,13) "maybe"
+  [15,17) "Or"
+  [18,21) "not"
+  [23,27) "Then"
+  [28,33) "again"
+  [35,38) "who"
+  [39,44) "knows"
+  [46,49) "Yes"
+== quotes
+text: "He said, “Stop!” Then he left. \"Why?\" she asked. 'Fine.' It's over."
+normalized: "he said stop then he left why she asked fine its over"
+sentences:
+  [0,16) "He said, “Stop!”"
+  [17,30) "Then he left."
+  [31,48) "\"Why?\" she asked."
+  [49,56) "'Fine.'"
+  [57,67) "It's over."
+paragraphs:
+  [0,67) "He said, “Stop!” Then he left. \"Why?\" she asked. 'Fine.' It's over."
+words:
+  [0,2) "He"
+  [3,7) "said"
+  [10,14) "Stop"
+  [17,21) "Then"
+  [22,24) "he"
+  [25,29) "left"
+  [32,35) "Why"
+  [38,41) "she"
+  [42,47) "asked"
+  [50,54) "Fine"
+  [57,61) "It's"
+  [62,66) "over"
+== smart quotes inside words
+text: "Don’t go. It’s Jane’s book."
+normalized: "dont go its janes book"
+sentences:
+  [0,9) "Don’t go."
+  [10,27) "It’s Jane’s book."
+paragraphs:
+  [0,27) "Don’t go. It’s Jane’s book."
+words:
+  [0,5) "Don’t"
+  [6,8) "go"
+  [10,14) "It’s"
+  [15,21) "Jane’s"
+  [22,26) "book"
+== emoji
+text: "I love it 😀. Do you? 👍🏽 Yes!"
+normalized: "i love it 😀 do you 👍🏽 yes"
+sentences:
+  [0,12) "I love it 😀."
+  [13,20) "Do you?"
+  [21,28) "👍🏽 Yes!"
+paragraphs:
+  [0,28) "I love it 😀. Do you? 👍🏽 Yes!"
+words:
+  [0,1) "I"
+  [2,6) "love"
+  [7,9) "it"
+  [10,11) "😀"
+  [13,15) "Do"
+  [16,19) "you"
+  [21,23) "👍🏽"
+  [24,27) "Yes"
+== crlf
+text: "Line one.\r\nLine two continues\r\nhere.\r\n\r\nNew paragraph."
+normalized: "line one line two continues here new paragraph"
+sentences:
+  [0,9) "Line one."
+  [11,36) "Line two continues\r\nhere."
+  [40,54) "New paragraph."
+paragraphs:
+  [0,36) "Line one.\r\nLine two continues\r\nhere."
+  [40,54) "New paragraph."
+words:
+  [0,4) "Line"
+  [5,8) "one"
+  [11,15) "Line"
+  [16,19) "two"
+  [20,29) "continues"
+  [31,35) "here"
+  [40,43) "New"
+  [44,53) "paragraph"
+== rtl
+text: "مرحبا بالعالم. كيف حالك؟ شكرا."
+normalized: "مرحبا بالعالم كيف حالك شكرا"
+sentences:
+  [0,14) "مرحبا بالعالم."
+  [15,24) "كيف حالك؟"
+  [25,30) "شكرا."
+paragraphs:
+  [0,30) "مرحبا بالعالم. كيف حالك؟ شكرا."
+words:
+  [0,5) "مرحبا"
+  [6,13) "بالعالم"
+  [15,18) "كيف"
+  [19,23) "حالك"
+  [25,29) "شكرا"
+== combining marks
+text: "Café is open. Naïve people éat there."
+normalized: "café is open naïve people éat there"
+sentences:
+  [0,14) "Café is open."
+  [15,40) "Naïve people éat there."
+paragraphs:
+  [0,40) "Café is open. Naïve people éat there."
+words:
+  [0,5) "Café"
+  [6,8) "is"
+  [9,13) "open"
+  [15,21) "Naïve"
+  [22,28) "people"
+  [29,33) "éat"
+  [34,39) "there"
+== cjk
+text: "今天天气很好。我们去公园！你来吗？"
+normalized: "今天天气很好 我们去公园 你来吗"
+sentences:
+  [0,7) "今天天气很好。"
+  [7,13) "我们去公园！"
+  [13,17) "你来吗？"
+paragraphs:
+  [0,17) "今天天气很好。我们去公园！你来吗？"
+words:
+  [0,6) "今天天气很好"
+  [7,12) "我们去公园"
+  [13,16) "你来吗"
+== numbers
+text: "Call twenty one people. The 2nd floor costs 1,000 dollars or one thousand."
+normalized: "call twenty one people the 2nd floor costs 1000 dollars or one thousand"
+sentences:
+  [0,23) "Call twenty one people."
+  [24,74) "The 2nd floor costs 1,000 dollars or one thousand."
+paragraphs:
+  [0,74) "Call twenty one people. The 2nd floor costs 1,000 dollars or one thousand."
+words:
+  [0,4) "Call"
+  [5,11) "twenty"
+  [12,15) "one"
+  [16,22) "people"
+  [24,27) "The"
+  [28,31) "2nd"
+  [32,37) "floor"
+  [38,43) "costs"
+  [44,49) "1,000"
+  [50,57) "dollars"
+  [58,60) "or"
+  [61,64) "one"
+  [65,73) "thousand"
+== blank lines and spaces
+text: "  leading space.   Two   spaces.  \n\n\n  Third paragraph  \n"
+normalized: "leading space two spaces third paragraph"
+sentences:
+  [2,16) "leading space."
+  [19,32) "Two   spaces."
+  [39,54) "Third paragraph"
+paragraphs:
+  [0,34) "  leading space.   Two   spaces.  "
+  [37,56) "  Third paragraph  "
+words:
+  [2,9) "leading"
+  [10,15) "space"
+  [19,22) "Two"
+  [25,31) "spaces"
+  [39,44) "Third"
+  [45,54) "paragraph"
+== no terminator
+text: "just a fragment with no end"
+normalized: "just a fragment with no end"
+sentences:
+  [0,27) "just a fragment with no end"
+paragraphs:
+  [0,27) "just a fragment with no end"
+words:
+  [0,4) "just"
+  [5,6) "a"
+  [7,15) "fragment"
+  [16,20) "with"
+  [21,23) "no"
+  [24,27) "end"
+== lowercase after period
+text: "version 1.0 is out. then 2.0 follows. Finally 3.0."
+normalized: "version 1.0 is out then 2.0 follows finally 3.0"
+sentences:
+  [0,37) "version 1.0 is out. then 2.0 follows."
+  [38,50) "Finally 3.0."
+paragraphs:
+  [0,50) "version 1.0 is out. then 2.0 follows. Finally 3.0."
+words:
+  [0,7) "version"
+  [8,11) "1.0"
+  [12,14) "is"
+  [15,18) "out"
+  [20,24) "then"
+  [25,28) "2.0"
+  [29,36) "follows"
+  [38,45) "Finally"
+  [46,49) "3.0"
+== embedded
+text: "Image ￼ here. Next one ￼￼ there."
+normalized: "image here next one there"
+sentences:
+  [0,13) "Image ￼ here."
+  [14,32) "Next one ￼￼ there."
+paragraphs:
+  [0,32) "Image ￼ here. Next one ￼￼ there."
+words:
+  [0,5) "Image"
+  [8,12) "here"
+  [14,18) "Next"
+  [19,22) "one"
+  [26,31) "there"
+== empty
+text: ""
+normalized: ""
+sentences:
+paragraphs:
+words:
+== only punctuation
+text: "?!... ..."
+normalized: ""
+sentences:
+  [0,5) "?!..."
+  [6,9) "..."
+paragraphs:
+  [0,9) "?!... ..."
+words:
