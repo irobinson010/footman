@@ -48,6 +48,7 @@ type Platform struct {
 	A11y *Accessibility
 
 	files Files
+	ov    Overlay
 
 	mu       sync.Mutex
 	controls []string

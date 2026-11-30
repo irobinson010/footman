@@ -57,9 +57,13 @@ func (p *Pipeline) confirmClick(ctx context.Context, c handsfree.ClickConfirmati
 		level = plugins.Destructive
 	}
 	spec := plugins.ToolSpec{Name: UIClickTool, Permission: level, Drives: true}
-	args, _ := json.Marshal(map[string]string{
+	m := map[string]any{
 		"action": string(c.Action), "name": c.Label, "role": c.Role, "app": c.App, "window": c.Window,
-	})
+	}
+	if c.Number > 0 {
+		m["number"] = c.Number
+	}
+	args, _ := json.Marshal(m)
 	if _, err := p.decide(ctx, spec, args, false); err != nil {
 		if cerr := ctx.Err(); cerr != nil {
 			return false, cerr

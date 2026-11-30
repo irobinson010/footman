@@ -39,6 +39,9 @@ type ClickConfirmation struct {
 	Role   string
 	App    string
 	Window string
+	// Number is the badge of the numbered overlay (ADR-0068), 0 for a
+	// click by name.
+	Number int
 }
 
 // ClickEnv is what the engine needs from its host, built per command.

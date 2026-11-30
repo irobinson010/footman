@@ -52,6 +52,8 @@
   ],
   "handsfree.edit_mode": "select-then-type",
   "handsfree.large_edit_chars": 200,
+  "handsfree.max_numbers": 99,
+  "handsfree.numbers_timeout": "15s",
   "handsfree.recipes_file": "",
   "handsfree.replace_all_confirm": 5,
   "handsfree.secret_words": [

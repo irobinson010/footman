@@ -130,6 +130,7 @@ type rawWindow struct {
 	PID   string `json:"pid"`
 	N     string `json:"n"`
 	Cur   string `json:"cur"`
+	Geo   string `json:"geo"`
 }
 
 // run loads body as a KWin script, runs it and returns what it reported.

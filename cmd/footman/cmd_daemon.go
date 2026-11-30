@@ -748,9 +748,20 @@ func handsFreeConfig(cfg *config.Config) core.HandsFreeConfig {
 			ReplaceAllConfirm: int(cfg.Int("handsfree.replace_all_confirm")),
 			Mode:              handsfree.EditMode(cfg.String("handsfree.edit_mode")),
 		},
+		Numbers:    numbersConfig(cfg),
 		Guard:      permissions.NewGuard(cfg),
 		IsTerminal: permissions.IsTerminal,
 	}
+}
+
+// numbersConfig maps handsfree.max_numbers and handsfree.numbers_timeout for
+// the numbered overlay (ADR-0068).
+func numbersConfig(cfg *config.Config) handsfree.NumbersConfig {
+	nc := handsfree.NumbersConfig{Max: int(cfg.Int("handsfree.max_numbers"))}
+	if d, err := time.ParseDuration(cfg.String("handsfree.numbers_timeout")); err == nil && d > 0 {
+		nc.TTL = d
+	}
+	return nc
 }
 
 // dictationConfig maps the dictation.* keys for voice-started dictation

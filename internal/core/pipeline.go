@@ -239,6 +239,7 @@ type Pipeline struct {
 	scr scroller
 	// files is the file search: its open candidate list (files.go).
 	files *handsfree.FileEngine
+	num   *handsfree.NumbersEngine
 
 	// ctx bounds background jobs; Close cancels it.
 	ctx    context.Context
@@ -373,7 +374,7 @@ func New(d Deps, cfg Config) (*Pipeline, error) {
 		lang = "en"
 	}
 	pl := &Pipeline{
-		d: d, cfg: cfg, formatter: dictation.NewFormatter(lang), edit: handsfree.NewEngine(), fb: handsfree.NewFallback(), click: handsfree.NewClickEngine(), win: handsfree.NewWindowEngine(), files: handsfree.NewFileEngine(), ctx: ctx, cancel: cancel,
+		d: d, cfg: cfg, formatter: dictation.NewFormatter(lang), edit: handsfree.NewEngine(), fb: handsfree.NewFallback(), click: handsfree.NewClickEngine(), win: handsfree.NewWindowEngine(), files: handsfree.NewFileEngine(), num: handsfree.NewNumbersEngine(), ctx: ctx, cancel: cancel,
 		state: Idle, quiet: cfg.Quiet, changed: make(chan struct{}),
 		turns:   map[uint64]context.CancelFunc{},
 		jobs:    map[string]jobs.Job{},
@@ -946,6 +947,7 @@ func (p *Pipeline) command(ctx context.Context, id uint64, text string, ended ti
 // handled the command (see command).
 func (p *Pipeline) act(ctx context.Context, id uint64, text string) (reply, handler string, err error) {
 	match := stripFillers(text)
+	p.hideNumbersFor(match)
 	for _, rule := range p.cfg.FastRules {
 		if rule.When != nil && !rule.When(p) {
 			continue
@@ -1115,6 +1117,7 @@ func (p *Pipeline) stop(src StopSource) {
 	p.win.Reset()
 	p.files.Reset()
 	p.fb.Reset()     // and forgets what was typed
+	p.num.Reset()    // and takes the numbers off the screen
 	p.edit.Reset()   // and drops an open candidate list (ADR-0046 section 9.10)
 	p.forgetLocked() // the break-glass stop forgets the conversation too
 	if p.rec != nil {

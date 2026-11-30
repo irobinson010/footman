@@ -25,6 +25,8 @@ type HandsFreeConfig struct {
 	Edit handsfree.EditConfig
 	// Click is the risky-label list of click by name (handsfree.risky_labels).
 	Click handsfree.ClickConfig
+	// Numbers is handsfree.max_numbers and handsfree.numbers_timeout.
+	Numbers handsfree.NumbersConfig
 	// Scroll is handsfree.scroll_lines and the "keep scrolling" timing.
 	Scroll handsfree.ScrollConfig
 	// Fallback is the recipes and the clipboard apps of editing without

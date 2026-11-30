@@ -43,6 +43,7 @@ type Platform struct {
 	secrets   *Secrets
 	paths     *Paths
 	sys       *sysInfo
+	overlay   *overlayClient
 }
 
 var _ platform.Platform = (*Platform)(nil)
@@ -76,6 +77,7 @@ func newPlatform(dial func(...dbus.ConnOption) (*dbus.Conn, error), run runFunc)
 		audio:     newAudio(run),
 		service:   newService(run),
 		sys:       newSysInfo(run),
+		overlay:   &overlayClient{spawn: execHelper},
 	}
 }
 
@@ -112,7 +114,10 @@ func (p *Platform) Secrets() platform.Secrets { return p.secrets }
 func (p *Platform) Paths() platform.Paths { return p.paths }
 
 // Close ends the input sessions and closes the D-Bus connections.
-func (p *Platform) Close() error { return errors.Join(p.input.Close(), p.bus.close()) }
+func (p *Platform) Close() error {
+	p.overlay.hide()
+	return errors.Join(p.input.Close(), p.bus.close())
+}
 
 // bus lazily opens one shared session-bus connection.
 type bus struct {
