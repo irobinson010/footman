@@ -280,6 +280,14 @@ type Windows struct {
 	mu      sync.Mutex
 	windows []platform.Window
 	active  string
+
+	// Window control state (platform.WindowControl, windows_control.go).
+	ops      []WindowOpCall
+	desktops int            // 0 means 4
+	current  int            // 0 means 1
+	onDesk   map[string]int // window ID to desktop number
+	// ControlErr, if set, is returned by every WindowControl method.
+	ControlErr error
 }
 
 // Set replaces the window list and makes the window with ID active active.

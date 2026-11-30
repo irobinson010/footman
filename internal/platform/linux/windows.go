@@ -109,6 +109,31 @@ if (!found) { fail = true; }
 
 // script runs body in KWin and returns the windows it reported.
 func (w *Windows) script(ctx context.Context, body string) ([]platform.Window, error) {
+	raw, err := w.run(ctx, body)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]platform.Window, 0, len(raw))
+	for _, x := range raw {
+		pid, _ := strconv.Atoi(x.PID)
+		out = append(out, platform.Window{ID: x.ID, Title: x.Title, App: x.App, PID: pid})
+	}
+	return out, nil
+}
+
+// rawWindow is one entry of the script's answer. Window entries fill the
+// first four fields; the desktop query fills N and Cur.
+type rawWindow struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	App   string `json:"app"`
+	PID   string `json:"pid"`
+	N     string `json:"n"`
+	Cur   string `json:"cur"`
+}
+
+// run loads body as a KWin script, runs it and returns what it reported.
+func (w *Windows) run(ctx context.Context, body string) ([]rawWindow, error) {
 	conn, err := w.bus.get()
 	if err != nil {
 		return nil, fmt.Errorf("linux windows: %w: %w", platform.ErrUnsupported, err)
@@ -166,24 +191,19 @@ func (w *Windows) script(ctx context.Context, body string) ([]platform.Window, e
 
 	select {
 	case r := <-ch:
-		if r.op == "fail" {
+		switch r.op {
+		case "fail":
 			return nil, fmt.Errorf("linux windows: window: %w", platform.ErrNotFound)
+		case "refused":
+			return nil, fmt.Errorf("linux windows: the window cannot do that: %w", platform.ErrUnsupported)
+		case "range":
+			return nil, fmt.Errorf("linux windows: no such desktop: %w", platform.ErrRange)
 		}
-		var raw []struct {
-			ID    string `json:"id"`
-			Title string `json:"title"`
-			App   string `json:"app"`
-			PID   string `json:"pid"`
-		}
+		var raw []rawWindow
 		if err := json.Unmarshal([]byte(r.payload), &raw); err != nil {
 			return nil, fmt.Errorf("linux windows: bad answer from KWin: %w", err)
 		}
-		out := make([]platform.Window, 0, len(raw))
-		for _, x := range raw {
-			pid, _ := strconv.Atoi(x.PID)
-			out = append(out, platform.Window{ID: x.ID, Title: x.Title, App: x.App, PID: pid})
-		}
-		return out, nil
+		return raw, nil
 	case <-time.After(windowTimeout):
 		return nil, errors.New("linux windows: KWin did not answer in time")
 	case <-ctx.Done():
@@ -218,9 +238,11 @@ function info(w) {
 (function () {
 var out = [];
 var fail = false;
+var refused = false;
+var range = false;
 ` + body + `
 callDBus(` + strconv.Quote(self) + `, "` + string(recvPath) + `", "` + recvIface + `", "Report",
-         "` + token + `", fail ? "fail" : "ok", JSON.stringify(out));
+         "` + token + `", fail ? "fail" : (refused ? "refused" : (range ? "range" : "ok")), JSON.stringify(out));
 })();
 `
 }

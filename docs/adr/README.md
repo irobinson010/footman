@@ -66,3 +66,4 @@ Each significant decision is recorded here, numbered and never deleted. A change
 | [0060](0060-spoken-text-editing.md) | Spoken text editing: the grammar, the candidate list and the edit path | Accepted |
 | [0061](0061-atspi-backend.md) | The Linux AT-SPI2 backend: offsets, focus, and no-tree detection | Accepted |
 | [0063](0063-click-by-name.md) | Click by accessible name: matching, risky labels and the press ordering | Accepted |
+| [0064](0064-window-and-app-control.md) | Window and app control on KDE Plasma: KWin scripts, matching and the close question | Accepted |

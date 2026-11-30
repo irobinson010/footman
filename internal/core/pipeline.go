@@ -222,6 +222,9 @@ type Pipeline struct {
 	edit *handsfree.Engine
 	// click is the click-by-name engine (ADR-0063); it shares no state with edit.
 	click *handsfree.ClickEngine
+	// win is the window and app control: its open candidate list or
+	// question (windows.go).
+	win *handsfree.WindowEngine
 
 	// ctx bounds background jobs; Close cancels it.
 	ctx    context.Context
@@ -356,7 +359,7 @@ func New(d Deps, cfg Config) (*Pipeline, error) {
 		lang = "en"
 	}
 	pl := &Pipeline{
-		d: d, cfg: cfg, formatter: dictation.NewFormatter(lang), edit: handsfree.NewEngine(), click: handsfree.NewClickEngine(), ctx: ctx, cancel: cancel,
+		d: d, cfg: cfg, formatter: dictation.NewFormatter(lang), edit: handsfree.NewEngine(), click: handsfree.NewClickEngine(), win: handsfree.NewWindowEngine(), ctx: ctx, cancel: cancel,
 		state: Idle, quiet: cfg.Quiet, changed: make(chan struct{}),
 		turns:   map[uint64]context.CancelFunc{},
 		jobs:    map[string]jobs.Job{},
@@ -1080,6 +1083,7 @@ func (p *Pipeline) stop(src StopSource) {
 	p.clearArmLocked()
 	p.closeFollowLocked()
 	p.click.Reset()
+	p.win.Reset()
 	p.edit.Reset()   // and drops an open candidate list (ADR-0046 section 9.10)
 	p.forgetLocked() // the break-glass stop forgets the conversation too
 	if p.rec != nil {
