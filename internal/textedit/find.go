@@ -237,7 +237,7 @@ func findFuzzy(buf *Buffer, toks, q []Token, opts Opts) []Hit {
 }
 
 // editDistance is the optimal-string-alignment distance (Levenshtein plus
-// adjacent transposition, so "recieve" is one edit from "receive"). //nolint:misspell // deliberate typo
+// adjacent transposition, so swapping two neighbouring letters is one edit).
 func editDistance(a, b []rune) int {
 	prev2 := make([]int, len(b)+1)
 	prev := make([]int, len(b)+1)
