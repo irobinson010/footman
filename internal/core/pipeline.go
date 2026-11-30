@@ -130,6 +130,11 @@ type Config struct {
 	FollowUp        bool
 	FollowUpTimeout time.Duration
 	FollowUpGuard   time.Duration
+	// FollowMinConfidence is the lowest speech-to-text confidence at which
+	// speech in a context window counts (ADR-0065). A transcript with no
+	// confidence (0) always counts. 0 means DefaultFollowMinConfidence; a
+	// negative value turns the check off.
+	FollowMinConfidence float32
 	// ContextTurns is how many exchanges the AI remembers across commands
 	// (config ai.context.turns, ADR-0052); 0 means none. ContextTTL is how
 	// long after the last one they are forgotten (config ai.context.ttl;
@@ -489,6 +494,9 @@ type claim struct {
 	// answer means seg came in a window that answers a confirmation, so it
 	// is only ever a yes or no (ADR-0047).
 	answer bool
+	// context means seg came in a window that belongs to an open context:
+	// only what the context accepts is handled (ADR-0065).
+	context bool
 }
 
 // claimSegment hands seg to the armed trigger. For a wake word it first cuts
@@ -766,6 +774,9 @@ func (p *Pipeline) transcribeAndHandle(ctx context.Context, id uint64, c claim, 
 		p.stop(StopVoice)
 		return
 	}
+	if c.trig == TriggerFollowUp && c.context && !p.admitContextSpeech(t, text) {
+		return
+	}
 	if c.trig == TriggerFollowUp && closesFollowUp(p.cfg.Router.Route(c.trig, text).Text) {
 		p.closeFollowUp() // "never mind"
 		return
@@ -872,6 +883,7 @@ func (p *Pipeline) dictate(ctx context.Context, id uint64, text string, ended ti
 // command acts on a command and says what handled it: a fast-path rule's
 // name, HandlerAI, or HandlerNoAI.
 func (p *Pipeline) command(ctx context.Context, id uint64, text string, ended time.Time) (string, error) {
+	before := p.contextExpiries()
 	p.setState(id, Acknowledging)
 	ack := p.playAck(ctx, id, ended)
 	typed, _ := ctx.Value(typedKey{}).(bool)
@@ -909,9 +921,14 @@ func (p *Pipeline) command(ctx context.Context, id uint64, text string, ended ti
 		return handler, err
 	}
 	rerr := p.reply(ctx, id, reply)
-	if rerr == nil && sp != nil && ctx.Err() == nil && !flags.noFollowUp && endsWithQuestion(reply) {
-		// Footman asked something aloud: listen for the answer (ADR-0047).
-		p.openFollowUp(ctx, false)
+	if rerr == nil && ctx.Err() == nil && !flags.noFollowUp {
+		if p.armContextFollowUp(ctx, before) {
+			// A candidate list or question is open: listen for what it
+			// accepts, and nothing else (ADR-0065).
+		} else if sp != nil && endsWithQuestion(reply) {
+			// Footman asked something aloud: listen for the answer (ADR-0047).
+			p.openFollowUp(ctx, false)
+		}
 	}
 	return handler, rerr
 }

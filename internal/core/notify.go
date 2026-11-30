@@ -408,9 +408,9 @@ func (p *Pipeline) announce(ctx context.Context) bool {
 		p.nf.offer, p.nf.offerAt = messageIDs(msgs), p.now()
 		p.mu.Unlock()
 		if p.speakAnnouncement(tctx, id, inbox.Announcement(msgs, true)) {
-			// "Read it?" opens the follow-up window (ADR-0047), so "read
-			// it" needs no wake word.
-			p.openFollowUp(tctx, false)
+			// "Read it?" opens a context window (ADR-0047, ADR-0065), so
+			// "read it" needs no wake word and nothing else is heard.
+			p.openOfferWindow(tctx)
 		}
 	}
 	bus.Publish(p.d.Bus, InboxAnnounced, ev)
@@ -672,8 +672,7 @@ func NotificationOfferRule() FastRule {
 		Name: "notifications_offer", Permission: plugins.Read,
 		When: func(p *Pipeline) bool { return p.hasOffer() },
 		Match: func(text string) (FastAction, bool) {
-			w := dropWords(dictation.NormWords(text), "please", "the", "to", "me", "out", "loud", "aloud")
-			if !slices.Contains(offerPhrases, strings.Join(w, " ")) {
+			if !offerAccepts(text) {
 				return nil, false
 			}
 			return func(ctx context.Context, p *Pipeline) (string, error) {

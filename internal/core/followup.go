@@ -47,6 +47,10 @@ type followUp struct {
 	// confirm: the window answers the pending confirmation, so a claimed
 	// segment is a yes or no and not a command.
 	confirm bool
+	// ctxWin: the window belongs to an open context (a candidate list, a
+	// question of the hands-free engines, an offer): it accepts only what
+	// the context accepts (ADR-0065).
+	ctxWin bool
 	// gen, fence and deadline say which speech counts: from the capture
 	// session gen, starting at or after fence and at or before deadline
 	// (stream offsets).
@@ -138,6 +142,10 @@ func (p *Pipeline) followReadyLocked() bool {
 // confirmation. It does nothing when follow-up is off or the microphone is
 // not listening.
 func (p *Pipeline) openFollowUp(ctx context.Context, confirm bool) {
+	p.openWindow(ctx, confirm, false)
+}
+
+func (p *Pipeline) openWindow(ctx context.Context, confirm, ctxWin bool) {
 	p.mu.Lock()
 	ready := p.followReadyLocked()
 	p.mu.Unlock()
@@ -161,7 +169,7 @@ func (p *Pipeline) openFollowUp(ctx context.Context, confirm bool) {
 	p.closeFollowLocked()
 	f := &p.fu
 	f.seq++
-	f.open, f.late, f.confirm = true, false, confirm
+	f.open, f.late, f.confirm, f.ctxWin = true, false, confirm, ctxWin
 	f.gen = f.capGen.Load()
 	f.fence = time.Duration(f.capPos.Load()) + guard
 	f.deadline = f.fence + f.timeout
@@ -183,14 +191,19 @@ func (p *Pipeline) openFollowUp(ctx context.Context, confirm bool) {
 // transcribed.
 func (p *Pipeline) expireFollowUp(seq uint64) {
 	p.mu.Lock()
-	defer p.mu.Unlock()
 	f := &p.fu
 	if f.seq != seq || !f.open {
+		p.mu.Unlock()
 		return
 	}
 	late := !f.confirm
+	cue := f.ctxWin
 	p.closeFollowLocked()
 	f.late = late
+	p.mu.Unlock()
+	if cue {
+		p.playCue(p.ctx, p.cfg.MissCue) // closing cue (ADR-0049, ADR-0065)
+	}
 }
 
 // closeFollowLocked closes the window (not the conversation): the state goes
@@ -201,7 +214,7 @@ func (p *Pipeline) closeFollowLocked() {
 		close(f.stop)
 		f.stop = nil
 	}
-	f.open, f.late, f.confirm = false, false, false
+	f.open, f.late, f.confirm, f.ctxWin = false, false, false, false
 	if p.state == FollowUp {
 		switch {
 		case p.armed != 0:
@@ -246,7 +259,7 @@ func (p *Pipeline) claimFollowUpLocked(seg speech.Segment) (claim, bool) {
 	if n := audio.Speech.Samples(p.cfg.MaxCommand); len(seg.Audio.Samples) > n {
 		seg.Audio.Samples = seg.Audio.Samples[:n]
 	}
-	return claim{trig: TriggerFollowUp, seg: seg, answer: f.confirm}, true
+	return claim{trig: TriggerFollowUp, seg: seg, answer: f.confirm, context: f.ctxWin}, true
 }
 
 // handleBusySegment handles speech claimed while another utterance is being
