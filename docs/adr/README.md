@@ -62,3 +62,4 @@ Each significant decision is recorded here, numbered and never deleted. A change
 | [0056](0056-plugin-install-and-setup.md) | Plugin install and setup: one command, programs fetched and pinned, settings asked in the terminal | Accepted |
 | [0057](0057-email-plugin.md) | Email plugin: mail by voice over IMAP and SMTP | Accepted |
 | [0059](0059-spoken-key-chords.md) | Spoken key chords: the parser, the deny list and the terminal question | Accepted |
+| [0061](0061-atspi-backend.md) | The Linux AT-SPI2 backend: offsets, focus, and no-tree detection | Accepted |
