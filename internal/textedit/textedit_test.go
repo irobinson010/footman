@@ -114,8 +114,8 @@ func TestFindTiers(t *testing.T) {
 		{"ordinal", "the 2nd floor", "second", TierSpeech, []string{"2nd"}},
 		{"homophone", "turn right here", "write", TierSpeech, []string{"right"}},
 		{"accent", "a café menu", "cafe", TierSpeech, []string{"café"}},
-		{"typo caught phonetically", "I did not recieve it", "receive", TierSpeech, []string{"recieve"}},
-		{"fuzzy transposition", "a paragrpah here", "paragraph", TierFuzzy, []string{"paragrpah"}},
+		{"typo caught phonetically", "I did not recieve it", "receive", TierSpeech, []string{"recieve"}}, //nolint:misspell // deliberate typo
+		{"fuzzy transposition", "a paragrpah here", "paragraph", TierFuzzy, []string{"paragrpah"}},       //nolint:misspell // deliberate typo
 		{"fuzzy phrase", "the quikc brown fox", "quick brown", TierFuzzy, []string{"quikc brown"}},
 		{"too short for fuzzy", "a cap", "cat", 0, nil},
 		{"no hit", "hello", "zebra stripes", 0, nil},
@@ -145,7 +145,7 @@ func TestFindStopsAtFirstTier(t *testing.T) {
 	if res.Tier != TierExact || len(res.Hits) != 1 {
 		t.Fatalf("%+v", res)
 	}
-	if got := Find(FromString("a paragrpah here"), "paragraph", Opts{MaxTier: TierSpeech}); len(got.Hits) != 0 {
+	if got := Find(FromString("a paragrpah here"), "paragraph", Opts{MaxTier: TierSpeech}); len(got.Hits) != 0 { //nolint:misspell // deliberate typo
 		t.Errorf("MaxTier ignored: %+v", got)
 	}
 	if got := Find(FromString("a a a a"), "a", Opts{Limit: 2}); len(got.Hits) != 2 {

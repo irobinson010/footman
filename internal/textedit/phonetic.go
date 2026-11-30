@@ -53,7 +53,7 @@ func PhoneticKey(word string) string {
 				out = append(out, c)
 			}
 		case 'B':
-			if !(at(i-1) == 'M' && i == len(w)-1) {
+			if at(i-1) != 'M' || i != len(w)-1 {
 				out = append(out, 'B')
 			}
 		case 'C':

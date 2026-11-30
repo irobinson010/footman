@@ -124,7 +124,7 @@ func seed(f *testing.F) {
 	}
 	f.Add("The cat saw a category of cats.\nAnother cat.", "cat")
 	f.Add("twenty one and 21 and twenty-first", "21")
-	f.Add("recieve receive reciev", "receive")
+	f.Add("recieve receive reciev", "receive") //nolint:misspell // deliberate typo
 }
 
 func FuzzNormalize(f *testing.F) {

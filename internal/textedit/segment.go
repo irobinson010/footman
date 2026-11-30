@@ -276,7 +276,7 @@ func (b *Buffer) endsSentence(p platform.TextRange, i, j, m int, closed bool) bo
 	if hard {
 		// "Why?" she asked: a quoted question or exclamation followed by a
 		// lower-case word is still the same sentence.
-		return !(closed && unicode.IsLower(next))
+		return !closed || !unicode.IsLower(next)
 	}
 	upper := unicode.IsUpper(next) || unicode.IsTitle(next)
 	if j-i >= 2 || rs[i] != '.' { // ellipsis
