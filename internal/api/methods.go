@@ -40,6 +40,10 @@ type Info struct {
 	Socket, ConfigPath string
 	// Hotkeys are the push-to-talk keys the pipeline registers.
 	Hotkeys []HotkeyInfo
+	// Accessibility, if set, returns the one-line state of screen control
+	// (ADR-0062), called for each status.get. It reads, never changes the
+	// desktop.
+	Accessibility func(ctx context.Context) string
 }
 
 // HotkeyInfo is one push-to-talk key, for status.get.
@@ -159,6 +163,8 @@ type StatusResult struct {
 	// Dictation is the voice-started dictation session, while one runs
 	// (ADR-0045).
 	Dictation *DictationInfo `json:"dictation,omitempty"`
+	// Accessibility is the state of screen control in words (ADR-0062).
+	Accessibility string `json:"accessibility,omitempty"`
 }
 
 // DictationInfo is a running voice-started dictation session.
@@ -203,6 +209,10 @@ func (m *methods) statusGet(ctx context.Context, c *Conn, params json.RawMessage
 	sttPath := ""
 	if m.d.Info.STTPath != nil {
 		sttPath = m.d.Info.STTPath()
+	}
+	access := ""
+	if m.d.Info.Accessibility != nil {
+		access = m.d.Info.Accessibility(ctx)
 	}
 	jobs := p.Jobs()
 	if jobs == nil {
@@ -250,6 +260,7 @@ func (m *methods) statusGet(ctx context.Context, c *Conn, params json.RawMessage
 		DevFakes:        m.d.Info.DevFakes,
 		Implementations: impl,
 		STTPath:         sttPath,
+		Accessibility:   access,
 		Socket:          m.d.Info.Socket,
 		Config:          m.d.Info.ConfigPath,
 	}, nil

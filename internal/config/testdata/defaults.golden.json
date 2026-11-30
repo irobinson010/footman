@@ -25,6 +25,7 @@
     "that's all"
   ],
   "dictation.terminal_mode": true,
+  "handsfree.accessibility": "off",
   "handsfree.deny_apps": [
     "KeePassXC",
     "Bitwarden",

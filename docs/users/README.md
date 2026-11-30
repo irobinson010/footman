@@ -24,6 +24,40 @@ Say "Alfred, press control T", "press alt tab", "press escape", "press page down
 
 Say "Alfred, replace brown with red" to edit the text in the field you are in (an app that exposes its text to accessibility tools; it never reads password fields or terminals). It finds whole words nearest the cursor. With two matches it selects the nearest and asks "Replace this one?"; answer "yes", "next", "the second one" or "no". Also: "find brown", "select the last sentence" (or this paragraph, line or word; "select from A to B"), "replace all brown with red", "replace this with red", "delete that", "delete this sentence", "after thanks write kind regards", "insert kind regards after thanks", "go to the end of the paragraph", "go to the end and write see you soon", "undo that" and "put it back". Deleting more than 200 characters, or everything, asks for a click first (`handsfree.large_edit_chars`); "replace all" asks above five matches (`handsfree.replace_all_confirm`); a close but inexact match is never changed without your yes. Details: [ADR-0060](../adr/0060-spoken-text-editing.md).
 
+## Turning on screen control
+
+Editing the text in an app ("replace brown with red") and, later, clicking things by name need Footman to see what is in other apps. On Linux that goes through the desktop's accessibility service (AT-SPI). It is **off by default**.
+
+Turn it on:
+
+```
+footman a11y enable
+systemctl --user restart footman.service
+footman a11y check
+```
+
+`footman setup --screen-control` does the same during setup (an interactive setup asks first). To turn it off again: `footman a11y disable` (or `footman uninstall`, which removes everything setup wrote).
+
+What it changes, all inside your home folder:
+
+- The setting `handsfree.accessibility` becomes `auto` (`off` and `on` are the other values; it takes effect when Footman restarts). With `auto`, Footman switches the desktop-wide accessibility switch on when you first use a screen command and off again when it stops, as a screen reader does. With `on` it does that at start-up, so apps you open afterwards expose themselves. A few toolkits do a little extra work for every widget while the switch is on.
+- For Brave, Chrome, Chromium, Edge, Vivaldi and the Electron apps (VS Code, Slack, Signal, Teams, Discord, Obsidian), a copy of the app's menu entry is written to `~/.local/share/applications` with `--force-renderer-accessibility` added to every launch command. Without that flag these apps do not expose page text. Every file is recorded in the install receipt and starts with a marker line; `footman a11y disable` removes exactly those files, and never one you wrote yourself. System files are never edited and nothing needs `sudo`. **Quit the app completely and start it again from the menu** for the flag to apply. It does not apply to an app started from a terminal, a Flatpak or a Snap; for those add the flag by hand.
+- Nothing is read until you give a screen command, text is never sent to an AI unless `screen` is in `context.local` or `context.cloud`, and password fields, the apps in `handsfree.deny_apps` and fields whose names contain a word in `handsfree.secret_words` are never read or changed (ADR-0046 section 9).
+
+`footman a11y check` tells you, in plain words, whether the accessibility bus is up, whether the desktop switch is on, and for the app you are in (`--app NAME` picks another, `--json` is for scripts) and the other apps on the bus: its toolkit, whether it shows its page or document, and the exact fix when it does not (for example "Brave: browser buttons yes, page text no" and the command to run). It reads roles and counts only, never any text or names, and never changes the desktop switch. `footman status` shows one line, `screen:`, with the setting, how many apps are reachable and any Chromium app still without the flag.
+
+Which apps work:
+
+| App | What to expect |
+|---|---|
+| GTK apps, Firefox, LibreOffice | Work once the switch is on. Apps that were already running may need a restart. |
+| Qt and KDE apps (Kate, Dolphin, Okular, KMail) | Work once the switch is on. If one still shows nothing, start it with `QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1` set; Footman does not set that for you. |
+| Brave, Chrome, Chromium, Edge, Electron apps | Page text needs the flag above; `footman a11y enable` adds it. |
+| Konsole and other terminals | Read at best; Footman never edits terminal text this way. |
+| Games, canvas apps, remote-desktop views | Expose nothing; Footman says so. |
+
+Details: [ADR-0046](../adr/0046-hands-free-accessibility-layer.md), [ADR-0061](../adr/0061-atspi-backend.md), [ADR-0062](../adr/0062-screen-control-enablement.md).
+
 ## Coming soon
 
 - Install: downloading the binary or running the install script

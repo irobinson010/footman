@@ -59,6 +59,16 @@ type SetupOptions struct {
 	// and before the service is installed, so the service never starts
 	// without its models. Nil, or SkipModels, skips it.
 	Speech func(ctx context.Context, env SpeechEnv) error
+	// OfferScreenControl makes the interactive setup ask whether to turn on
+	// screen control (the platform has an accessibility backend).
+	OfferScreenControl bool
+	// ScreenControl turns on screen control: handsfree.accessibility = "auto"
+	// and the Chromium/Electron launcher overrides (ADR-0062). Never on
+	// unless asked for.
+	ScreenControl bool
+	// A11y overrides where the launcher overrides go (tests). Nil means the
+	// XDG folders.
+	A11y *A11yEnv
 	// Out, if set, receives each step's line as it happens, so a long step
 	// shows progress. The lines are also returned in SetupResult.
 	Out io.Writer
@@ -244,6 +254,32 @@ func Setup(ctx context.Context, o SetupOptions) (res *SetupResult, err error) {
 			step("insert       not allowed yet (%v); the desktop asks again at the first dictation", err)
 		} else {
 			step("insert       allowed to type and paste at the cursor")
+		}
+	}
+
+	if o.ScreenControl {
+		env := A11yEnv{ConfigPath: res.ConfigPath, DataDir: paths.Data()}
+		if o.A11y != nil {
+			env = *o.A11y
+			env.ConfigPath, env.DataDir = res.ConfigPath, paths.Data()
+		} else {
+			env.UserApps, env.SystemApps = DefaultDesktopDirs()
+		}
+		env.Record = func(e Entry) error {
+			rec.Add(e)
+			return rec.Save(res.ReceiptPath)
+		}
+		if err := SetScreenControl(res.ConfigPath, "auto"); err != nil {
+			step("screen control  could not be turned on (%v); run `footman a11y enable` later", err)
+		} else {
+			step("screen control  on (%s = auto): Footman switches the desktop's accessibility service on when you use it and off when it stops", ConfigKeyAccessibility)
+			fr, err := EnableFlags(env)
+			for _, l := range fr.Lines {
+				step("screen control  %s", l)
+			}
+			if err != nil {
+				step("screen control  launcher flags incomplete (%v); run `footman a11y enable` to retry", err)
+			}
 		}
 	}
 

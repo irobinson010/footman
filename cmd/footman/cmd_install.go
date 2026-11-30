@@ -68,6 +68,7 @@ func cmdSetup(args []string, stdout, stderr io.Writer) int {
 	fs.StringVar(&o.Hotkey, "hotkey", "", "push-to-talk key (default "+install.DefaultHotkey+")")
 	fs.BoolVar(&o.NoService, "no-service", false, "do not install the background service")
 	fs.BoolVar(&o.SkipModels, "skip-models", false, "do not fetch speech models, warm up the GPU or benchmark (run `footman models fetch` later)")
+	fs.BoolVar(&o.ScreenControl, "screen-control", false, "turn on screen control: the accessibility service and the Brave/Chromium/Electron launch flag (see `footman a11y`)")
 	fs.BoolVar(&nonInteractive, "non-interactive", false, "never ask questions")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -95,6 +96,11 @@ func cmdSetup(args []string, stdout, stderr io.Writer) int {
 		return fail(stderr, err)
 	}
 	o.Platform = p
+	_, o.OfferScreenControl = p.(platform.AccessibilityProvider)
+	if o.ScreenControl && !o.OfferScreenControl {
+		_, _ = fmt.Fprintln(stderr, "footman setup: --screen-control: this platform has no accessibility backend yet")
+		return 2
+	}
 	if exe, err := executable(); err == nil {
 		o.Binary = exe
 	}

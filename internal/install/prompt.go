@@ -102,6 +102,20 @@ func (p *Prompter) AskSetup(o *SetupOptions) error {
 			return err
 		}
 	}
+	if o.OfferScreenControl && !o.ScreenControl {
+		_, _ = fmt.Fprint(p.Out, `
+Screen control lets Footman read and press things in other apps (edit text you
+are looking at, "click Send"). It uses the desktop's accessibility service: this
+switches that service on for your whole session while Footman runs, and for
+Brave, Chrome, Chromium, Edge and Electron apps (VS Code, Slack, Signal, Teams)
+it adds a launch flag through a copy of their menu entry in your own folder.
+Nothing is changed outside your home folder; "footman a11y disable" or
+"footman uninstall" undoes it.
+`)
+		if o.ScreenControl, err = p.Confirm("Turn on screen control", false); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 

@@ -78,8 +78,9 @@ func newFixture(t *testing.T) *fixture {
 	s := NewServer()
 	Register(s, Deps{
 		Pipeline: p, Bus: b, Config: NewConfigFile(cfgPath, cfg),
-		Info: Info{Version: "test", Started: started, Implementations: map[string]string{"platform": "fake"}, STTPath: func() string { return "sherpa-parakeet parakeet-tdt-0.6b-v2 on cpu (test)" }, Socket: "/run/test.sock", ConfigPath: cfgPath},
-		Now:  func() time.Time { return started.Add(90 * time.Second) },
+		Info: Info{Version: "test", Started: started, Implementations: map[string]string{"platform": "fake"}, STTPath: func() string { return "sherpa-parakeet parakeet-tdt-0.6b-v2 on cpu (test)" }, Socket: "/run/test.sock", ConfigPath: cfgPath,
+			Accessibility: func(context.Context) string { return "auto, 3 apps reachable" }},
+		Now: func() time.Time { return started.Add(90 * time.Second) },
 	})
 	a, bconn := net.Pipe()
 	s.ServeConn(a)
@@ -154,6 +155,9 @@ func TestStatusGet(t *testing.T) {
 	if s.Version != "test" || s.API != "v1" || s.State != "idle" || s.Muted || len(s.Jobs) != 0 ||
 		s.UptimeSeconds != 90 || s.Implementations["platform"] != "fake" || s.STTPath != "sherpa-parakeet parakeet-tdt-0.6b-v2 on cpu (test)" || s.Socket != "/run/test.sock" || s.PID != os.Getpid() {
 		t.Errorf("status = %+v", s)
+	}
+	if s.Accessibility != "auto, 3 apps reachable" {
+		t.Errorf("accessibility = %q", s.Accessibility)
 	}
 	if err := f.call("status.get", map[string]int{"x": 1}, nil); code(err) != CodeInvalidParams {
 		t.Errorf("status.get with params = %v, want invalid params", err)

@@ -155,6 +155,9 @@ func runDaemon(ctx context.Context, o daemonOptions, logw io.Writer) (err error)
 	if err != nil {
 		return err
 	}
+	// Screen control (ADR-0062): with handsfree.accessibility on, the platform
+	// carries the accessibility backend and the hands-free tools appear.
+	deps.Platform = withAccessibility(deps.Platform, cfgFile.Current, logf)
 	// Closed after the pipeline: this ends the desktop sessions (on Linux,
 	// the RemoteDesktop portal session and the hotkeys' portal connection).
 	defer closeIfCloser(deps.Platform)
@@ -477,6 +480,7 @@ func runDaemon(ctx context.Context, o daemonOptions, logw io.Writer) (err error)
 	api.Register(srv, api.Deps{Pipeline: p, Bus: b, Config: cfgFile, Actions: st, Confirm: broker, STT: deps.STT, VAD: deps.VAD, Models: models.Status, Info: api.Info{
 		Version: version, Started: started, DevFakes: o.devFakes, Implementations: impl, STTPath: sttPath,
 		Socket: o.socket, ConfigPath: o.configPath, Hotkeys: hotkeyInfo(pcfg),
+		Accessibility: accessibilityStatus(deps.Platform, cfgFile.Current, a11yEnvFor(deps.Platform)),
 	}})
 	l, err := api.Listen(o.socket)
 	if err != nil {

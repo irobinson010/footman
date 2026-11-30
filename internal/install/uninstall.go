@@ -335,6 +335,10 @@ func (pl *Plan) remove(ctx context.Context, e Entry) error {
 	case KindTree, KindModel:
 		return os.RemoveAll(e.Path)
 	case KindFile:
+		// A launcher override the user has replaced since is not ours.
+		if e.Note == a11yNote && !fileHasMarker(e.Path) {
+			return nil
+		}
 		for _, p := range fileSet(e.Path) {
 			if err := os.Remove(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
 				return err

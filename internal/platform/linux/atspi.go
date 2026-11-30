@@ -23,8 +23,9 @@ import (
 // converted to runes (atspi_units.go). Nothing AT-SPI-shaped leaves it: the
 // rest of Footman sees platform.Element and rune ranges.
 //
-// It is not yet wired into platform construction: build one with
-// (*Platform).NewAccessibility and close it when done.
+// It is wired in by (*Platform).WithAccessibility when handsfree.accessibility
+// is not "off" (ADR-0062); or build one with (*Platform).NewAccessibility and
+// close it when done.
 type Atspi struct {
 	tr  a11yTransport
 	opt AtspiOptions

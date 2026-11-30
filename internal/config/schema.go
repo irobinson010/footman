@@ -138,6 +138,8 @@ var schema = []Key{
 	{Path: "handsfree.replace_all_confirm", Type: Int, Default: int64(5), Min: f(1), Description: "\"Replace all\" asks first when there are more matches than this (ADR-0060).", VoiceSettable: true, Reload: Live},
 	{Path: "handsfree.edit_mode", Type: String, Default: "select-then-type", Enum: []string{"select-then-type", "direct"}, Description: "How a spoken text edit reaches the app: select the text and type over it, so the app's own undo works (select-then-type), or change it through the accessibility interface directly (direct). ADR-0046 section 3.", Reload: Live},
 
+	{Path: "handsfree.accessibility", Type: String, Default: "off", Enum: []string{"off", "auto", "on"}, Description: "Screen control through the desktop's accessibility service (ADR-0046, ADR-0062). off: Footman does not touch it. auto: turns the desktop-wide accessibility switch on when the first hands-free command needs it and back off when Footman stops. on: the same, but at start-up, so apps you open afterwards expose themselves. Change it with `footman a11y enable` and `footman a11y disable`; it takes effect when the service restarts.", Reload: Restart, Sensitive: true},
+
 	{Path: "memory.enabled", Type: Bool, Default: false, Description: "Let the assistant remember things between sessions.", VoiceSettable: true, Reload: Live, Sensitive: true},
 
 	{Path: "history.transcripts", Type: Bool, Default: true, Description: "Keep transcripts of what you said.", VoiceSettable: true, Reload: Live},
