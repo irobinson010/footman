@@ -518,6 +518,12 @@ Annotations are hints from the plugin, so they can only be trusted as far as the
 - Names are matched by whole words, prefix and sound-alike spelling; two matches is a question to the user. Sending takes saved contacts and whole-word matches only, so the confirmation ("Send to Kate: ...?", ADR-0047) names a person the user actually said.
 - Setup and the privacy model are in `plugins/signal/README.md`.
 
+### Built: the Email plugin (ADR-0057)
+- `plugins/email/`: a first-party plugin over IMAP (reading) and SMTP (sending) in pure Go, so it works with Gmail, Outlook, iCloud, Yahoo, Fastmail and self-hosted mailboxes. Tools `check_mail`, `list_messages` and `read_message` (Read) and `send_message` and `reply` (Outward). Nothing is written to disk.
+- The owner types an address and an app password; the servers come from a built-in table, Mozilla's settings list, the domain's own settings or its MX records. `email-plugin setup` tests the sign-in for reading and sending and explains failures in plain words. Gmail OAuth is not built (ADR-0057 section 4).
+- Names come from recent mail headers. Sending to a name needs a person the owner has already written to; a person who has only written in must be confirmed by address, so a faked sender name cannot receive a message. Message text is cut, trimmed of quotes and signatures, and always framed as untrusted.
+- Setup and the privacy model are in `plugins/email/README.md`.
+
 ### Decided
 - **Install by URL** to start. A community plugin index repo comes later.
 - **Event access** is allowed, but only with the explicit `events` permission approved at install.

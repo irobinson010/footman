@@ -1,0 +1,104 @@
+# The email plugin (ADR-0057): read and send email by voice over IMAP and SMTP.
+# Works with Gmail, Outlook, iCloud, Yahoo, Fastmail and any normal mailbox.
+# Build it first:
+#   go build -o plugins/email/bin/email-plugin ./plugins/email
+# Then read README.md.
+
+[plugin]
+id = "email"
+name = "Email"
+version = "0.1.0"
+description = "Read and send email by voice over IMAP and SMTP (Gmail, Outlook, iCloud, Yahoo, Fastmail and others)"
+license = "Apache-2.0"
+footman = ">=0.1"
+
+[run]
+command = ["./bin/email-plugin"]
+# The plugin connects to the mail server on the first call and keeps that
+# connection and the list of recent correspondents in memory. Messages are
+# never stored. An hour keeps "reply to that" working through a conversation
+# without leaving a connection open all day.
+idle_timeout = "1h"
+platforms = ["linux", "darwin", "windows"]
+
+[permissions]
+# The plugin connects only to the IMAP and SMTP servers of the owner's address
+# (for Gmail, imap.gmail.com and smtp.gmail.com), and, for an address it does
+# not know, to Mozilla's settings list (autoconfig.thunderbird.net) and the
+# address's own domain. Which hosts those are depends on the address, which a
+# manifest cannot say, so the permission is "any" until the install flow can
+# narrow it to the hosts setup found (ADR-0057, section 8).
+network = ["any"]
+sandbox = "auto"
+# No folders: nothing is read from or written to disk.
+
+# The install flow asks for these and passes each to the plugin as
+# FOOTMAN_CONFIG_<KEY> (ADR-0057, section 2). Normally only the first two are
+# needed; the servers are worked out from the address.
+[config.address]
+type = "string"
+required = true
+description = "Your email address, such as name@example.com"
+
+[config.password]
+type = "secret"
+required = true
+description = "An app password (Gmail, iCloud, Yahoo and Outlook need one; see README.md), or your mailbox password for a self-hosted server"
+
+[config.display_name]
+type = "string"
+description = "The name people see on mail you send (optional)"
+
+[config.username]
+type = "string"
+description = "The login name, only if it is not your email address (optional)"
+
+[config.imap_host]
+type = "string"
+description = "Incoming mail (IMAP) server, only if it cannot be found from your address (optional)"
+
+[config.imap_port]
+type = "int"
+description = "IMAP port, usually 993 (optional)"
+
+[config.smtp_host]
+type = "string"
+description = "Outgoing mail (SMTP) server, only if it cannot be found from your address (optional)"
+
+[config.smtp_port]
+type = "int"
+description = "SMTP port, usually 587 or 465 (optional)"
+
+# The install flow runs this in the user's terminal, with the settings above in
+# the environment, once after asking for them. It tests the sign-in for reading
+# and for sending, explains any problem in plain words, and exits 0 only when
+# both work. It never sends a message.
+#
+# The manifest parser on this branch does not know [setup] yet and rejects the
+# key, so it is commented out until the plugin-install work lands:
+#
+# [setup]
+# command = ["./bin/email-plugin", "setup"]
+
+# Reading is Read. Sending is Outward: the core asks "Send to <name>: <text>?"
+# and a spoken yes is enough. Until plugin approval exists the host raises
+# every plugin tool to at least Act and always confirms (ADR-0053).
+[[tools]]
+name = "check_mail"
+permission = "read"
+
+[[tools]]
+name = "list_messages"
+permission = "read"
+
+[[tools]]
+name = "read_message"
+permission = "read"
+
+[[tools]]
+name = "send_message"
+permission = "outward"
+
+[[tools]]
+name = "reply"
+permission = "outward"

@@ -1,0 +1,3 @@
+# The built plugin (go build -o plugins/email/bin/email-plugin ./plugins/email).
+# A binary was once committed by mistake; never again.
+/bin/

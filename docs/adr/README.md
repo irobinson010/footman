@@ -59,3 +59,4 @@ Each significant decision is recorded here, numbered and never deleted. A change
 | [0053](0053-plugin-host-core.md) | Plugin host core: manifest, stdio MCP, lazy start, gated dev plugins | Accepted |
 | [0054](0054-notification-inbox.md) | Notification inbox: read and announce other apps' notifications | Accepted |
 | [0055](0055-signal-plugin.md) | Signal plugin: messages by voice through signal-cli | Accepted |
+| [0057](0057-email-plugin.md) | Email plugin: mail by voice over IMAP and SMTP | Accepted |
