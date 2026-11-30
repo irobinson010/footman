@@ -55,6 +55,11 @@
   "jobs.code_edits.show_diff": true,
   "jobs.max_concurrent": 2,
   "jobs.worker": "claude-code",
+  "keys.deny": [
+    "Ctrl+Alt+Delete",
+    "Ctrl+Alt+F*",
+    "Super+Space"
+  ],
   "memory.enabled": false,
   "notifications.announce": "sender",
   "notifications.apps": [],

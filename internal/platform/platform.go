@@ -94,14 +94,18 @@ const (
 	KeyEnd    = "End"
 )
 
-// InputKeys is an optional extension of Input for voice-started dictation
-// (ADR-0045): it presses a key combination, so the user can move around and
-// edit by voice. Callers check for it with a type assertion and say so when
+// InputKeys is an optional extension of Input that presses a key
+// combination: for voice-started dictation (ADR-0045), so the user can move
+// around and edit by voice, and for the spoken "press" command (ADR-0046). Callers check for it with a type assertion and say so when
 // an Input lacks it.
 type InputKeys interface {
 	// Key presses combo: zero or more modifiers (Ctrl, Shift, Alt) and one
-	// key, joined by "+". The keys are Enter, Tab, Escape, Home, End, Up,
-	// Down, Left, Right, Backspace, Delete, and a single letter or digit.
+	// key, joined by "+". The modifiers are Ctrl, Shift, Alt and Super. The
+	// keys are Enter, Tab, Escape, Home, End, Up, Down, Left, Right,
+	// PageUp, PageDown, Backspace, Delete, Space, F1 to F12, the punctuation
+	// names Minus, Equal, Comma, Period, Slash, Backslash, Semicolon,
+	// Apostrophe, Grave, BracketLeft and BracketRight, and a single letter
+	// or digit.
 	// An unknown name returns an error without pressing anything.
 	Key(ctx context.Context, combo string) error
 }

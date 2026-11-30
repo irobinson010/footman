@@ -184,6 +184,9 @@ type Config struct {
 	// Dictation is the voice-started dictation session's settings (config
 	// dictation.notes_dir, stop_phrases and idle_timeout); see SetDictation.
 	Dictation DictationConfig
+	// Keys is the spoken key commands' settings (config keys.deny); see
+	// SetKeys.
+	Keys KeysConfig
 	// FocusTimeout, FocusSettle and FocusPoll time how a new note's window
 	// is waited for (defaults DefaultFocusTimeout, DefaultFocusSettle and
 	// DefaultFocusPoll). A negative FocusSettle means no pause.

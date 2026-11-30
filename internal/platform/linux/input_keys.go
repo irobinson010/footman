@@ -20,16 +20,30 @@ const (
 	keysymEnd    = 0xff57
 	keysymEscape = 0xff1b
 	keysymDelete = 0xffff
+	keysymPageUp = 0xff55
+	keysymPageDn = 0xff56
+	keysymSuperL = 0xffeb
+	keysymF1     = 0xffbe // F2 to F12 follow
 )
 
 var namedKeys = map[string]uint32{
 	"enter": keysymReturn, "return": keysymReturn, "tab": keysymTab, "escape": keysymEscape, "esc": keysymEscape,
 	"home": keysymHome, "end": keysymEnd, "up": keysymUp, "down": keysymDown, "left": keysymLeft, "right": keysymRight,
 	"backspace": keysymBackSpace, "delete": keysymDelete,
+	"pageup": keysymPageUp, "pagedown": keysymPageDn, "space": 0x20,
+	// Punctuation by its X11 name; the keysym is the ASCII code.
+	"minus": '-', "equal": '=', "comma": ',', "period": '.', "slash": '/', "backslash": '\\',
+	"semicolon": ';', "apostrophe": '\'', "grave": '`', "bracketleft": '[', "bracketright": ']',
+}
+
+func init() {
+	for n := range 12 {
+		namedKeys[fmt.Sprintf("f%d", n+1)] = keysymF1 + uint32(n)
+	}
 }
 
 var modifierKeys = map[string]uint32{
-	"ctrl": keysymControlL, "control": keysymControlL, "shift": keysymShiftL, "alt": keysymAltL,
+	"ctrl": keysymControlL, "control": keysymControlL, "shift": keysymShiftL, "alt": keysymAltL, "super": keysymSuperL,
 }
 
 // parseCombo turns "Ctrl+Shift+Z" into the keysyms to press in order:

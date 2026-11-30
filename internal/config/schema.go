@@ -87,6 +87,8 @@ var schema = []Key{
 	{Path: "dictation.notes_dir", Type: String, Default: "~/Documents/Footman notes", Description: "Folder for new notes and documents (\"<wake word>, write in a new note\"), which are opened in your default editor. A leading ~ is your home folder.", Reload: Live},
 	{Path: "dictation.insert", Type: String, Default: "auto", Enum: []string{"auto", "type", "paste"}, Description: "How text is inserted into the focused app.", VoiceSettable: true, Reload: Live},
 
+	{Path: "keys.deny", Type: StringList, Default: []string{"Ctrl+Alt+Delete", "Ctrl+Alt+F*", "Super+Space"}, Description: "Key chords never pressed by voice (\"press control alt delete\"). Modifiers are Ctrl, Shift, Alt and Super; the key may be F* (any function key) or * (any key). A chord with extra modifiers is denied too. Footman's own hotkeys are always denied (ADR-0046).", Sensitive: true, Reload: Live},
+
 	{Path: "replies.speak", Type: String, Default: "when-voice", Enum: []string{"always", "when-voice", "never"}, Description: "When replies are spoken aloud.", VoiceSettable: true, Reload: Live},
 	{Path: "replies.notify", Type: Bool, Default: true, Description: "Also show spoken replies as a desktop notification. Replies that are not spoken (quiet mode, quiet hours, replies.speak) are always shown.", VoiceSettable: true, Reload: Live},
 	{Path: "replies.quiet", Type: Bool, Default: false, Description: "Quiet mode: no earcon or acknowledgement sound, and replies are shown rather than spoken. Also togglable with footman quiet on|off.", VoiceSettable: true, Reload: Restart},

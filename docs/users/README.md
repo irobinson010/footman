@@ -18,6 +18,10 @@ While dictating, a notification and the tray icon show that the microphone is li
 
 While dictating you can also say, as a whole sentence on its own: "new line", "new paragraph", "scratch that" (or "delete that"), "go to the end", "go to the start", "end of line", "start of line", "select all", "undo", "redo", "press enter", "press tab", "press escape" and "save". In a terminal Footman never presses Enter, even if you say "press enter", and leaves out undo, redo, save and select all; end of line, start of line, tab and escape still work. Details: [ADR-0045](../adr/0045-voice-started-dictation.md).
 
+## Pressing keys
+
+Say "Alfred, press control T", "press alt tab", "press escape", "press page down" or "press control shift T then escape". Say a count to repeat a key: "press down five times". You can name the modifiers control, shift, alt and super, the keys a to z, 0 to 9, F1 to F12, the arrows, home, end, page up, page down, tab, enter, escape, delete, backspace, space and some punctuation. Footman only takes a command that starts with "press" or "hit" and is all keys. In a terminal, "press enter" asks "Shall I press enter in the terminal?" first. Some chords are never pressed by voice (`keys.deny`: Control Alt Delete, Control Alt with an F key, Super Space, and Footman's own hotkeys). Details: [ADR-0059](../adr/0059-spoken-key-chords.md).
+
 ## Coming soon
 
 - Install: downloading the binary or running the install script

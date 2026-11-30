@@ -412,6 +412,7 @@ func runDaemon(ctx context.Context, o daemonOptions, logw io.Writer) (err error)
 			p.SetReplyPolicy(c.String("replies.speak"), c.String("replies.quiet_hours"))
 			p.SetReplyNotify(c.Bool("replies.notify"))
 			p.SetDictation(dictationConfig(c))
+			p.SetKeys(core.KeysConfig{Deny: c.Strings("keys.deny")})
 			p.SetFollowUp(c.Bool("speech.followup.enabled"), followUpTimeout(c))
 			p.SetContext(contextTurns(c), contextTTL(c))
 			applyNotifications(c)
@@ -674,6 +675,7 @@ func pipelineConfig(cfg *config.Config) core.Config {
 		Notify:          cfg.Bool("replies.notify"),
 		QuietHours:      cfg.String("replies.quiet_hours"),
 		Dictation:       dictationConfig(cfg),
+		Keys:            core.KeysConfig{Deny: cfg.Strings("keys.deny")},
 		FollowUp:        cfg.Bool("speech.followup.enabled"),
 		FollowUpTimeout: followUpTimeout(cfg),
 		ContextTurns:    contextTurns(cfg),
