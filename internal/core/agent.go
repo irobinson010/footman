@@ -293,6 +293,9 @@ func (p *Pipeline) allTools() []plugins.Tool {
 		builtin = append(builtin, uiClickTool{p})
 	}
 	builtin = append(builtin, windowTools(p)...)
+	if _, ok := p.d.Platform.Input().(platform.InputKeys); ok {
+		builtin = append(builtin, uiScrollTool{p})
+	}
 	if _, ok := p.d.Platform.(platform.SystemInfo); ok {
 		builtin = append(builtin, systemStatusTool{p})
 	}

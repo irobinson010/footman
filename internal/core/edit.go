@@ -25,6 +25,8 @@ type HandsFreeConfig struct {
 	Edit handsfree.EditConfig
 	// Click is the risky-label list of click by name (handsfree.risky_labels).
 	Click handsfree.ClickConfig
+	// Scroll is handsfree.scroll_lines and the "keep scrolling" timing.
+	Scroll handsfree.ScrollConfig
 	// Guard decides which elements, windows and apps are sensitive:
 	// permissions.NewGuard(cfg). Without one only the platform's own
 	// password flag counts, which is never enough in a real daemon.

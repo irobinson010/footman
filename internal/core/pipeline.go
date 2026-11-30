@@ -225,6 +225,8 @@ type Pipeline struct {
 	// win is the window and app control: its open candidate list or
 	// question (windows.go).
 	win *handsfree.WindowEngine
+	// scr is the "keep scrolling" run, if one is going (scroll.go).
+	scr scroller
 
 	// ctx bounds background jobs; Close cancels it.
 	ctx    context.Context
@@ -1083,6 +1085,7 @@ func (p *Pipeline) stop(src StopSource) {
 	p.clearArmLocked()
 	p.closeFollowLocked()
 	p.click.Reset()
+	p.scr.stop() // and ends a "keep scrolling" run
 	p.win.Reset()
 	p.edit.Reset()   // and drops an open candidate list (ADR-0046 section 9.10)
 	p.forgetLocked() // the break-glass stop forgets the conversation too
