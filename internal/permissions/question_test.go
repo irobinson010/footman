@@ -20,6 +20,8 @@ func TestQuestion(t *testing.T) {
 		{"delete_file", `{"path":"/tmp/x"}`, "Shall I go ahead with delete file?"},
 		{"send_email", ``, "Shall I go ahead with send email?"},
 		{"signal__send_message", `{"contact":"Kate","text":"running  late\nsee you soon"}`, "Send to Kate: running late see you soon?"},
+		{"ui_click", `{"action":"click","name":"Send","app":"Thunderbird"}`, "Click Send in Thunderbird?"},
+		{"ui_click", `{"action":"click","name":"Send"}`, "Click Send?"},
 		{"signal__reply", `{"text":"on my way"}`, "Send this reply: on my way?"},
 		{"signal__reply", `{"contact":"Sam Lee","text":"ok"}`, "Send to Sam Lee: ok?"},
 	} {

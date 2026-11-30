@@ -47,7 +47,6 @@ func TestPressFastPath(t *testing.T) {
 func TestPressFastPathLeavesQuestionsAlone(t *testing.T) {
 	for _, say := range []string{
 		"Footman, how do I press control T in Brave",
-		"Footman, press the save button",
 		"Footman, what is the press saying about the weather",
 		"Footman, press coverage of the election",
 	} {

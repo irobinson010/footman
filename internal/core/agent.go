@@ -290,6 +290,7 @@ func (p *Pipeline) allTools() []plugins.Tool {
 	}
 	if _, ok := p.d.Platform.(platform.Accessibility); ok {
 		builtin = append(builtin, textEditTools(p)...)
+		builtin = append(builtin, uiClickTool{p})
 	}
 	if _, ok := p.d.Platform.(platform.SystemInfo); ok {
 		builtin = append(builtin, systemStatusTool{p})

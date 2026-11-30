@@ -23,6 +23,8 @@ import (
 type HandsFreeConfig struct {
 	// Edit is the large-edit limit, the replace-all limit and the edit mode.
 	Edit handsfree.EditConfig
+	// Click is the risky-label list of click by name (handsfree.risky_labels).
+	Click handsfree.ClickConfig
 	// Guard decides which elements, windows and apps are sensitive:
 	// permissions.NewGuard(cfg). Without one only the platform's own
 	// password flag counts, which is never enough in a real daemon.
@@ -115,6 +117,7 @@ func (p *Pipeline) editSay(ctx context.Context, r handsfree.EditReply) string {
 
 // runEdit does a parsed command.
 func (p *Pipeline) runEdit(ctx context.Context, cmd handsfree.Command) (string, error) {
+	p.click.Reset() // a click question left open must not take the next "yes"
 	rep, err := p.edit.Do(ctx, p.editEnv(), cmd)
 	if err != nil {
 		return "", err
@@ -231,6 +234,7 @@ func (t textTool) Run(ctx context.Context, args json.RawMessage) (plugins.Result
 	if bad != "" {
 		return plugins.Result{Text: bad, IsError: true}, nil
 	}
+	t.p.click.Reset()
 	rep, err := t.p.edit.Do(ctx, t.p.editEnv(), cmd)
 	if err != nil {
 		return plugins.Result{}, err

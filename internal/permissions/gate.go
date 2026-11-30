@@ -198,6 +198,13 @@ func Question(name string, args json.RawMessage) string {
 	case text != "" && strings.HasSuffix(name, "reply"):
 		return "Send this reply: " + text + "?"
 	}
+	if name == "ui_click" && str("name") != "" {
+		q := "Click " + str("name")
+		if app := str("app"); app != "" {
+			q += " in " + app
+		}
+		return q + "?"
+	}
 	switch {
 	case str("url") != "":
 		return "Shall I open " + spokenHost(str("url")) + "?"
