@@ -46,6 +46,13 @@ type Plugin struct {
 	manBytes []byte
 	idle     time.Duration
 
+	// approved: the install approval matches the files (see Config.Approve).
+	approved bool
+	// ctx ends when the plugin is closed; confirmations ask under it.
+	ctx    context.Context
+	cancel context.CancelFunc
+	lim    *limits
+
 	info  handshakeInfo
 	tools []mcpTool
 
@@ -76,12 +83,16 @@ type proc struct {
 	ready    atomic.Bool // handshake done
 	stopping atomic.Bool // the host is stopping it on purpose
 	crash    sync.Once
+
+	subMu sync.Mutex
+	subs  map[string]func() // event name -> cancel
 }
 
 func newPlugin(h *Host, man *manifest.Manifest, dir string, manBytes []byte) *Plugin {
 	root := filepath.Join(h.cfg.StateDir, man.Plugin.ID)
+	ctx, cancel := context.WithCancel(context.Background())
 	return &Plugin{
-		h: h, man: man, dir: dir, manBytes: manBytes,
+		h: h, man: man, dir: dir, manBytes: manBytes, ctx: ctx, cancel: cancel, lim: newLimits(),
 		dataDir:   DataDir(h.cfg.StateDir, man.Plugin.ID),
 		depsDir:   DepsDir(h.cfg.StateDir, man.Plugin.ID),
 		cache:     filepath.Join(root, "tools.json"),
@@ -171,7 +182,9 @@ func (p *Plugin) launch(ctx context.Context) (*proc, handshakeInfo, error) {
 		return failed(fmt.Errorf("start: %w", err))
 	}
 	pr := &proc{cmd: cmd, stdin: stdin, started: time.Now(), exited: make(chan struct{})}
-	pr.c = newConn(stdin, handlers{notify: p.onNotify, request: p.onRequest})
+	pr.c = newConn(stdin, handlers{notify: p.onNotify, request: func(method string, params json.RawMessage) (any, error) {
+		return p.onRequest(pr, method, params)
+	}})
 
 	p.mu.Lock()
 	p.proc = pr
@@ -183,6 +196,7 @@ func (p *Plugin) launch(ctx context.Context) (*proc, handshakeInfo, error) {
 		killer := time.AfterFunc(p.h.cfg.StopGrace, func() { kill(cmd) })
 		waitErr := cmd.Wait()
 		killer.Stop()
+		pr.stopSubs()
 		errLog.flush()
 		// Counted before exited closes, so a caller that sees the process
 		// gone also sees the crash.
@@ -194,7 +208,7 @@ func (p *Plugin) launch(ctx context.Context) (*proc, handshakeInfo, error) {
 
 	hctx, cancel := context.WithTimeoutCause(ctx, p.h.cfg.StartTimeout, fmt.Errorf("%w: no handshake after %s", ErrTimeout, p.h.cfg.StartTimeout))
 	defer cancel()
-	info, err := handshake(hctx, pr.c, p.h.cfg.CoreVersion)
+	info, err := handshake(hctx, pr.c, p.h.cfg.CoreVersion, p.extensions())
 	if err != nil {
 		p.crashed(pr, err.Error())
 		p.shutdown(pr)
@@ -359,6 +373,7 @@ func (p *Plugin) idleStop(pr *proc) {
 
 // stop ends the process (if any) and forbids new ones.
 func (p *Plugin) close() {
+	p.cancel()
 	p.mu.Lock()
 	p.closed = true
 	p.stopIdleLocked()
@@ -486,19 +501,30 @@ func (p *Plugin) onNotify(method string, params json.RawMessage) {
 		if json.Unmarshal(params, &n) == nil {
 			p.logf("log (%s): %v", n.Level, n.Data)
 		}
+	case MethodNotify:
+		// Sent without an id: a notice with no answer wanted.
+		_, _ = p.handleNotify(params)
 	case "notifications/tools/list_changed":
 		p.logf("its tool list changed; the cached list is used until the manifest or program changes")
 	}
 }
 
-// onRequest answers requests from the plugin: ping, and a clear refusal of
-// the footman/* extensions, which arrive with P-03.
-func (p *Plugin) onRequest(method string, _ json.RawMessage) (any, error) {
-	switch {
-	case method == "ping":
+// onRequest answers requests from the plugin: ping and the footman/*
+// extensions the core offers (extensions.go). footman/job is not offered
+// (ADR-0058), so it and anything unknown get -32601.
+func (p *Plugin) onRequest(pr *proc, method string, params json.RawMessage) (any, error) {
+	switch method {
+	case "ping":
 		return struct{}{}, nil
-	case strings.HasPrefix(method, "footman/"):
-		return nil, &rpcError{Code: codeMethodNotFound, Message: "this Footman does not offer " + method + " yet"}
+	case MethodConfirm:
+		return p.handleConfirm(params)
+	case MethodNotify:
+		return p.handleNotify(params)
+	case MethodEvents:
+		return p.handleEvents(pr, params)
+	}
+	if strings.HasPrefix(method, "footman/") {
+		return nil, &rpcError{Code: codeMethodNotFound, Message: "this Footman does not offer " + method}
 	}
 	return nil, &rpcError{Code: codeMethodNotFound, Message: "method not found: " + method}
 }

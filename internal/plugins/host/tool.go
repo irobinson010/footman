@@ -50,6 +50,13 @@ func (p *Plugin) agentTools() []plugins.Tool {
 			continue
 		}
 		decl, _ := p.man.Tool(mt.Name)
+		var override plugins.Permission
+		if p.h.cfg.Override != nil {
+			override = p.h.cfg.Override(p.ID(), mt.Name)
+		}
+		level, _ := MapPermission(MapInput{
+			Declared: decl.Permission, Override: override, Annotations: mt.Annotations, Approved: p.approved,
+		})
 		desc := mt.Description
 		if desc == "" {
 			desc = mt.Title
@@ -61,10 +68,13 @@ func (p *Plugin) agentTools() []plugins.Tool {
 			Name:        name,
 			Description: strings.TrimSpace(desc + " (from the " + p.man.Plugin.Name + " plugin)"),
 			Schema:      mt.InputSchema,
-			Permission:  EffectivePermission(decl.Permission),
+			Permission:  level,
 			Phrases:     decl.Phrases,
-			// Not approved by anyone yet: every call asks (ADR-0053).
-			AlwaysConfirm: true,
+			Plugin:      p.ID(),
+			// A plugin nobody approved asks on every call (ADR-0053); an
+			// approved one is trusted to its declared level (ADR-0058).
+			// Drives stays false: plugins never drive the screen.
+			AlwaysConfirm: !p.approved,
 		}})
 	}
 	return out
@@ -81,18 +91,6 @@ func validRemoteName(s string) bool {
 		}
 	}
 	return true
-}
-
-// EffectivePermission is the level a plugin tool gets from the level its
-// manifest declared (0 for none): never below Act. Until P-02 adds install
-// approval, nothing vouches that a plugin's own "read" is true, so a plugin
-// cannot make its tools run without the Act policy. The full mapping order
-// (manifest, user override, MCP annotations) is P-03.
-func EffectivePermission(declared plugins.Permission) plugins.Permission {
-	if !declared.Valid() || declared < plugins.Act {
-		return plugins.Act
-	}
-	return declared
 }
 
 // toResult turns an MCP tool result into a plugins.Result: text parts joined

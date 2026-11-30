@@ -86,10 +86,19 @@ description = "checks that your address and password work for reading and for se
 [[tools]]
 name = "check_mail"
 permission = "read"
+phrases = [
+  "check my email",
+  "check my mail",
+  "do i have new email",
+  "do i have any new email",
+  "do i have new mail",
+  "any new email",
+]
 
 [[tools]]
 name = "list_messages"
 permission = "read"
+phrases = ["read my email from {from}", "read my emails from {from}", "any email from {from}"]
 
 [[tools]]
 name = "read_message"

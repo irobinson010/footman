@@ -37,7 +37,7 @@ type handshakeInfo struct {
 }
 
 // mcpTool is a tool as tools/list returns it. Annotations are kept raw: they
-// are hints that the permission mapping (P-03) reads later.
+// are hints that MapPermission reads.
 type mcpTool struct {
 	Name        string          `json:"name"`
 	Title       string          `json:"title,omitempty"`
@@ -66,7 +66,7 @@ type callResult struct {
 }
 
 // handshake runs initialize and sends notifications/initialized.
-func handshake(ctx context.Context, c *conn, coreVersion string) (handshakeInfo, error) {
+func handshake(ctx context.Context, c *conn, coreVersion string, extensions []string) (handshakeInfo, error) {
 	var res struct {
 		ProtocolVersion string `json:"protocolVersion"`
 		Capabilities    struct {
@@ -77,11 +77,10 @@ func handshake(ctx context.Context, c *conn, coreVersion string) (handshakeInfo,
 	err := c.call(ctx, "initialize", map[string]any{
 		"protocolVersion": protocolVersion,
 		"capabilities": map[string]any{
-			// Offered to every plugin; a plain MCP server ignores it. The
-			// extensions list is empty until P-03 adds footman/confirm and
-			// the others, and is where core-mediated capabilities (design
-			// §26, ADR-0053) are announced.
-			"experimental": map[string]any{"footman": map[string]any{"version": ExtensionVersion, "extensions": []string{}}},
+			// Offered to every plugin; a plain MCP server ignores it.
+			// extensions lists the footman/* methods this core offers this
+			// plugin (design §26, ADR-0058); a plugin calls only those.
+			"experimental": map[string]any{"footman": map[string]any{"version": ExtensionVersion, "extensions": extensions}},
 		},
 		"clientInfo": map[string]any{"name": "footman", "version": coreVersion},
 	}, &res)

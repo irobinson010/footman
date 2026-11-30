@@ -3,9 +3,9 @@
 // exposes their tools through the plugins.Tool interface, so the permission
 // gate and the AI see them like any built-in tool.
 //
-// Until install and approval exist (P-02), only plugins in a development
-// folder that the config names are loaded, and every plugin tool needs
-// confirmation (ADR-0053).
+// Installed, approved plugins are trusted to their declared permission levels;
+// development plugins are not, unless an approval record matches them
+// (ADR-0053, ADR-0058).
 package host
 
 import (
@@ -52,6 +52,18 @@ type Config struct {
 	// text found in its folder. An error (not approved, or changed since it
 	// was approved) keeps the plugin from loading. Nil allows everything.
 	Verify func(id string, manifest []byte) error
+	// Approve checks a development plugin against an install approval
+	// (ADR-0058): it is given the plugin's id, its folder and manifest text,
+	// and returns nil when an approval record matches them, program
+	// included. A development plugin that passes is trusted to its declared
+	// levels like an installed one. Nil means development plugins are never
+	// approved.
+	Approve func(id, dir string, manifest []byte) error
+	// Override returns the user's own level for a tool (0 for none); it
+	// ranks after the manifest and before MCP annotations (design §26). The
+	// per-plugin policy override (#89) is read by the permission gate, not
+	// here. Nil means no overrides.
+	Override func(plugin, tool string) plugins.Permission
 	// EnvFor returns the plugin's own config as FOOTMAN_CONFIG_<KEY>
 	// variables (see manifest.EnvName), secrets included, for that plugin
 	// only. It is called once when the plugin loads. An error keeps the
@@ -74,6 +86,19 @@ type Config struct {
 	Notify func(text string)
 	// Progress receives MCP progress notifications for running calls.
 	Progress func(Progress)
+
+	// The footman/* extensions (ADR-0058). A nil hook means the extension is
+	// not offered: it is left out of `initialize` and answers -32601.
+	//
+	// Confirm asks the user a plugin's question and returns the answer.
+	Confirm func(ctx context.Context, req ConfirmRequest) (allowed bool, err error)
+	// Announce shows a plugin's notice, and speaks it when n.Speak is set
+	// and the core finds a good moment.
+	Announce func(n Notice)
+	// Events is what footman/events.subscribe reads from.
+	Events EventSource
+	// Now is the clock (tests).
+	Now func() time.Time
 
 	StartTimeout time.Duration // initialize and tools/list
 	CallTimeout  time.Duration // one tools/call
@@ -230,6 +255,14 @@ func (h *Host) loadOne(ctx context.Context, id string, installed bool) (*Plugin,
 		return nil, err
 	}
 	p := newPlugin(h, man, dir, data)
+	// Approved: an installed plugin that passed Verify, or a development
+	// plugin an approval record matches (ADR-0058). Without a Verify hook
+	// nothing vouches for anything.
+	if installed {
+		p.approved = h.cfg.Verify != nil
+	} else if h.cfg.Approve != nil {
+		p.approved = h.cfg.Approve(id, dir, data) == nil
+	}
 	if h.cfg.EnvFor != nil {
 		if p.extraEnv, err = h.cfg.EnvFor(ctx, man); err != nil {
 			return nil, err
@@ -268,7 +301,10 @@ type Status struct {
 	// Footman is the version of the footman/* extensions the plugin
 	// announced in its handshake; 0 for a plain MCP server.
 	Footman int
-	Tools   []string
+	// Approved: its install approval matches what is on disk, so its tools
+	// run at their declared levels (ADR-0058).
+	Approved bool
+	Tools    []string
 }
 
 // Status lists the loaded plugins.
@@ -279,7 +315,7 @@ func (h *Host) Status() []Status {
 	for _, p := range h.plugins {
 		p.mu.Lock()
 		s := Status{
-			ID: p.ID(), Name: p.man.Plugin.Name, Version: p.man.Plugin.Version,
+			ID: p.ID(), Name: p.man.Plugin.Name, Version: p.man.Plugin.Version, Approved: p.approved,
 			Running: p.proc != nil && p.proc.ready.Load(), Disabled: p.disabled,
 			Crashes: p.crashes, Footman: p.info.Footman,
 		}

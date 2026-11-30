@@ -13,6 +13,10 @@
 //
 // and put Command(...) in a manifest's [run].command. The fixture's tools
 // are listed in Tools.
+//
+// With Options.Footman it also calls each footman/* extension the core
+// announced: the ask, tell, tell_note, job, subscribe, events and extensions
+// tools make the call and report what came back.
 package testplugin
 
 import (
@@ -105,6 +109,13 @@ var Tools = []ToolDef{
 	{"big", "Returns n bytes of text.", schema(`"n":{"type":"integer"}`), nil},
 	{"mixed", "Returns text, an image and structured content.", schema(``), nil},
 	{"cwd", "Returns the working directory.", schema(``), nil},
+	{"ask", "Calls footman/confirm with question (and destructive) and reports the answer.", schema(`"question":{"type":"string"},"destructive":{"type":"boolean"}`), nil},
+	{"tell", "Calls footman/notify as a request with text, title and speak and reports the reply.", schema(`"text":{"type":"string"},"title":{"type":"string"},"speak":{"type":"boolean"}`), nil},
+	{"tell_note", "Sends footman/notify as a notification with text and speak.", schema(`"text":{"type":"string"},"speak":{"type":"boolean"}`), nil},
+	{"job", "Calls footman/job and reports the answer.", schema(``), nil},
+	{"subscribe", "Calls footman/events.subscribe with events and reports the answer.", schema(`"events":{"type":"array","items":{"type":"string"}}`), nil},
+	{"events", "Lists the footman/event notifications received so far.", schema(``), nil},
+	{"extensions", "Lists the footman extensions the core announced in initialize.", schema(``), nil},
 }
 
 func schema(props string) json.RawMessage {
@@ -116,12 +127,24 @@ type request struct {
 	ID      json.RawMessage `json:"id,omitempty"`
 	Method  string          `json:"method"`
 	Params  json.RawMessage `json:"params,omitempty"`
+	// Result and Error make a response to a request this server sent.
+	Result json.RawMessage `json:"result,omitempty"`
+	Error  *struct {
+		Code    int    `json:"code"`
+		Message string `json:"message"`
+	} `json:"error,omitempty"`
 }
 
 type server struct {
 	o   Options
 	wmu sync.Mutex
 	out io.Writer
+
+	// Requests to the core and their answers.
+	callSeq    int
+	waiting    map[string]chan request
+	extensions []string
+	events     []string
 
 	mu      sync.Mutex
 	running map[string]context.CancelFunc // request id -> cancel
@@ -132,7 +155,7 @@ func Serve(in io.Reader, out, errw io.Writer, o Options) {
 	if o.CrashOnStart {
 		os.Exit(3)
 	}
-	s := &server{o: o, out: out, running: map[string]context.CancelFunc{}}
+	s := &server{o: o, out: out, running: map[string]context.CancelFunc{}, waiting: map[string]chan request{}}
 	s.logLine(fmt.Sprintf("start %d", os.Getpid()))
 	for i := range o.StderrLines {
 		_, _ = fmt.Fprintf(errw, "fixture says line %d\n", i+1)
@@ -186,7 +209,47 @@ func (s *server) fail(id json.RawMessage, code int, msg string) {
 	s.send(map[string]any{"jsonrpc": "2.0", "id": id, "error": map[string]any{"code": code, "message": msg}})
 }
 
+// toCore sends a request to the core and waits for its answer.
+func (s *server) toCore(method string, params any) request {
+	s.mu.Lock()
+	s.callSeq++
+	id := fmt.Sprintf("core-%d", s.callSeq)
+	ch := make(chan request, 1)
+	s.waiting[id] = ch
+	s.mu.Unlock()
+	s.send(map[string]any{"jsonrpc": "2.0", "id": id, "method": method, "params": params})
+	select {
+	case r := <-ch:
+		return r
+	case <-time.After(10 * time.Second):
+		return request{Error: &struct {
+			Code    int    `json:"code"`
+			Message string `json:"message"`
+		}{Code: -1, Message: "no answer from the core"}}
+	}
+}
+
+// describe turns an answer from the core into the text a tool reports.
+func describe(r request) string {
+	if r.Error != nil {
+		return fmt.Sprintf("error %d: %s", r.Error.Code, r.Error.Message)
+	}
+	return string(r.Result)
+}
+
 func (s *server) handle(req request) {
+	if req.Method == "" && len(req.ID) > 0 {
+		var id string
+		_ = json.Unmarshal(req.ID, &id)
+		s.mu.Lock()
+		ch := s.waiting[id]
+		delete(s.waiting, id)
+		s.mu.Unlock()
+		if ch != nil {
+			ch <- req
+		}
+		return
+	}
 	switch req.Method {
 	case "initialize":
 		if s.o.InitDelay > 0 {
@@ -196,6 +259,19 @@ func (s *server) handle(req request) {
 		if proto == "" {
 			proto = "2025-06-18"
 		}
+		var ip struct {
+			Capabilities struct {
+				Experimental struct {
+					Footman struct {
+						Extensions []string `json:"extensions"`
+					} `json:"footman"`
+				} `json:"experimental"`
+			} `json:"capabilities"`
+		}
+		_ = json.Unmarshal(req.Params, &ip)
+		s.mu.Lock()
+		s.extensions = ip.Capabilities.Experimental.Footman.Extensions
+		s.mu.Unlock()
 		caps := map[string]any{"tools": map[string]any{"listChanged": false}}
 		if s.o.Footman {
 			caps["experimental"] = map[string]any{"footman": map[string]any{"version": 1}}
@@ -207,6 +283,10 @@ func (s *server) handle(req request) {
 		})
 	case "ping":
 		s.reply(req.ID, map[string]any{})
+	case "footman/event":
+		s.mu.Lock()
+		s.events = append(s.events, string(req.Params))
+		s.mu.Unlock()
 	case "tools/list":
 		s.list(req)
 	case "tools/call":
@@ -269,6 +349,12 @@ func (s *server) call(req request) {
 		MS   int    `json:"ms"`
 		N    int    `json:"n"`
 		Name string `json:"name"`
+
+		Question    string   `json:"question"`
+		Destructive bool     `json:"destructive"`
+		Title       string   `json:"title"`
+		Speak       bool     `json:"speak"`
+		Events      []string `json:"events"`
 	}
 	_ = json.Unmarshal(p.Arguments, &args)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -331,6 +417,27 @@ func (s *server) call(req request) {
 	case "cwd":
 		wd, _ := os.Getwd()
 		ok(text(wd))
+	case "ask":
+		ok(text(describe(s.toCore("footman/confirm", map[string]any{"question": args.Question, "destructive": args.Destructive}))))
+	case "tell":
+		ok(text(describe(s.toCore("footman/notify", map[string]any{"text": args.Text, "title": args.Title, "speak": args.Speak}))))
+	case "tell_note":
+		s.send(map[string]any{"jsonrpc": "2.0", "method": "footman/notify", "params": map[string]any{"text": args.Text, "speak": args.Speak}})
+		ok(text("sent"))
+	case "job":
+		ok(text(describe(s.toCore("footman/job", map[string]any{"name": "x"}))))
+	case "subscribe":
+		ok(text(describe(s.toCore("footman/events.subscribe", map[string]any{"events": args.Events}))))
+	case "events":
+		s.mu.Lock()
+		ev := strings.Join(s.events, ";")
+		s.mu.Unlock()
+		ok(text(ev))
+	case "extensions":
+		s.mu.Lock()
+		ex := strings.Join(s.extensions, ",")
+		s.mu.Unlock()
+		ok(text(ex))
 	default:
 		s.fail(req.ID, -32602, "unknown tool: "+p.Name)
 	}

@@ -12,6 +12,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/irobinson010/footman/internal/api"
@@ -194,21 +195,35 @@ func runDaemon(ctx context.Context, o daemonOptions, logw io.Writer) (err error)
 	deps.Tools = append(deps.Tools, core.SettingsTools(settings)...)
 	// Plugins (ADR-0053, ADR-0056): those installed with `footman plugin
 	// install` and switched on, and the development plugins the config names.
-	// Started on first use, each tool confirmed on every call. Each plugin
-	// gets its own settings as FOOTMAN_CONFIG_* variables.
+	// Started on first use. An installed plugin whose approval still matches
+	// its files runs at the levels its manifest declares; a development
+	// plugin confirms every call unless it also has a matching approval
+	// (ADR-0058). Each plugin gets its own settings as FOOTMAN_CONFIG_*
+	// variables.
 	pluginState := filepath.Join(o.dataDir, "plugins")
+	var pipeline atomic.Pointer[core.Pipeline] // set once the pipeline exists
+	showNotice := func(title, body string) {
+		nctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if _, err := broker.Notifier.Notify(nctx, platform.Notification{Title: title, Body: body}); err != nil {
+			logf("plugins: %s: %s (no notification: %v)", title, body, err)
+		}
+	}
 	plugs, err := host.New(host.Config{
 		DevDir: cfg.String("plugin_host.dev_dir"), Enabled: cfg.Strings("plugin_host.dev_enabled"),
 		Installed: plugininstall.Enabled(cfg), Verify: plugininstall.Verifier(pluginState),
+		Approve:  plugininstall.DirVerifier(pluginState),
 		EnvFor:   plugininstall.EnvFunc(cfg, deps.Platform.Secrets()),
 		StateDir: pluginState, CoreVersion: version, Logf: logf,
-		Notify: func(text string) {
-			nctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cancel()
-			if _, err := broker.Notifier.Notify(nctx, platform.Notification{Title: "Footman", Body: text}); err != nil {
-				logf("plugins: %s (no notification: %v)", text, err)
+		Confirm: permissions.PluginConfirm(broker),
+		Announce: pluginAnnounce(func(text string) bool {
+			if p := pipeline.Load(); p != nil {
+				return p.SpeakNotice(text)
 			}
-		},
+			return false
+		}, showNotice),
+		Events: pluginEvents{b: b},
+		Notify: func(text string) { showNotice("Footman", text) },
 	})
 	if err != nil {
 		return err
@@ -239,6 +254,11 @@ func runDaemon(ctx context.Context, o daemonOptions, logw io.Writer) (err error)
 		core.SettingsRule(settings),
 		core.PersonaRule(switcher{w: personas, settings: settings}),
 	}, core.DefaultFastRules(nil)...)
+	// Phrases from plugins' [[tools]] go after the built-in rules, and never
+	// shadow them (ADR-0058). The tool still passes the permission gate.
+	toolRules, badPhrases := core.ToolPhraseRules(deps.Tools, pcfg.FastRules)
+	logRejected(logf, badPhrases)
+	pcfg.FastRules = append(pcfg.FastRules, toolRules...)
 	if pcfg.Mic == "" && cfg.Bool("audio.prefer_echo_cancel") {
 		if devs, err := deps.Platform.Audio().Inputs(ctx); err == nil {
 			if d, ok := echoCancelSource(devs); ok {
@@ -266,6 +286,7 @@ func runDaemon(ctx context.Context, o daemonOptions, logw io.Writer) (err error)
 		return err
 	}
 	defer p.Close()
+	pipeline.Store(p)
 	// A spoken yes or no answers a pending confirmation, unless it is
 	// click-only (ADR-0047); the action log records the path as "voice".
 	p.SetConfirmAnswerer(func(id string, allow bool) error {

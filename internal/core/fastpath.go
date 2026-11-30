@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
@@ -28,8 +29,14 @@ type FastRule struct {
 	// built-in rule is Act, except forget and the rules that read the
 	// notification inbox aloud, which are Read.
 	Permission plugins.Permission
-	// Match recognizes the command.
+	// Match recognizes the command. It is nil for a rule that runs a Tool.
 	Match func(text string) (FastAction, bool)
+	// Tool, when set, makes this the rule of a plugin tool's phrases
+	// (ToolPhraseRules): Args recognizes the command and returns the tool's
+	// arguments, and the permission gate sees the tool's own spec and those
+	// arguments, not a synthetic spec.
+	Tool plugins.Tool
+	Args func(text string) (json.RawMessage, bool)
 	// When, if set, says whether the rule applies at all right now, such as
 	// "read it" only while an announcement waits for an answer. A rule it
 	// rejects is skipped before Match runs.

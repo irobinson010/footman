@@ -68,7 +68,7 @@ func (s *server) announce(from who) {
 		return
 	}
 	s.send(map[string]any{"jsonrpc": "2.0", "method": "footman/notify",
-		"params": map[string]any{"text": "New Signal message from " + from.Display + "."}})
+		"params": map[string]any{"text": "New Signal message from " + from.Display + ".", "speak": true}})
 }
 
 // serve reads requests until in ends.
@@ -170,7 +170,8 @@ func (s *server) initialize(req request) {
 		proto = p.ProtocolVersion
 	}
 	s.mu.Lock()
-	s.hasNotify = slices.Contains(p.Capabilities.Experimental.Footman.Extensions, "notify")
+	exts := p.Capabilities.Experimental.Footman.Extensions
+	s.hasNotify = slices.Contains(exts, "footman/notify") || slices.Contains(exts, "notify")
 	s.mu.Unlock()
 	s.reply(req.ID, map[string]any{
 		"protocolVersion": proto,

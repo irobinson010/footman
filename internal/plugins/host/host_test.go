@@ -186,7 +186,7 @@ func TestLoadListsToolsAndCachesThem(t *testing.T) {
 		t.Error("the plugin keeps running after listing its tools")
 	}
 	names := toolNames(h)
-	if len(names) != len(testplugin.Tools) || names[0] != "fx__big" {
+	if len(names) != len(testplugin.Tools) || names[0] != "fx__ask" {
 		t.Errorf("tools = %v", names)
 	}
 	spec := tool(t, h, "fx__echo").Spec()
@@ -203,8 +203,12 @@ func TestLoadListsToolsAndCachesThem(t *testing.T) {
 	if !strings.HasPrefix(spec.Description, "Echo the text back.") || !strings.Contains(spec.Description, "Fixture plugin") {
 		t.Errorf("description = %q", spec.Description)
 	}
-	if tool(t, h, "fx__crash").Spec().Permission != plugins.Act {
-		t.Error("an undeclared tool is not act")
+	// No entry and no annotation: act. No entry and a destructiveHint: destructive.
+	if tool(t, h, "fx__pid").Spec().Permission != plugins.Act {
+		t.Error("an undeclared, unannotated tool is not act")
+	}
+	if tool(t, h, "fx__crash").Spec().Permission != plugins.Destructive {
+		t.Error("destructiveHint did not make the tool destructive")
 	}
 
 	// A second host over the same state reads the cache: no process at all.
@@ -783,15 +787,4 @@ func (a *answerer) Confirm(_ context.Context, r permissions.Request) (permission
 	defer a.mu.Unlock()
 	a.reqs = append(a.reqs, r)
 	return permissions.Decision{Allowed: a.allow, How: permissions.HowClick}, nil
-}
-
-func TestEffectivePermission(t *testing.T) {
-	for _, tc := range []struct{ in, want plugins.Permission }{
-		{0, plugins.Act}, {plugins.Read, plugins.Act}, {plugins.Act, plugins.Act},
-		{plugins.Destructive, plugins.Destructive}, {plugins.Outward, plugins.Outward}, {99, plugins.Act},
-	} {
-		if got := host.EffectivePermission(tc.in); got != tc.want {
-			t.Errorf("EffectivePermission(%v) = %v, want %v", tc.in, got, tc.want)
-		}
-	}
 }

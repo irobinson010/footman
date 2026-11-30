@@ -910,3 +910,34 @@ func TestDescribeWithNothingRisky(t *testing.T) {
 		t.Errorf("text mentions things the plugin does not have:\n%s", text)
 	}
 }
+
+// A development copy is approved only when its own files match the record:
+// the same manifest with a different program is not.
+func TestDirVerifierChecksTheFolderItIsGiven(t *testing.T) {
+	w := newWorld(t, worldOpts{})
+	if _, err := w.install("y\nmail.example.com\nhunter2\n\n", Options{}); err != nil {
+		t.Fatal(err)
+	}
+	state := w.state()
+	app := host.AppDir(state, "mail")
+	man := mustRead(filepath.Join(app, "footman.toml"))
+	prog := mustRead(filepath.Join(app, "bin", "plug"))
+	verify := DirVerifier(state)
+
+	dev := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dev, "bin"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dev, "bin", "plug"), prog, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := verify("mail", dev, man); err != nil {
+		t.Errorf("an identical copy does not verify: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dev, "bin", "plug"), []byte("something else"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := verify("mail", dev, man); err == nil || !strings.Contains(err.Error(), "program changed") {
+		t.Errorf("a different program verified: %v", err)
+	}
+}

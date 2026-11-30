@@ -6,7 +6,7 @@
 [plugin]
 id = "signal"
 name = "Signal"
-version = "0.2.0"
+version = "0.3.0"
 description = "Read and send Signal messages by voice through signal-cli, linked as a secondary device"
 license = "Apache-2.0"
 footman = ">=0.1"
@@ -64,6 +64,18 @@ permission = "read"
 [[tools]]
 name = "read_messages"
 permission = "read"
+# Distinct from the notification inbox's "read my messages" and "read my
+# <app> messages" (ADR-0054): Footman checks its own phrases against the
+# built-in ones and drops any that clash, so these say "texts" or name no noun.
+phrases = [
+  "check signal",
+  "check my signal",
+  "read my signal texts",
+  "any new signal texts",
+  "read my signal texts from {contact}",
+  "what did {contact} say on signal",
+  "any signal messages from {contact}",
+]
 
 [[tools]]
 name = "send_message"

@@ -771,3 +771,20 @@ func TestNotificationSettingsByVoice(t *testing.T) {
 		}
 	}
 }
+
+// A plugin's spoken notice (footman/notify, ADR-0058) is said only when
+// Footman is free and announcements are wanted; otherwise the caller shows it.
+func TestSpeakNotice(t *testing.T) {
+	r := newRig(t, nil)
+	if !r.p.SpeakNotice("New Signal message from Kate.") {
+		t.Fatal("an idle pipeline did not speak the notice")
+	}
+	equal(t, "spoken", spoken(r.tts), []string{"New Signal message from Kate."})
+
+	r.p.SetQuiet(true)
+	if r.p.SpeakNotice("New Signal message from Noah.") {
+		t.Error("spoke in quiet mode")
+	}
+	r.p.SetQuiet(false)
+	equal(t, "spoken", spoken(r.tts), []string{"New Signal message from Kate."})
+}

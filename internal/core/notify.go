@@ -431,6 +431,26 @@ func (p *Pipeline) speakAnnouncement(ctx context.Context, id uint64, text string
 	return ctx.Err() == nil
 }
 
+// SpeakNotice says a line a plugin asked to have spoken (`footman/notify`,
+// ADR-0058), but only when nothing else is going on and announcements are
+// wanted: not in quiet mode or quiet hours, not muted, not in Do Not Disturb,
+// and with a voice. It reports whether it was spoken; when not, the caller
+// shows the notice instead. It does not wait for a busy pipeline.
+func (p *Pipeline) SpeakNotice(text string) bool {
+	p.mu.Lock()
+	cfg := NotifyConfig{Enabled: true, Announce: AnnounceSender, QuietHours: p.nf.cfg.QuietHours}
+	p.mu.Unlock()
+	if p.skipReason(p.ctx, cfg) != "" {
+		return false
+	}
+	id, tctx := p.beginAnnounceTurn(p.ctx)
+	if id == 0 {
+		return false
+	}
+	defer p.endTurn(id)
+	return p.speakAnnouncement(tctx, id, text)
+}
+
 func messageIDs(ms []inbox.Message) []uint64 {
 	ids := make([]uint64, len(ms))
 	for i, m := range ms {

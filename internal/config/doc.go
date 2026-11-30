@@ -239,6 +239,7 @@ func (d *Doc) validate() (*Config, Errors) {
 		for id, v := range pl {
 			if t, ok := v.(map[string]any); ok {
 				cfg.plugins[id] = t
+				errs = append(errs, d.checkPluginPermissions(id, t)...)
 			} else {
 				errs = append(errs, &Error{Line: d.lineOf("plugins." + id), Key: "plugins." + id, Msg: "each plugin needs its own table: [plugins." + id + "]"})
 			}
@@ -249,6 +250,33 @@ func (d *Doc) validate() (*Config, Errors) {
 		return nil, errs
 	}
 	return cfg, nil
+}
+
+// checkPluginPermissions validates the reserved table
+// [plugins.<id>.permissions]: the keys are permission levels and the values
+// are policies (#89, ADR-0058).
+func (d *Doc) checkPluginPermissions(id string, t map[string]any) Errors {
+	raw, ok := t["permissions"]
+	if !ok {
+		return nil
+	}
+	key := "plugins." + id + ".permissions"
+	tbl, ok := raw.(map[string]any)
+	if !ok {
+		return Errors{&Error{Line: d.lineOf(key), Key: key, Msg: "must be a table of read, act, destructive and outward, each auto, confirm or deny"}}
+	}
+	var errs Errors
+	for lvl, v := range tbl {
+		k := key + "." + lvl
+		if !contains([]string{"read", "act", "destructive", "outward"}, lvl) {
+			errs = append(errs, &Error{Line: d.lineOf(k), Key: k, Msg: "unknown level (want read, act, destructive or outward)"})
+			continue
+		}
+		if s, _ := v.(string); !contains([]string{"auto", "confirm", "deny"}, s) {
+			errs = append(errs, &Error{Line: d.lineOf(k), Key: k, Msg: `must be "auto", "confirm" or "deny"`})
+		}
+	}
+	return errs
 }
 
 func unknownMsg(p string) string {

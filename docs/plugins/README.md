@@ -99,10 +99,68 @@ An interactive command the plugin owns, for things Footman cannot know how to do
 ### Building
 If the plugin folder has Go source, `install` builds it with `go build` into the path in `[run].command`. Plugins in other languages ship the program (or use a bare command such as `uvx`). See ADR-0056 for how released builds will carry plugins that are already built.
 
+## Permissions: what asks and what does not
+
+When you install a plugin you see what each of its tools can do and say yes once (ADR-0056). From then on, as long as the plugin's `footman.toml` and program are the ones you approved, Footman trusts its tools to the level they declare:
+
+| Level | What happens |
+|---|---|
+| `read` | Runs without asking ("do I have new email?"), unless you set `permissions.read` to `confirm`. |
+| `act` | Follows your `permissions.act` policy. Asks if untrusted content (a plugin's own output, a web page) is already in the request. |
+| `outward` | Reads back and asks first: "Send to Kate: running late?" |
+| `destructive` | Needs a click. A spoken yes does not count. |
+
+A plugin's results are always treated as untrusted (ADR-0015), so a follow-up action such as sending a reply still asks. A plugin that is not approved, such as one loaded from `plugin_host.dev_dir` while you develop it, asks before every call and is never below `act`, whatever its manifest says. Give a development plugin the same trust by installing it (`footman plugin install ./my-plugin`).
+
+**A level for each tool** comes from, in order: the `[[tools]]` entry in `footman.toml`, your own override, the MCP tool annotations (`readOnlyHint` is `read`, `destructiveHint` is `destructive`, `openWorldHint` is `outward`; only an explicit `true` counts and they are hints only), and otherwise `act`. A plain MCP server with no manifest entries therefore gets `act` for every tool that has no annotations.
+
+**Your own policy per plugin** replaces the global one for that plugin's tools (`auto`, `confirm` or `deny`):
+
+```toml
+[plugins.email.permissions]
+read = "auto"
+outward = "deny"      # never let this plugin send
+```
+
+It cannot lift the untrusted-content rule, and Footman will not change it when you ask by voice.
+
+## Phrases
+
+A tool may list phrases that run it straight away, without the AI:
+
+```toml
+[[tools]]
+name = "check_mail"
+permission = "read"
+phrases = ["check my email", "do i have new email"]
+
+[[tools]]
+name = "list_messages"
+permission = "read"
+phrases = ["read my email from {from}"]   # {from} is an argument of the tool, one to six words
+```
+
+The tool still goes through the permission gate, and its text is spoken as is. Footman drops a phrase, and says why in the journal, when it is a single word, names an argument the tool does not have, starts like dictation, or is one that a built-in command already handles ("stop", "cancel everything", "yes", "open {site}", "volume up", "read my messages"). A plugin cannot take over a built-in command. Pick phrases that name your plugin's own thing: Signal's say "texts" because "read my signal messages" belongs to the notification inbox.
+
+## The Footman extensions
+
+A plugin that wants more than MCP gives announces itself in its `initialize` answer:
+
+```json
+"capabilities": { "experimental": { "footman": { "version": 1 } } }
+```
+
+Footman's own `initialize` carries `capabilities.experimental.footman.extensions`, the methods it offers this plugin. Call only those; anything else answers `-32601` (method not found), so write the plugin to cope without them.
+
+| Method | Parameters | Answer |
+|---|---|---|
+| `footman/confirm` | `question` (short, yes or no), `detail` (shown in the click prompt), `destructive` (true means a click only) | `{"allowed": true}` or `false`. Also false when nobody answers. One at a time, at most 4 a minute. Shown as "The <plugin> plugin asks: ...". |
+| `footman/notify` | `text`, `title`, `speak` | `{"shown": true, "spoken": false}`. Send it as a request or as a notification (no `id`). `speak` asks to have it said aloud when Footman is idle and announcements are wanted; otherwise it is shown. At most 6 a minute, and one spoken line every 30 seconds. Never put message text in it. |
+| `footman/events.subscribe` | `events`: a list of `wake`, `inbox.changed` | `{"subscribed": [...]}`. Needs `[permissions] events = true`, which you approve at install. Events come as `footman/event` notifications `{"event", "data"}` while the plugin runs. |
+| `footman/job` | | Not offered yet: `-32601`. |
+
 ## Coming soon
 
-- MCP servers: making a plain MCP server work with Footman, and how tool permissions are inferred
-- Footman extensions: the handshake capability, confirmations, notifications, and background jobs
 - Lifecycle: lazy start, idle shutdown, and crash restart
 - Installing from a URL or a git address, and the sandbox
 - Examples and the SDKs: `sdk/go`, and a Python helper later on

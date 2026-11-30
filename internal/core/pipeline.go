@@ -910,15 +910,25 @@ func (p *Pipeline) act(ctx context.Context, id uint64, text string) (reply, hand
 		if rule.When != nil && !rule.When(p) {
 			continue
 		}
-		run, ok := rule.Match(match)
-		if !ok {
-			continue
-		}
-		p.setState(id, FastPath)
+		var run FastAction
 		// Fast-path rules pass the permission gate like tools do; the
-		// command text is what the user is asked about.
+		// command text is what the user is asked about. A rule that runs a
+		// plugin tool passes the tool's own spec and arguments instead.
 		spec := plugins.ToolSpec{Name: rule.Name, Permission: rule.Permission}
 		args, _ := json.Marshal(map[string]string{"command": text})
+		if rule.Tool != nil {
+			toolArgs, ok := rule.Args(match)
+			if !ok {
+				continue
+			}
+			spec, args, run = rule.Tool.Spec(), toolArgs, toolAction(rule.Tool, toolArgs)
+		} else {
+			var ok bool
+			if run, ok = rule.Match(match); !ok {
+				continue
+			}
+		}
+		p.setState(id, FastPath)
 		how, err := p.decide(ctx, spec, args, false)
 		if err != nil {
 			bus.Publish(p.d.Bus, FastPathDone, FastPathRan{Turn: id, Rule: rule.Name, Err: "refused: " + err.Error(), Confirmation: how})

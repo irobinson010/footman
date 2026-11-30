@@ -494,7 +494,7 @@ Each tool's permission is set in this order (the first one that applies wins):
 3. The MCP tool's annotations: `readOnlyHint` → read, `destructiveHint` → destructive, `openWorldHint` → outward.
 4. Otherwise **act**.
 
-Annotations are hints from the plugin, so they can only be trusted as far as the plugin's install approval and sandbox allow.
+Annotations are hints from the plugin, so they can only be trusted as far as the plugin's install approval and sandbox allow. A plugin that is not approved (a development plugin with no matching install record) is never below act, whatever it declares (ADR-0058).
 
 ### Lifecycle
 
@@ -506,19 +506,25 @@ Annotations are hints from the plugin, so they can only be trusted as far as the
 
 ### Built: the host core (ADR-0053)
 - **Packages:** `internal/plugins/manifest` (strict `footman.toml`, errors name the line) and `internal/plugins/host` (launch, MCP client, cache, lifecycle).
-- **Handshake:** `initialize` offers `experimental.footman = {version = 1, extensions = []}`; the plugin's own `experimental.footman.version` marks a Footman plugin, absent means a plain MCP server. `footman/*` requests from a plugin get "method not found" until the extensions exist (P-03).
+- **Handshake:** `initialize` offers `experimental.footman = {version = 1, extensions = []}`; the plugin's own `experimental.footman.version` marks a Footman plugin, absent means a plain MCP server. the `footman/*` extensions are in ADR-0058.
 - **Cache:** `tools/list` and the handshake result are cached in `<data>/plugins/<id>/tools.json` for the plugin's id, version, manifest text and program, so loading never starts a plugin that has a valid cache.
 - **Lifecycle:** lazy start; idle stop after `idle_timeout`; stop is stdin close, SIGTERM, SIGKILL; a crash backs off 1 s, doubling to 1 minute; three consecutive crashes switch the plugin off with a notification; 15 s handshake and 60 s call timeouts, with MCP cancellation; stderr goes to the journal as `plugin <id>: ...`.
 - **Environment:** a plugin inherits only `PATH`, `LANG`, `LC_ALL` and `TZ`; `HOME` is its own data folder (`<data>/plugins/<id>/data`).
 - **Tools the AI sees:** `<plugin>__<tool>`, never below Act, results always untrusted, and (until approval exists) `AlwaysConfirm`, which makes the gate ask even when the policy is `auto`.
 - **Where Teams would plug in (not built):** core-mediated `footman/` extensions announced in the handshake, namely window and app detection for desktop app versus Brave web app, the accessibility layer for acting on the screen, notifications and confirmation for the device-code prompt, and a secrets method limited to the plugin's own keys; Microsoft Graph itself is plain HTTP in the plugin under its `network` permission. See ADR-0053 section 8.
 
+### Built: permissions and the extensions (ADR-0058)
+- **Approved plugins are trusted to their declared levels.** A plugin installed with `footman plugin install` whose manifest and program still match its approval record runs Read tools without asking, follows `permissions.act` for Act, still reads back and asks for Outward ("Send to Kate: ...?"), and keeps Destructive click-only. A development plugin keeps `AlwaysConfirm` and the Act floor unless it also has a matching record. Results stay untrusted (ADR-0015).
+- **Mapping order:** the manifest, the user's override, MCP annotations (`readOnlyHint`, `destructiveHint`, `openWorldHint`), else Act. Per-plugin policy override: `[plugins.<id>.permissions]` with `read`, `act`, `destructive`, `outward` set to `auto`, `confirm` or `deny` (#89).
+- **Extensions** announced in `initialize` (`extensions` lists full method names): `footman/confirm` through the click broker, `footman/notify` (a notification, or a spoken line when Footman is free; rate-limited), `footman/events.subscribe` (needs `[permissions] events = true`; events `wake` and `inbox.changed`). `footman/job` is not offered yet.
+- **Phrases:** `[[tools]].phrases` become fast-path rules after the built-in ones; they run the tool through the gate and can never shadow a built-in command (`stop`, `cancel everything`, `open {site}`, `read my messages`, ...).
+
 ### Built: install and setup (ADR-0056)
 - **One command:** `footman plugin install <name|path>` shows what the plugin is and asks for, in plain words, and asks y/N. It then fetches the programs the plugin needs, asks for its settings, runs its setup step, caches its tools, records the approval in the plugin's `install.json` and the install receipt, and switches it on. Restart Footman to use it.
 - **Manifest:** `[[requires]]` (a program, how to check it, and per-platform downloads with a pinned sha256), `[setup]` (an interactive command the plugin owns) and `prompt` on `[config]` keys. See docs/plugins/README.md.
 - **Folders:** `<data>/plugins/<id>/{app,deps,data}`, `tools.json`, `install.json`. Required programs live only in `deps/`, which the host puts first on the plugin's `PATH`: never `~/.local/bin`, never `sudo`, never a system package.
 - **Settings contract:** secrets go to the OS keychain as `plugin.<id>.<key>`, the rest to `[plugins.<id>]`; at start the host gives the plugin only its own keys as `FOOTMAN_CONFIG_<KEY>` environment variables.
-- **Not built:** the sandbox, install from a URL or git address, approval changing how tools are confirmed.
+- **Not built:** the sandbox, install from a URL or git address. (Approval changing how tools are confirmed is built: ADR-0058.)
 
 ### Built: the Signal plugin (ADR-0055)
 - `plugins/signal/`: a first-party plugin over signal-cli's JSON-RPC mode, linked to the owner's phone as a secondary device. Tools `list_contacts` and `read_messages` (Read) and `send_message` and `reply` (Outward). Messages are cached in memory only, for what arrives while it runs; signal-cli keeps its own store.

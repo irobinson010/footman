@@ -131,7 +131,17 @@ func (r *Record) Requirement(name string) (RequirementRecord, bool) {
 // when it has an install record with an approval, and its manifest and
 // program are the ones that were approved.
 func Verifier(stateDir string) func(id string, manifestText []byte) error {
+	check := DirVerifier(stateDir)
 	return func(id string, manifestText []byte) error {
+		return check(id, host.AppDir(stateDir, id), manifestText)
+	}
+}
+
+// DirVerifier is Verifier for a plugin in any folder, such as a development
+// plugin (host.Config.Approve): the approval record must match the manifest
+// text and the program found under dir.
+func DirVerifier(stateDir string) func(id, dir string, manifestText []byte) error {
+	return func(id, dir string, manifestText []byte) error {
 		rec, err := LoadRecord(stateDir, id)
 		if errors.Is(err, os.ErrNotExist) {
 			return fmt.Errorf("it was never installed with `footman plugin install %s`", id)
@@ -149,7 +159,7 @@ func Verifier(stateDir string) func(id string, manifestText []byte) error {
 			return fmt.Errorf("its footman.toml changed after you approved it; run `footman plugin install %s` again", id)
 		}
 		if rec.Program != "" {
-			got, err := hashFile(filepath.Join(host.AppDir(stateDir, id), filepath.FromSlash(rec.Program)))
+			got, err := hashFile(filepath.Join(dir, filepath.FromSlash(rec.Program)))
 			if err != nil {
 				return fmt.Errorf("its program is missing: %w", err)
 			}
