@@ -22,6 +22,7 @@ import (
 	"github.com/irobinson010/footman/internal/core"
 	"github.com/irobinson010/footman/internal/dictation"
 	"github.com/irobinson010/footman/internal/filefind"
+	"github.com/irobinson010/footman/internal/handsfree"
 	"github.com/irobinson010/footman/internal/inbox"
 	"github.com/irobinson010/footman/internal/install"
 	"github.com/irobinson010/footman/internal/jobs"
@@ -434,6 +435,7 @@ func runDaemon(ctx context.Context, o daemonOptions, logw io.Writer) (err error)
 			p.SetReplyNotify(c.Bool("replies.notify"))
 			p.SetDictation(dictationConfig(c))
 			p.SetKeys(core.KeysConfig{Deny: c.Strings("keys.deny")})
+			p.SetHandsFree(handsFreeConfig(c))
 			p.SetFollowUp(c.Bool("speech.followup.enabled"), followUpTimeout(c))
 			p.SetContext(contextTurns(c), contextTTL(c))
 			applyNotifications(c)
@@ -697,10 +699,26 @@ func pipelineConfig(cfg *config.Config) core.Config {
 		QuietHours:      cfg.String("replies.quiet_hours"),
 		Dictation:       dictationConfig(cfg),
 		Keys:            core.KeysConfig{Deny: cfg.Strings("keys.deny")},
+		HandsFree:       handsFreeConfig(cfg),
 		FollowUp:        cfg.Bool("speech.followup.enabled"),
 		FollowUpTimeout: followUpTimeout(cfg),
 		ContextTurns:    contextTurns(cfg),
 		ContextTTL:      contextTTL(cfg),
+	}
+}
+
+// handsFreeConfig maps the handsfree.* keys for spoken text editing (ADR-0046,
+// ADR-0060): the sensitive-field guard is built fresh from the config, so a
+// change to the secret words or the denied apps applies at once.
+func handsFreeConfig(cfg *config.Config) core.HandsFreeConfig {
+	return core.HandsFreeConfig{
+		Edit: handsfree.EditConfig{
+			LargeEdit:         int(cfg.Int("handsfree.large_edit_chars")),
+			ReplaceAllConfirm: int(cfg.Int("handsfree.replace_all_confirm")),
+			Mode:              handsfree.EditMode(cfg.String("handsfree.edit_mode")),
+		},
+		Guard:      permissions.NewGuard(cfg),
+		IsTerminal: permissions.IsTerminal,
 	}
 }
 

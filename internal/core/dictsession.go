@@ -588,6 +588,9 @@ func (p *Pipeline) editor() dictation.TextEditor {
 	if p.d.Editor != nil {
 		return p.d.Editor
 	}
+	if _, ok := p.d.Platform.(platform.Accessibility); ok {
+		return handsfreeEditor{p} // ADR-0046 plugs in here
+	}
 	return dictation.NoEditor
 }
 

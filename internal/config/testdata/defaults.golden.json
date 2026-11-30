@@ -32,6 +32,9 @@
     "KWalletManager",
     "Seahorse"
   ],
+  "handsfree.edit_mode": "select-then-type",
+  "handsfree.large_edit_chars": 200,
+  "handsfree.replace_all_confirm": 5,
   "handsfree.secret_words": [
     "password",
     "passcode",

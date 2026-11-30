@@ -134,6 +134,10 @@ var schema = []Key{
 	{Path: "handsfree.secret_words", Type: StringList, Default: DefaultSecretWords(), Description: "Words that make a field or window sensitive when they appear in its name (whole words, any case): hands-free control never reads, searches, copies or types into it (ADR-0046 section 9). Adding words works by voice; removing them needs a click.", Reload: Live, Sensitive: true},
 	{Path: "handsfree.deny_apps", Type: StringList, Default: DefaultDenyApps(), Description: "Apps whose windows hands-free control treats as sensitive: nothing in them is read, searched, copied or typed into (ADR-0046 section 9). Adding apps works by voice; removing them needs a click.", Reload: Live, Sensitive: true},
 
+	{Path: "handsfree.large_edit_chars", Type: Int, Default: int64(200), Min: f(1), Description: "A spoken text edit that would remove more than this many characters (or all the text) asks first, and only a click can approve it (ADR-0046 section 3, ADR-0060).", Reload: Live, Sensitive: true},
+	{Path: "handsfree.replace_all_confirm", Type: Int, Default: int64(5), Min: f(1), Description: "\"Replace all\" asks first when there are more matches than this (ADR-0060).", VoiceSettable: true, Reload: Live},
+	{Path: "handsfree.edit_mode", Type: String, Default: "select-then-type", Enum: []string{"select-then-type", "direct"}, Description: "How a spoken text edit reaches the app: select the text and type over it, so the app's own undo works (select-then-type), or change it through the accessibility interface directly (direct). ADR-0046 section 3.", Reload: Live},
+
 	{Path: "memory.enabled", Type: Bool, Default: false, Description: "Let the assistant remember things between sessions.", VoiceSettable: true, Reload: Live, Sensitive: true},
 
 	{Path: "history.transcripts", Type: Bool, Default: true, Description: "Keep transcripts of what you said.", VoiceSettable: true, Reload: Live},

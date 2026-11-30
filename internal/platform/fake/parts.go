@@ -32,6 +32,8 @@ type Input struct {
 	Terminal bool
 	// Files is what SetupInput reports.
 	Files platform.InputFiles
+
+	target *Accessibility // see Platform.LinkInput
 }
 
 var _ platform.InputSetup = (*Input)(nil)
@@ -131,6 +133,9 @@ func (in *Input) Key(ctx context.Context, combo string) error {
 		return in.Err
 	}
 	in.keys = append(in.keys, combo)
+	if in.target != nil {
+		in.target.keyAtFocus(combo)
+	}
 	return nil
 }
 
@@ -163,6 +168,9 @@ func (in *Input) record(ctx context.Context, into *[]string, text string) error 
 		return in.Err
 	}
 	*into = append(*into, text)
+	if in.target != nil {
+		in.target.typeAtFocus(text)
+	}
 	return nil
 }
 

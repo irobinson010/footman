@@ -15,6 +15,7 @@ import (
 	"github.com/irobinson010/footman/internal/audio"
 	"github.com/irobinson010/footman/internal/bus"
 	"github.com/irobinson010/footman/internal/dictation"
+	"github.com/irobinson010/footman/internal/handsfree"
 	"github.com/irobinson010/footman/internal/jobs"
 	"github.com/irobinson010/footman/internal/llm"
 	"github.com/irobinson010/footman/internal/platform"
@@ -187,6 +188,9 @@ type Config struct {
 	// Keys is the spoken key commands' settings (config keys.deny); see
 	// SetKeys.
 	Keys KeysConfig
+	// HandsFree is the text-editing settings (config handsfree.*); see
+	// SetHandsFree.
+	HandsFree HandsFreeConfig
 	// FocusTimeout, FocusSettle and FocusPoll time how a new note's window
 	// is waited for (defaults DefaultFocusTimeout, DefaultFocusSettle and
 	// DefaultFocusPoll). A negative FocusSettle means no pause.
@@ -213,6 +217,9 @@ type Pipeline struct {
 	d         Deps
 	cfg       Config
 	formatter *dictation.Formatter
+	// edit is the hands-free text editor: the open candidate list and the
+	// last edit (edit.go).
+	edit *handsfree.Engine
 
 	// ctx bounds background jobs; Close cancels it.
 	ctx    context.Context
@@ -347,7 +354,7 @@ func New(d Deps, cfg Config) (*Pipeline, error) {
 		lang = "en"
 	}
 	pl := &Pipeline{
-		d: d, cfg: cfg, formatter: dictation.NewFormatter(lang), ctx: ctx, cancel: cancel,
+		d: d, cfg: cfg, formatter: dictation.NewFormatter(lang), edit: handsfree.NewEngine(), ctx: ctx, cancel: cancel,
 		state: Idle, quiet: cfg.Quiet, changed: make(chan struct{}),
 		turns:   map[uint64]context.CancelFunc{},
 		jobs:    map[string]jobs.Job{},
@@ -1070,6 +1077,7 @@ func (p *Pipeline) stop(src StopSource) {
 	p.busy = 0
 	p.clearArmLocked()
 	p.closeFollowLocked()
+	p.edit.Reset()   // and drops an open candidate list (ADR-0046 section 9.10)
 	p.forgetLocked() // the break-glass stop forgets the conversation too
 	if p.rec != nil {
 		p.rec.cancel() // the audio so far is discarded

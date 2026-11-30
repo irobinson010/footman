@@ -63,4 +63,5 @@ Each significant decision is recorded here, numbered and never deleted. A change
 | [0057](0057-email-plugin.md) | Email plugin: mail by voice over IMAP and SMTP | Accepted |
 | [0058](0058-plugin-permissions-and-extensions.md) | Plugin permissions: approved plugins run at their declared levels, the footman/* extensions, tool phrases | Accepted |
 | [0059](0059-spoken-key-chords.md) | Spoken key chords: the parser, the deny list and the terminal question | Accepted |
+| [0060](0060-spoken-text-editing.md) | Spoken text editing: the grammar, the candidate list and the edit path | Accepted |
 | [0061](0061-atspi-backend.md) | The Linux AT-SPI2 backend: offsets, focus, and no-tree detection | Accepted |
