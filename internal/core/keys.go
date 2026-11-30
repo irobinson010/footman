@@ -73,6 +73,7 @@ func PressRule() FastRule {
 // sent on purpose (a denied chord, a "no" to Enter in a terminal, a desktop
 // that cannot press keys); reply then says why, in words to speak.
 func (p *Pipeline) pressKeys(ctx context.Context, seq handsfree.Sequence) (reply string, refused bool, err error) {
+	p.fb.Invalidate() // pressed keys move the caret or change the text
 	if combo, denied := p.denyList().FirstDenied(seq); denied {
 		return "I never press " + handsfree.SpokenCombo(combo) + " by voice.", true, nil
 	}

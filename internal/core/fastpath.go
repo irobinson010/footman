@@ -240,7 +240,7 @@ func DefaultFastRules(sites map[string]string) []FastRule {
 	for k, v := range sites {
 		all[dictation.Norm(k)] = v
 	}
-	return []FastRule{ScrollStopRule(), ClickReplyRule(), WindowsReplyRule(), FilesReplyRule(), EditReplyRule(), DictationRule(), FilesRule(), PressRule(), ScrollRule(), EditRule(), ClickRule(), OpenRule(all), VolumeRule(), MediaRule(), EditLooseRule(), WindowsRule(), ForgetRule(), NotificationOfferRule(), NotificationsRule(), NotificationsClearRule()}
+	return []FastRule{ScrollStopRule(), ClickReplyRule(), WindowsReplyRule(), FilesReplyRule(), EditReplyRule(), DictationRule(), FilesRule(), PressRule(), ScrollRule(), EditRule(), ClickRule(), OpenRule(all), VolumeRule(), MediaRule(), EditLooseRule(), EditFallbackRule(), WindowsRule(), ForgetRule(), NotificationOfferRule(), NotificationsRule(), NotificationsClearRule()}
 }
 
 // fillers are words people start a command with that change nothing, as in

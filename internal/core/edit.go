@@ -27,6 +27,9 @@ type HandsFreeConfig struct {
 	Click handsfree.ClickConfig
 	// Scroll is handsfree.scroll_lines and the "keep scrolling" timing.
 	Scroll handsfree.ScrollConfig
+	// Fallback is the recipes and the clipboard apps of editing without
+	// accessibility (ADR-0069).
+	Fallback handsfree.FallbackConfig
 	// Guard decides which elements, windows and apps are sensitive:
 	// permissions.NewGuard(cfg). Without one only the platform's own
 	// password flag counts, which is never enough in a real daemon.
@@ -72,8 +75,19 @@ func (p *Pipeline) editEnv() handsfree.Env {
 }
 
 // insertAtCaret types or pastes text over the selection as dictation does
-// (ADR-0022), so the app's own undo stack sees the edit.
+// (ADR-0022), so the app's own undo stack sees the edit. The typed record no
+// longer matches the screen afterwards.
 func (p *Pipeline) insertAtCaret(ctx context.Context, text string) error {
+	if err := p.typeInto(ctx, text); err != nil {
+		return err
+	}
+	p.fb.Invalidate()
+	return nil
+}
+
+// typeInto is insertAtCaret without touching the typed record, for the
+// fallbacks, which keep it right themselves.
+func (p *Pipeline) typeInto(ctx context.Context, text string) error {
 	m := dictation.ChooseInsert(p.cfg.Insert, text, p.d.Layout, p.cfg.TypeMax)
 	if err := dictation.Insert(ctx, p.d.Platform.Input(), m, text); err != nil {
 		return err
@@ -120,7 +134,7 @@ func (p *Pipeline) editSay(ctx context.Context, r handsfree.EditReply) string {
 // runEdit does a parsed command.
 func (p *Pipeline) runEdit(ctx context.Context, cmd handsfree.Command) (string, error) {
 	p.click.Reset() // a click question left open must not take the next "yes"
-	rep, err := p.edit.Do(ctx, p.editEnv(), cmd)
+	rep, err := p.doEdit(ctx, cmd)
 	if err != nil {
 		return "", err
 	}
@@ -161,6 +175,8 @@ func EditRule() FastRule {
 func EditLooseRule() FastRule {
 	return FastRule{Name: "text_edit", Permission: plugins.Act,
 		When: func(p *Pipeline) bool { return p.focusedText() },
+		// EditFallbackRule takes the few of these that work without
+		// seeing the text.
 		Match: func(text string) (FastAction, bool) {
 			cmd, ok := handsfree.ParseEdit(text)
 			if !ok || cmd.Strict() {
@@ -198,11 +214,13 @@ func EditReplyRule() FastRule {
 type handsfreeEditor struct{ p *Pipeline }
 
 func (e handsfreeEditor) Replace(ctx context.Context, old, repl string) error {
-	return e.p.edit.Replace(ctx, e.p.editEnv(), old, repl)
+	err := e.p.edit.Replace(ctx, e.p.editEnv(), old, repl)
+	return e.p.seamFallback(ctx, err, handsfree.Command{Op: handsfree.OpReplace, Target: handsfree.Target{Kind: handsfree.TargetPhrase, Phrase: old}, Text: repl, NoAsk: true})
 }
 
 func (e handsfreeEditor) InsertAfter(ctx context.Context, anchor, text string) error {
-	return e.p.edit.InsertAfter(ctx, e.p.editEnv(), anchor, text)
+	err := e.p.edit.InsertAfter(ctx, e.p.editEnv(), anchor, text)
+	return e.p.seamFallback(ctx, err, handsfree.Command{Op: handsfree.OpInsertAfter, Target: handsfree.Target{Kind: handsfree.TargetPhrase, Phrase: anchor}, Text: text, NoAsk: true})
 }
 
 // The text_* tools. They share the engine, and so the open candidate list, with
@@ -237,7 +255,7 @@ func (t textTool) Run(ctx context.Context, args json.RawMessage) (plugins.Result
 		return plugins.Result{Text: bad, IsError: true}, nil
 	}
 	t.p.click.Reset()
-	rep, err := t.p.edit.Do(ctx, t.p.editEnv(), cmd)
+	rep, err := t.p.doEdit(ctx, cmd)
 	if err != nil {
 		return plugins.Result{}, err
 	}

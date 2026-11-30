@@ -149,6 +149,7 @@ func (p *Pipeline) scrollEnv() handsfree.ScrollEnv {
 // stop or the time limit; it never holds the pipeline.
 func (p *Pipeline) runScroll(ctx context.Context, cmd handsfree.ScrollCommand) (string, error) {
 	p.scr.stop() // a new command ends a run; it is usually the same direction again
+	p.fb.Invalidate()
 	env := p.scrollEnv()
 	if !cmd.Keep {
 		rep, err := env.Do(ctx, cmd)

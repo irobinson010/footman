@@ -734,7 +734,15 @@ func filesConfig(cfg *config.Config) core.FilesConfig {
 // ADR-0060): the sensitive-field guard is built fresh from the config, so a
 // change to the secret words or the denied apps applies at once.
 func handsFreeConfig(cfg *config.Config) core.HandsFreeConfig {
+	// The recipes of ADR-0069: the built-in ones with the owner's file laid
+	// over them. A bad file is reported and ignored, not a reason to fail.
+	recipes, err := handsfree.LoadRecipes(cfg.String("handsfree.recipes_file"), handsfree.DefaultRecipes(),
+		handsfree.NewDenyList(cfg.Strings("keys.deny")))
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "footman: %v; using the built-in app recipes\n", err)
+	}
 	return core.HandsFreeConfig{
+		Fallback: handsfree.FallbackConfig{Recipes: recipes, ClipboardApps: cfg.Strings("handsfree.clipboard_apps")},
 		Edit: handsfree.EditConfig{
 			LargeEdit:         int(cfg.Int("handsfree.large_edit_chars")),
 			ReplaceAllConfirm: int(cfg.Int("handsfree.replace_all_confirm")),

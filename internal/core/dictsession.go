@@ -243,6 +243,7 @@ func (p *Pipeline) startSession(phase, target string, choices []string) (*dictSe
 	p.closeFollowLocked() // the session hears everything now (ADR-0047)
 	p.fu.conv = nil
 	p.codeMode, p.scratchLen = nil, 0 // follow the focused app afresh
+	p.fb.Invalidate()
 	// What was said while the start command was being handled belongs to
 	// the session (the user did not wait for the acknowledgement).
 	for _, seg := range p.late {
@@ -512,6 +513,7 @@ func (s *dictSession) edit(ctx context.Context, id uint64, c editCmd, out *Outco
 	p.mu.Lock()
 	p.scratchLen = 0
 	p.mu.Unlock()
+	p.fb.Invalidate() // and the typed record no longer matches the screen
 	return "dictation_edit"
 }
 
@@ -588,10 +590,9 @@ func (p *Pipeline) editor() dictation.TextEditor {
 	if p.d.Editor != nil {
 		return p.d.Editor
 	}
-	if _, ok := p.d.Platform.(platform.Accessibility); ok {
-		return handsfreeEditor{p} // ADR-0046 plugs in here
-	}
-	return dictation.NoEditor
+	// Without accessibility the engine reports ErrUnsupported and the
+	// fallbacks of ADR-0069 get their turn.
+	return handsfreeEditor{p}
 }
 
 // silentKey carries, in a command's context, a flag a fast-path action sets

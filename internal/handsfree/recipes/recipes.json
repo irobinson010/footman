@@ -1,0 +1,47 @@
+{
+  "version": 1,
+  "comment": "App recipes (ADR-0046 section 7, ADR-0069): key sequences that use an app's own Find and Replace when Footman cannot read its text. A step is {\"key\": chord} or {\"type\": text}; {find} and {replace} stand for the spoken phrases. Operations: find (select the first match), replace (replace one), replace_all. plain_text marks an app whose text is plain, so the clipboard round trip is suitable once the owner allows it (handsfree.clipboard_apps). Chords are checked against keys.deny. The sequences are conservative and unverified on a live desktop until #129.",
+  "apps": [
+    {
+      "id": "kate",
+      "name": "Kate",
+      "match": ["org.kde.kate", "kate"],
+      "plain_text": true,
+      "find": [{"key": "Ctrl+F"}, {"type": "{find}"}, {"key": "Enter"}, {"key": "Escape"}],
+      "replace": [{"key": "Ctrl+R"}, {"type": "{find}"}, {"key": "Tab"}, {"type": "{replace}"}, {"key": "Enter"}, {"key": "Escape"}]
+    },
+    {
+      "id": "kwrite",
+      "name": "KWrite",
+      "match": ["org.kde.kwrite", "kwrite"],
+      "plain_text": true,
+      "find": [{"key": "Ctrl+F"}, {"type": "{find}"}, {"key": "Enter"}, {"key": "Escape"}],
+      "replace": [{"key": "Ctrl+R"}, {"type": "{find}"}, {"key": "Tab"}, {"type": "{replace}"}, {"key": "Enter"}, {"key": "Escape"}]
+    },
+    {
+      "id": "libreoffice",
+      "name": "LibreOffice",
+      "match": ["libreoffice", "soffice"],
+      "plain_text": false,
+      "find": [{"key": "Ctrl+F"}, {"type": "{find}"}, {"key": "Enter"}, {"key": "Escape"}],
+      "replace": [{"key": "Ctrl+H"}, {"type": "{find}"}, {"key": "Tab"}, {"type": "{replace}"}, {"key": "Alt+R"}, {"key": "Escape"}],
+      "replace_all": [{"key": "Ctrl+H"}, {"type": "{find}"}, {"key": "Tab"}, {"type": "{replace}"}, {"key": "Alt+A"}, {"key": "Escape"}]
+    },
+    {
+      "id": "vscode",
+      "name": "VS Code",
+      "match": ["code", "code-oss", "vscodium", "com.visualstudio.code"],
+      "plain_text": true,
+      "find": [{"key": "Ctrl+F"}, {"type": "{find}"}, {"key": "Enter"}, {"key": "Escape"}],
+      "replace": [{"key": "Ctrl+H"}, {"type": "{find}"}, {"key": "Tab"}, {"type": "{replace}"}, {"key": "Enter"}, {"key": "Escape"}],
+      "replace_all": [{"key": "Ctrl+H"}, {"type": "{find}"}, {"key": "Tab"}, {"type": "{replace}"}, {"key": "Ctrl+Alt+Enter"}, {"key": "Escape"}]
+    },
+    {
+      "id": "brave",
+      "name": "Brave",
+      "match": ["brave-browser", "brave", "chromium", "google-chrome"],
+      "plain_text": false,
+      "find": [{"key": "Ctrl+F"}, {"type": "{find}"}, {"key": "Enter"}, {"key": "Escape"}]
+    }
+  ]
+}

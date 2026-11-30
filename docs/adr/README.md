@@ -71,3 +71,4 @@ Each significant decision is recorded here, numbered and never deleted. A change
 | [0065](0065-follow-up-context-window.md) | One follow-up window for every open question: it accepts only what the open context accepts | Accepted |
 | [0066](0066-scrolling-and-page-movement.md) | Scrolling and page movement: the ladder, the terminal rule and "keep scrolling" | Accepted |
 | [0067](0067-files-by-voice.md) | Files by voice: where to look, how to match, and what the AI is told | Accepted |
+| [0069](0069-editing-fallbacks.md) | Editing without the accessibility layer: the typed record, recipes and the clipboard round trip | Accepted |

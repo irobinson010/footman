@@ -73,6 +73,7 @@ func (p *Pipeline) confirmClick(ctx context.Context, c handsfree.ClickConfirmati
 // list, so a later "yes" cannot answer the wrong question.
 func (p *Pipeline) runClick(ctx context.Context, cmd handsfree.ClickCommand) (string, error) {
 	p.edit.Reset()
+	p.fb.Invalidate() // the click may move the caret
 	rep, err := p.click.Do(ctx, p.clickEnv(), cmd)
 	if err != nil {
 		return "", err
@@ -176,6 +177,7 @@ func (t uiClickTool) Run(ctx context.Context, args json.RawMessage) (plugins.Res
 	}
 	p := t.p
 	p.edit.Reset()
+	p.fb.Invalidate() // the click may move the caret
 	rep, err := p.click.Do(ctx, p.clickEnv(), cmd)
 	if err != nil {
 		return plugins.Result{}, err

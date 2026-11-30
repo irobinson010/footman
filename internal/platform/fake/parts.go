@@ -468,6 +468,7 @@ func (n *Notifier) Tray() []platform.TrayStatus {
 type Clipboard struct {
 	mu   sync.Mutex
 	text string
+	clipboardExt
 }
 
 // ReadText implements platform.Clipboard.
@@ -481,6 +482,7 @@ func (c *Clipboard) ReadText(ctx context.Context) (string, error) {
 func (c *Clipboard) WriteText(ctx context.Context, text string) error {
 	c.mu.Lock()
 	c.text = text
+	c.mime, c.data = "", nil
 	c.mu.Unlock()
 	return nil
 }
