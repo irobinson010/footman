@@ -18,7 +18,6 @@ import (
 	"os"
 	"os/signal"
 	"os/user"
-	"path/filepath"
 	"syscall"
 	"time"
 )
@@ -44,11 +43,16 @@ func envOr(key, def string) string {
 
 // run is main with its streams passed in, so tests can drive it.
 func run(ctx context.Context, args []string, in io.Reader, out, errOut io.Writer) error {
+	// `signal-plugin setup` is the install flow's setup step (ADR-0056): it
+	// links signal-cli to the phone. It is not the MCP server.
+	if len(args) > 0 && args[0] == "setup" {
+		return runSetup(ctx, args[1:], in, out, errOut)
+	}
 	fs := flag.NewFlagSet("signal-plugin", flag.ContinueOnError)
 	fs.SetOutput(errOut)
 	path := fs.String("signal-cli", envOr("SIGNAL_CLI_PATH", "signal-cli"), "the signal-cli program (a path, or a name on PATH)")
 	account := fs.String("account", envOr("SIGNAL_ACCOUNT", ""), "the linked phone number, such as +15550100 (optional with one linked account)")
-	dataDir := fs.String("data-dir", envOr("SIGNAL_CLI_DATA_DIR", ""), "signal-cli's data folder (default ~/.local/share/signal-cli)")
+	dataDir := fs.String("data-dir", envOr("SIGNAL_CLI_DATA_DIR", ""), "signal-cli's data folder (default: signal-cli/ in the plugin's data folder, or an account already in ~/.local/share/signal-cli)")
 	settle := fs.Duration("settle", 2*time.Second, "how long signal-cli must be quiet before the first read")
 	timeout := fs.Duration("timeout", 60*time.Second, "how long to wait for signal-cli to answer one request")
 	notify := fs.Bool("notify", false, "announce new messages through the core (the sender's name only)")
@@ -62,14 +66,8 @@ func run(ctx context.Context, args []string, in io.Reader, out, errOut io.Writer
 	if u, err := user.Current(); err == nil {
 		home = u.HomeDir
 	}
-	dir := *dataDir
-	var fallbacks []string
-	if home != "" {
-		fallbacks = []string{filepath.Join(home, ".local", "bin", "signal-cli")}
-		if dir == "" {
-			dir = defaultDataDir(home)
-		}
-	}
+	fallbacks := homeFallbacks(home)
+	dir := resolveDataDir(*dataDir, ownDataDir(os.Getenv("FOOTMAN_PLUGIN_DATA")), home)
 	if dir == "" {
 		return errors.New("cannot find the home folder to look for signal-cli's data in; pass --data-dir")
 	}

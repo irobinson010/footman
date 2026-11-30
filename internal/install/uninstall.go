@@ -220,6 +220,8 @@ func describe(e Entry) string {
 		return "keychain entry " + e.Name
 	case KindDesktop:
 		return "desktop " + e.Name
+	case KindPlugin:
+		return "plugin " + e.Name
 	}
 	return e.Path
 }

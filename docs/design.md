@@ -309,7 +309,7 @@ Diagrams go in `docs/diagrams/`, with PDF exports committed (tool *TBD*).
 - Up to **2 simultaneous jobs** by default (configurable); more are queued.
 - **Code-edit jobs** run on a new branch or worktree and show the diff before finishing (on by default, configurable).
 - **Plugin trust:** when a plugin is installed, Footman shows the permissions it requests and asks for approval. Unknown plugins are sandboxed by default. All of this is configurable, and Footman can do it for you by voice.
-- **Plugin host (ADR-0053).** Built so far: the host core of §26 (manifest, MCP over stdio, lazy start, idle stop, crash backoff). Install, the approval click and the sandbox are not built, so until they are only plugins in `plugin_host.dev_dir` that are listed in `plugin_host.dev_enabled` load, and every plugin tool needs a confirmation on each call.
+- **Plugin host (ADR-0053, ADR-0056).** Built so far: the host core of §26 (manifest, MCP over stdio, lazy start, idle stop, crash backoff) and `footman plugin install | setup | enable | disable | remove | list`: approval in the terminal, required programs fetched into the plugin's own folder with a pinned hash, settings asked in the terminal, a plugin-owned setup step. The sandbox is not built, and every plugin tool still needs a confirmation on each call. Plugins under development load from `plugin_host.dev_dir` and `plugin_host.dev_enabled`.
 
 ## 20. Diagrams
 
@@ -513,10 +513,17 @@ Annotations are hints from the plugin, so they can only be trusted as far as the
 - **Tools the AI sees:** `<plugin>__<tool>`, never below Act, results always untrusted, and (until approval exists) `AlwaysConfirm`, which makes the gate ask even when the policy is `auto`.
 - **Where Teams would plug in (not built):** core-mediated `footman/` extensions announced in the handshake, namely window and app detection for desktop app versus Brave web app, the accessibility layer for acting on the screen, notifications and confirmation for the device-code prompt, and a secrets method limited to the plugin's own keys; Microsoft Graph itself is plain HTTP in the plugin under its `network` permission. See ADR-0053 section 8.
 
+### Built: install and setup (ADR-0056)
+- **One command:** `footman plugin install <name|path>` shows what the plugin is and asks for, in plain words, and asks y/N. It then fetches the programs the plugin needs, asks for its settings, runs its setup step, caches its tools, records the approval in the plugin's `install.json` and the install receipt, and switches it on. Restart Footman to use it.
+- **Manifest:** `[[requires]]` (a program, how to check it, and per-platform downloads with a pinned sha256), `[setup]` (an interactive command the plugin owns) and `prompt` on `[config]` keys. See docs/plugins/README.md.
+- **Folders:** `<data>/plugins/<id>/{app,deps,data}`, `tools.json`, `install.json`. Required programs live only in `deps/`, which the host puts first on the plugin's `PATH`: never `~/.local/bin`, never `sudo`, never a system package.
+- **Settings contract:** secrets go to the OS keychain as `plugin.<id>.<key>`, the rest to `[plugins.<id>]`; at start the host gives the plugin only its own keys as `FOOTMAN_CONFIG_<KEY>` environment variables.
+- **Not built:** the sandbox, install from a URL or git address, approval changing how tools are confirmed.
+
 ### Built: the Signal plugin (ADR-0055)
 - `plugins/signal/`: a first-party plugin over signal-cli's JSON-RPC mode, linked to the owner's phone as a secondary device. Tools `list_contacts` and `read_messages` (Read) and `send_message` and `reply` (Outward). Messages are cached in memory only, for what arrives while it runs; signal-cli keeps its own store.
 - Names are matched by whole words, prefix and sound-alike spelling; two matches is a question to the user. Sending takes saved contacts and whole-word matches only, so the confirmation ("Send to Kate: ...?", ADR-0047) names a person the user actually said.
-- Setup and the privacy model are in `plugins/signal/README.md`.
+- `footman plugin install signal` fetches signal-cli (a pinned official build) if it is missing and links the phone with a QR code (ADR-0056). Setup and the privacy model are in `plugins/signal/README.md`.
 
 ### Built: the Email plugin (ADR-0057)
 - `plugins/email/`: a first-party plugin over IMAP (reading) and SMTP (sending) in pure Go, so it works with Gmail, Outlook, iCloud, Yahoo, Fastmail and self-hosted mailboxes. Tools `check_mail`, `list_messages` and `read_message` (Read) and `send_message` and `reply` (Outward). Nothing is written to disk.

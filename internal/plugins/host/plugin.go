@@ -10,7 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -40,6 +40,8 @@ type Plugin struct {
 	man      *manifest.Manifest
 	dir      string // the plugin's own folder
 	dataDir  string // its private data folder
+	depsDir  string // programs it requires, put in front of its PATH
+	extraEnv []string
 	cache    string // where its tool list is cached
 	manBytes []byte
 	idle     time.Duration
@@ -80,7 +82,8 @@ func newPlugin(h *Host, man *manifest.Manifest, dir string, manBytes []byte) *Pl
 	root := filepath.Join(h.cfg.StateDir, man.Plugin.ID)
 	return &Plugin{
 		h: h, man: man, dir: dir, manBytes: manBytes,
-		dataDir:   filepath.Join(root, "data"),
+		dataDir:   DataDir(h.cfg.StateDir, man.Plugin.ID),
+		depsDir:   DepsDir(h.cfg.StateDir, man.Plugin.ID),
 		cache:     filepath.Join(root, "tools.json"),
 		idle:      time.Duration(man.Run.IdleTimeout),
 		startLock: make(chan struct{}, 1),
@@ -105,35 +108,32 @@ func (p *Plugin) program() (exe string, fingerprint string, err error) {
 		}
 		return c, c, nil
 	}
-	exe, err = exec.LookPath(c)
+	exe, err = lookPath(c, p.depsDir)
 	if err != nil {
 		return "", "", fmt.Errorf("%q is not on PATH: %w", c, err)
 	}
 	return exe, "", nil
 }
 
-// env is the plugin's whole environment. Nothing is inherited except what a
-// program needs to run: the user's secrets (API keys, tokens) never reach a
-// plugin by accident (design §29). The plugin's own config will be injected
-// here by P-02.
+// env is the plugin's whole environment (see Environment): the plugin's own
+// config comes last, as FOOTMAN_CONFIG_<KEY> (ADR-0056).
 func (p *Plugin) env() []string {
-	env := []string{
-		"HOME=" + p.dataDir,
-		"FOOTMAN_PLUGIN_ID=" + p.ID(),
-		"FOOTMAN_PLUGIN_DIR=" + p.dir,
-		"FOOTMAN_PLUGIN_DATA=" + p.dataDir,
-		"FOOTMAN_VERSION=" + p.h.cfg.CoreVersion,
-	}
-	keep := []string{"PATH", "LANG", "LC_ALL", "TZ"}
-	if runtime.GOOS == "windows" {
-		keep = append(keep, "SystemRoot", "windir", "TEMP", "TMP", "PATHEXT", "COMSPEC")
-	}
-	for _, k := range keep {
-		if v, ok := os.LookupEnv(k); ok {
-			env = append(env, k+"="+v)
+	extra := append(slices.Clone(p.h.cfg.ExtraEnv), p.extraEnv...)
+	return Environment(EnvInput{
+		ID: p.ID(), Dir: p.dir, DataDir: p.dataDir, DepsDir: p.depsDir,
+		CoreVersion: p.h.cfg.CoreVersion, Extra: extra,
+	})
+}
+
+// lookPath finds a bare program name in the deps folder first, then on PATH.
+func lookPath(name, depsDir string) (string, error) {
+	if depsDir != "" {
+		cand := filepath.Join(depsDir, name)
+		if st, err := os.Stat(cand); err == nil && !st.IsDir() && st.Mode()&0o111 != 0 {
+			return cand, nil
 		}
 	}
-	return append(env, p.h.cfg.ExtraEnv...)
+	return exec.LookPath(name)
 }
 
 // launch starts the process and runs the handshake. On success the process is

@@ -44,6 +44,19 @@ type Config struct {
 	// plugins listed in Enabled are loaded from it.
 	DevDir  string
 	Enabled []string
+	// Installed lists the ids of plugins put in place by `footman plugin
+	// install` and switched on (ADR-0056). Each loads from
+	// StateDir/<id>/app. A development plugin with the same id wins.
+	Installed []string
+	// Verify is asked before an installed plugin is read, with the manifest
+	// text found in its folder. An error (not approved, or changed since it
+	// was approved) keeps the plugin from loading. Nil allows everything.
+	Verify func(id string, manifest []byte) error
+	// EnvFor returns the plugin's own config as FOOTMAN_CONFIG_<KEY>
+	// variables (see manifest.EnvName), secrets included, for that plugin
+	// only. It is called once when the plugin loads. An error keeps the
+	// plugin from loading. Nil adds nothing.
+	EnvFor func(ctx context.Context, man *manifest.Manifest) ([]string, error)
 	// StateDir keeps each plugin's data folder and tool cache:
 	// StateDir/<id>/data and StateDir/<id>/tools.json.
 	StateDir string
@@ -122,7 +135,7 @@ type Host struct {
 
 // New returns a Host. Call Load to start it up and Close when done.
 func New(cfg Config) (*Host, error) {
-	if cfg.DevDir != "" && cfg.StateDir == "" {
+	if (cfg.DevDir != "" || len(cfg.Installed) > 0) && cfg.StateDir == "" {
 		return nil, errors.New("plugin host: StateDir is required")
 	}
 	cfg.setDefaults()
@@ -150,17 +163,28 @@ var idRe = regexp.MustCompile(`^[a-z][a-z0-9]*(-[a-z0-9]+)*$`)
 // fails is skipped and reported in the returned error (joined); the others
 // still load. A plugin with a valid tool cache is not started.
 func (h *Host) Load(ctx context.Context) error {
-	if h.cfg.DevDir == "" || len(h.cfg.Enabled) == 0 {
-		return nil
+	type src struct {
+		id        string
+		installed bool
+	}
+	var todo []src
+	if h.cfg.DevDir != "" {
+		for _, id := range h.cfg.Enabled {
+			todo = append(todo, src{id, false})
+		}
+	}
+	for _, id := range h.cfg.Installed {
+		todo = append(todo, src{id, true})
 	}
 	var errs []error
 	seen := map[string]bool{}
-	for _, id := range h.cfg.Enabled {
+	for _, s := range todo {
+		id := s.id
 		if seen[id] {
 			continue
 		}
 		seen[id] = true
-		p, err := h.loadOne(ctx, id)
+		p, err := h.loadOne(ctx, id, s.installed)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("plugin %q: %w", id, err))
 			continue
@@ -173,14 +197,22 @@ func (h *Host) Load(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
-func (h *Host) loadOne(ctx context.Context, id string) (*Plugin, error) {
+func (h *Host) loadOne(ctx context.Context, id string, installed bool) (*Plugin, error) {
 	if !idRe.MatchString(id) {
 		return nil, errors.New("not a valid plugin id")
 	}
 	dir := filepath.Join(h.cfg.DevDir, id)
+	if installed {
+		dir = AppDir(h.cfg.StateDir, id)
+	}
 	man, data, err := manifest.Load(dir)
 	if err != nil {
 		return nil, err
+	}
+	if installed && h.cfg.Verify != nil {
+		if err := h.cfg.Verify(id, data); err != nil {
+			return nil, err
+		}
 	}
 	if man.Plugin.ID != id {
 		return nil, fmt.Errorf("the folder is %q but footman.toml says id = %q", id, man.Plugin.ID)
@@ -198,6 +230,11 @@ func (h *Host) loadOne(ctx context.Context, id string) (*Plugin, error) {
 		return nil, err
 	}
 	p := newPlugin(h, man, dir, data)
+	if h.cfg.EnvFor != nil {
+		if p.extraEnv, err = h.cfg.EnvFor(ctx, man); err != nil {
+			return nil, err
+		}
+	}
 	if err := p.loadTools(ctx); err != nil {
 		return nil, err
 	}

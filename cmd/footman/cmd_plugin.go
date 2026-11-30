@@ -1,0 +1,198 @@
+package main
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+
+	"golang.org/x/term"
+
+	"github.com/irobinson010/footman/internal/plugins/install"
+)
+
+func init() {
+	register(command{
+		name:    "plugin",
+		summary: "install and manage plugins (list, install, setup, enable, disable, remove)",
+		run:     cmdPlugin,
+	})
+}
+
+const pluginUsage = `Usage: footman plugin <command> [arguments]
+
+Commands:
+  list                 show the plugins you have and the ones you can install
+  install <name|path>  install a plugin: a name such as "signal", or a plugin folder
+  setup <name>         ask for the plugin's settings again and run its setup step
+  enable <name>        switch an installed plugin on
+  disable <name>       switch a plugin off, keeping its files
+  remove <name>        uninstall a plugin
+
+A change takes effect when Footman restarts.
+Run ` + "`footman plugin <command> -h`" + ` for a command's options.
+`
+
+func cmdPlugin(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" || args[0] == "help" {
+		w := stdout
+		code := 0
+		if len(args) == 0 {
+			w, code = stderr, 2
+		}
+		_, _ = fmt.Fprint(w, pluginUsage)
+		return code
+	}
+	sub, rest := args[0], args[1:]
+	switch sub {
+	case "list", "install", "setup", "enable", "disable", "remove":
+	default:
+		_, _ = fmt.Fprintf(stderr, "footman plugin: unknown command %q\n\n%s", sub, pluginUsage)
+		return 2
+	}
+
+	fs := newFlagSet("plugin "+sub, stderr)
+	var yes, keepData, deleteData bool
+	switch sub {
+	case "install":
+		fs.BoolVar(&yes, "yes", false, "approve without being asked (for scripts)")
+	case "remove":
+		fs.BoolVar(&keepData, "keep-data", false, "keep the plugin's data folder")
+		fs.BoolVar(&deleteData, "delete-data", false, "delete the plugin's data folder")
+	}
+	if err := fs.Parse(rest); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	want := 1
+	if sub == "list" {
+		want = 0
+	}
+	if fs.NArg() != want {
+		_, _ = fmt.Fprintf(stderr, "footman plugin %s: expected %d argument(s), got %d\n\n%s", sub, want, fs.NArg(), pluginUsage)
+		return 2
+	}
+	if keepData && deleteData {
+		_, _ = fmt.Fprintln(stderr, "footman plugin remove: --keep-data and --delete-data cannot be used together")
+		return 2
+	}
+
+	p, err := newPlatform()
+	if err != nil {
+		return fail(stderr, err)
+	}
+	paths := p.Paths()
+	in := bufio.NewReader(stdin)
+	ins := &install.Installer{
+		DataDir:     paths.Data(),
+		ConfigPath:  filepath.Join(paths.Config(), "config.toml"),
+		Secrets:     p.Secrets(),
+		CoreVersion: version,
+		In:          in,
+		Out:         stdout,
+		Err:         stderr,
+		Stdin:       stdin,
+		PluginDirs:  pluginDirs(),
+	}
+	if runtime.GOOS == "linux" {
+		ins.RestartHint = "systemctl --user restart footman"
+	}
+	if f, ok := stdout.(*os.File); ok && term.IsTerminal(int(f.Fd())) {
+		ins.Terminal = true
+	}
+	if fd, ok := terminalFD(stdin); ok {
+		ins.ReadSecret = func() (string, error) {
+			b, err := term.ReadPassword(fd)
+			return string(b), err
+		}
+	}
+
+	var runErr error
+	switch sub {
+	case "list":
+		runErr = printPlugins(ins, stdout)
+	case "install":
+		_, runErr = ins.Install(ctx, fs.Arg(0), install.Options{Yes: yes})
+	case "setup":
+		_, runErr = ins.Setup(ctx, fs.Arg(0))
+	case "enable":
+		runErr = ins.Enable(ctx, fs.Arg(0))
+	case "disable":
+		runErr = ins.Disable(ctx, fs.Arg(0))
+	case "remove":
+		runErr = ins.Remove(ctx, fs.Arg(0), install.RemoveOptions{KeepData: keepData, DeleteData: deleteData})
+	}
+	switch {
+	case runErr == nil:
+		return 0
+	case errors.Is(runErr, install.ErrDeclined):
+		return 1
+	}
+	return fail(stderr, runErr)
+}
+
+// pluginDirs is where first-party plugins are looked for: $FOOTMAN_PLUGINS_DIR,
+// then a plugins folder next to the program or above it (a source checkout's
+// bin/ folder), then one in or above the current folder.
+func pluginDirs() []string {
+	var starts []string
+	if exe, err := executable(); err == nil {
+		starts = append(starts, filepath.Dir(exe))
+	}
+	if wd, err := os.Getwd(); err == nil {
+		starts = append(starts, wd)
+	}
+	dirs := install.FirstPartyDirs(starts...)
+	if d := os.Getenv("FOOTMAN_PLUGINS_DIR"); d != "" {
+		dirs = append([]string{d}, dirs...)
+	}
+	return dirs
+}
+
+func printPlugins(ins *install.Installer, w io.Writer) error {
+	list, err := ins.List()
+	if err != nil {
+		return err
+	}
+	if len(list) == 0 {
+		_, _ = fmt.Fprintln(w, "No plugins are installed, and none came with this Footman.")
+		_, _ = fmt.Fprintln(w, "To install one from a folder: footman plugin install ./path/to/plugin")
+		return nil
+	}
+	section := func(title string, avail bool) {
+		first := true
+		for _, e := range list {
+			if (e.State == "available") != avail {
+				continue
+			}
+			if first {
+				_, _ = fmt.Fprintln(w, title)
+				first = false
+			}
+			ver := e.Version
+			if ver != "" {
+				ver = " " + ver
+			}
+			state := ""
+			if !avail {
+				state = "  [" + e.State + "]"
+			}
+			_, _ = fmt.Fprintf(w, "  %-14s %s%s%s\n", e.ID, e.Name, ver, state)
+			if e.Description != "" {
+				_, _ = fmt.Fprintf(w, "  %-14s %s\n", "", strings.TrimSpace(e.Description))
+			}
+		}
+	}
+	section("Installed:", false)
+	section("You can install:", true)
+	_, _ = fmt.Fprintln(w, "\nInstall one with: footman plugin install <name>")
+	return nil
+}

@@ -31,6 +31,7 @@ import (
 	"github.com/irobinson010/footman/internal/persona/clipbank"
 	"github.com/irobinson010/footman/internal/platform"
 	"github.com/irobinson010/footman/internal/plugins/host"
+	plugininstall "github.com/irobinson010/footman/internal/plugins/install"
 	"github.com/irobinson010/footman/internal/registry"
 	"github.com/irobinson010/footman/internal/speech"
 	"github.com/irobinson010/footman/internal/speech/accel"
@@ -191,11 +192,16 @@ func runDaemon(ctx context.Context, o daemonOptions, logw io.Writer) (err error)
 	// broker for a click.
 	settings := &core.Settings{Store: cfgFile, Bus: b, Confirm: broker}
 	deps.Tools = append(deps.Tools, core.SettingsTools(settings)...)
-	// Plugins under development (ADR-0053): only those the config names,
-	// started on first use, each tool confirmed on every call.
+	// Plugins (ADR-0053, ADR-0056): those installed with `footman plugin
+	// install` and switched on, and the development plugins the config names.
+	// Started on first use, each tool confirmed on every call. Each plugin
+	// gets its own settings as FOOTMAN_CONFIG_* variables.
+	pluginState := filepath.Join(o.dataDir, "plugins")
 	plugs, err := host.New(host.Config{
 		DevDir: cfg.String("plugin_host.dev_dir"), Enabled: cfg.Strings("plugin_host.dev_enabled"),
-		StateDir: filepath.Join(o.dataDir, "plugins"), CoreVersion: version, Logf: logf,
+		Installed: plugininstall.Enabled(cfg), Verify: plugininstall.Verifier(pluginState),
+		EnvFor:   plugininstall.EnvFunc(cfg, deps.Platform.Secrets()),
+		StateDir: pluginState, CoreVersion: version, Logf: logf,
 		Notify: func(text string) {
 			nctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()

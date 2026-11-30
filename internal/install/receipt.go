@@ -47,6 +47,11 @@ const (
 	// KindSecret is a keychain entry, removed through platform.Secrets. Name
 	// is the key. The value is never recorded.
 	KindSecret Kind = "secret"
+	// KindPlugin marks an installed plugin (ADR-0056). Name is the plugin's
+	// id and Note says what the user approved. It removes nothing itself:
+	// the plugin's files are in the plugins folder's tree entry and its
+	// secrets have their own entries.
+	KindPlugin Kind = "plugin"
 )
 
 // Group is a heading in the uninstall listing (design §11).
@@ -80,17 +85,20 @@ type Entry struct {
 	Group Group  `json:"group"`
 	Path  string `json:"path,omitempty"`
 	Name  string `json:"name,omitempty"`
+	// Note is a plain-words remark kept with the entry, such as what the
+	// user approved for a plugin and when. It is never acted on.
+	Note string `json:"note,omitempty"`
 }
 
 func (e Entry) usesPath() bool {
-	return e.Kind != KindService && e.Kind != KindSecret && e.Kind != KindDesktop
+	return e.Kind != KindService && e.Kind != KindSecret && e.Kind != KindDesktop && e.Kind != KindPlugin
 }
 
 // validate checks an entry read from a receipt, which is a file the user could
 // have edited, before anything is removed on its word.
 func (e Entry) validate() error {
 	switch e.Kind {
-	case KindFile, KindDir, KindTree, KindModel, KindService, KindSecret, KindDesktop:
+	case KindFile, KindDir, KindTree, KindModel, KindService, KindSecret, KindDesktop, KindPlugin:
 	default:
 		return fmt.Errorf("unknown kind %q", e.Kind)
 	}
@@ -212,6 +220,27 @@ func (r *Receipt) Save(path string) error {
 		return err
 	}
 	return os.Rename(tmp.Name(), path)
+}
+
+// Remove drops every entry for which drop returns true and saves the
+// receipt. A missing receipt is not an error.
+func Remove(dataDir string, drop func(Entry) bool) error {
+	path := filepath.Join(dataDir, ReceiptFile)
+	r, err := LoadReceipt(path)
+	if errors.Is(err, ErrNoReceipt) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	kept := r.Entries[:0]
+	for _, e := range r.Entries {
+		if !drop(e) {
+			kept = append(kept, e)
+		}
+	}
+	r.Entries = kept
+	return r.Save(path)
 }
 
 // Record adds entries to the install receipt, creating it if there is none.

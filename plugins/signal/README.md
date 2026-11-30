@@ -14,104 +14,60 @@ It is a first-party Footman plugin (ADR-0055) that runs [signal-cli](https://git
 Read this before you link anything.
 
 - **Your messages pass through your machine and, when you ask to hear them, the AI provider.** Messages arrive from Signal's servers into signal-cli on this computer. When you say "read Sam's messages", the text goes into the conversation with the AI provider you configured for Footman (cloud or local; design section 18), because it has to be read to you. If that provider is a cloud service, it sees those messages.
-- **The plugin writes nothing to disk.** It keeps the last 50 messages per person in memory, and they are gone when the plugin stops. signal-cli has its own data folder (`~/.local/share/signal-cli`) with the linked device's keys and its own message store; the plugin never reads it. Those files are protected only by your file permissions, so keep them private (`chmod -R go-rwx ~/.local/share/signal-cli`) and use disk encryption.
+- **The plugin writes nothing to disk.** It keeps the last 50 messages per person in memory, and they are gone when the plugin stops. signal-cli has its own data folder (`<data>/plugins/signal/data/signal-cli`, private to you) with the linked device's keys and its own message store; the plugin never reads it. Those files are protected only by your file permissions, so use disk encryption.
 - **Only what happens while it runs is visible.** signal-cli delivers messages received while it is linked and running. The plugin cannot read your history from before the link, or from the phone. Messages that arrive while the plugin is stopped wait on Signal's servers and are delivered when it starts again (for a limited time), but anything it had already received and then lost on a stop is gone.
 - **Every send is confirmed by you.** Footman reads back "Send to Kate: <text>?" and waits for a spoken "yes" or a click. After you have had a message read to you, other actions in the same task ask again, so a message cannot make Footman do things. See "How sends are protected" below.
 - **Notifications never contain message text.** If you turn them on, they say who a message is from and nothing else.
 - Group chats, attachments, reactions and read receipts are not handled in this version. Messages with attachments show as "an attachment".
 
-## 1. Install signal-cli (no sudo)
-
-Use the current release; signal-cli stops working when it is more than about three months old, so update it now and then. Releases: <https://github.com/AsamK/signal-cli/releases/latest>.
-
-There are two builds:
-
-- **Java build** (`signal-cli-VERSION.tar.gz`), any Linux, macOS, or Windows. It needs a Java runtime, **JRE 25 or newer**. Starting it takes a few seconds.
-- **Native build** (`signal-cli-VERSION-Linux-native.tar.gz`), Linux x86-64 only, no Java needed, starts fast. It is marked experimental upstream.
-
-Java build into your home folder:
+## Install
 
 ```sh
-VERSION=$(curl -Ls -o /dev/null -w %{url_effective} https://github.com/AsamK/signal-cli/releases/latest | sed -e 's/^.*\/v//')
-mkdir -p ~/.local/opt ~/.local/bin
-curl -L -o /tmp/signal-cli.tar.gz "https://github.com/AsamK/signal-cli/releases/download/v${VERSION}/signal-cli-${VERSION}.tar.gz"
-tar xf /tmp/signal-cli.tar.gz -C ~/.local/opt
-ln -sf ~/.local/opt/signal-cli-${VERSION}/bin/signal-cli ~/.local/bin/signal-cli
-java -version      # must say 25 or newer; install a JRE in your home folder if not
-signal-cli --version
+footman plugin install signal
 ```
 
-The native build is the same, but its tarball holds a single `signal-cli` program:
+That is all you type. It will:
+
+1. Tell you what the plugin does and what it needs, and ask **y/N**.
+2. Look for signal-cli. If you have a recent one (0.14.0 or newer), it uses it. If not, it downloads the official signal-cli 0.14.10 build for Linux (no Java needed), checks it against a fixed checksum, and keeps it in the plugin's own folder. It never uses `sudo` and never writes to `~/.local/bin`.
+3. Show a QR code in the terminal. On your phone, open **Signal, Settings, Linked devices, Link new device**, and scan it. The code stops working after a few minutes; run `footman plugin setup signal` for a new one.
+4. Ask your phone for your contacts and say "Linked as +1********23" (most digits hidden).
+5. Switch the plugin on. Restart Footman to use it: `systemctl --user restart footman`.
+
+The plugin comes with Footman, in its `plugins/` folder. If you run Footman from a source checkout, the install builds the plugin with Go (install Go from <https://go.dev/dl/> if it says it is missing).
+
+Other commands:
 
 ```sh
-mkdir -p ~/.local/opt/signal-cli-${VERSION}
-curl -L -o /tmp/signal-cli.tar.gz "https://github.com/AsamK/signal-cli/releases/download/v${VERSION}/signal-cli-${VERSION}-Linux-native.tar.gz"
-tar xf /tmp/signal-cli.tar.gz -C ~/.local/opt/signal-cli-${VERSION}
-ln -sf ~/.local/opt/signal-cli-${VERSION}/signal-cli ~/.local/bin/signal-cli
+footman plugin setup signal      # link the phone again, or fetch signal-cli again
+footman plugin disable signal    # switch off, keep everything
+footman plugin enable signal
+footman plugin remove signal     # uninstall; it asks whether to keep the data folder
 ```
 
-Do not unpack it into `~/.local/share/signal-cli`: that is where signal-cli keeps your account.
+Everything lives in `<data>/plugins/signal/` (on Linux `~/.local/share/footman/plugins/signal/`): `app/` is the plugin, `deps/` holds signal-cli, and `data/signal-cli/` holds your linked account's keys. Removing the plugin and answering no to "keep the data folder" deletes the keys. Also remove the **Footman** device on the phone (Signal, Settings, Linked devices) so the phone forgets it.
 
-## 2. Link it to your phone
+signal-cli stops working when it is more than about three months old. When Signal tells you so, update Footman (the plugin's pinned signal-cli moves with it) and run `footman plugin install signal` again.
 
-```sh
-signal-cli link -n Footman
-```
+### If you already have signal-cli
 
-Run it in a terminal. It prints a QR code there; if it prints only a `sgnl://linkdevice?...` address, leave it running, open a second terminal and make a QR code from the address (in single quotes, it contains `&`):
+It is used when it is new enough. If you linked it yourself earlier (account in `~/.local/share/signal-cli`), the plugin keeps using that account, and setup says "already linked". To link again from scratch, run `footman plugin setup signal` and answer yes.
 
-```sh
-qrencode -t ansiutf8 'sgnl://linkdevice?uuid=...&pub_key=...'
-```
+### Options
 
-Use a generator that runs on your machine: the address is a one-time secret that lets whoever scans it link to your account. On the phone: Signal, Settings, Linked devices, add a device, scan the code. `link` finishes when the phone approves, and the address expires after a short time (run `link` again if it does). Then:
-
-```sh
-signal-cli listAccounts            # shows your number, such as +15550100
-signal-cli -a +15550100 sendSyncRequest
-signal-cli -a +15550100 receive    # lets it pick up the contact list; stop with Ctrl-C after a few seconds
-signal-cli -a +15550100 listContacts | head
-```
-
-Contacts the phone has synced show up in `listContacts`. The plugin matches spoken names against those names. If it is empty, open Signal on the phone and wait a moment, then repeat the two sync commands. Do not leave `receive` running: only one process should be using the account at a time (the plugin starts its own).
-
-## 3. Build the plugin and turn it on
-
-From the Footman source folder:
-
-```sh
-go build -o plugins/signal/bin/signal-plugin ./plugins/signal
-```
-
-Plugins load only from a development folder you name, and only the ones you list (ADR-0053). In your Footman config:
-
-```toml
-[plugin_host]
-dev_dir     = "/path/to/footman/plugins"
-dev_enabled = ["signal"]
-```
-
-Both keys take effect at the next start of the daemon (restart Footman).
-
-Next, give the plugin its settings in `plugins/signal/footman.toml`, on the `command` line (until plugin settings can be set from the install flow):
-
-```toml
-command = ["./bin/signal-plugin", "--account", "+15550100", "--signal-cli", "/home/you/.local/bin/signal-cli", "--notify"]
-```
+The plugin's start command takes options in `plugins/signal/footman.toml`, on the `command` line, if you ever need them:
 
 - `--account +NUMBER`: your linked number. Optional when only one account is linked.
-- `--signal-cli PATH`: the program. The default is `signal-cli` on the daemon's `PATH`, then `~/.local/bin/signal-cli`. Give a full path if you installed it elsewhere (Footman starts plugins with a minimal environment).
-- `--data-dir DIR`: signal-cli's data folder, if you linked with a custom `--config`/`--data-dir`. The default is `~/.local/share/signal-cli`.
+- `--signal-cli PATH`: use this signal-cli instead of the one on the plugin's `PATH`.
+- `--data-dir DIR`: signal-cli's data folder, if it is somewhere else.
 - `--notify`: say "New Signal message from Sam." when the core supports notifications from plugins (not yet; harmless until then).
 - `--settle 2s`, `--timeout 60s`: how long to wait for the backlog after a start, and for one request.
 
-Check the plugin is loaded (the journal shows `plugin signal:` lines), then try the phrases below.
-
-If signal-cli is missing, or the phone is not linked, a call fails with a message that says what to fix, which the assistant tells you. The Java build needs a few seconds on the first request after a start.
+After a change there, run `footman plugin install signal` again so the new file is approved and copied.
 
 ### About `idle_timeout`
 
-Footman stops an idle plugin to save memory. Since the plugin holds the messages it has received, `footman.toml` sets `idle_timeout = "24h"`. Lower it if you would rather free the memory (a Java signal-cli uses a few hundred MB), at the cost of losing the cache sooner. The first call after a stop starts signal-cli again, which takes a few seconds.
+Footman stops an idle plugin to save memory. Since the plugin holds the messages it has received, `footman.toml` sets `idle_timeout = "24h"`. Lower it if you would rather free the memory, at the cost of losing the cache sooner. The first call after a stop starts signal-cli again, which takes a moment.
 
 ## What to say
 
@@ -139,10 +95,12 @@ Say a first name, a full name, or a nickname you set on the phone. If it fits mo
 
 ## Troubleshooting
 
-- *"signal-cli was not found"*: install it (step 1) or fix `--signal-cli`.
-- *"signal-cli stopped unexpectedly: ..."*: the end of its own error message is shown. Common causes: the account was not linked (step 2), the phone unlinked the device (link again), Java is older than 25, another signal-cli is using the same data folder (stop `receive` or a daemon you started by hand), or signal-cli is too old for Signal's servers (update it).
-- *Nothing to read*: only messages that arrived while the plugin was running are available. Send yourself a test from another phone or ask someone to message you, then ask again.
-- *No contacts*: run the sync commands from step 2.
+- *"signal-cli was not found"*: run `footman plugin setup signal`; it fetches signal-cli.
+- *"signal-cli stopped unexpectedly: ..."*: the end of its own error message is shown. Common causes: the phone was unlinked (run `footman plugin setup signal` and link again), another signal-cli is using the same data folder (stop any `signal-cli receive` or daemon you started by hand), or signal-cli is too old for Signal's servers (see above).
+- *The QR code does not scan*: make the terminal window bigger, or its text smaller, so the code is not cut off. It is drawn black on white on purpose.
+- *Nothing to read*: only messages that arrived while the plugin was running are available. Ask someone to message you, then ask again.
+- *No contacts*: open Signal on the phone for a moment, then run `footman plugin setup signal`.
+- *The plugin does not load after an update*: the journal says why (`plugin signal: ...`). A plugin whose files changed after you approved them is refused; run `footman plugin install signal` again.
 - Plugin output is in the Footman journal as `plugin signal: ...`.
 
 ## Development
@@ -151,6 +109,10 @@ Say a first name, a full name, or a nickname you set on the phone. If it fits mo
 go test ./plugins/signal/
 ```
 
-The tests use a scripted fake signal-cli (the test binary plays it) and load the real `footman.toml` through the plugin host. They need no Signal account, no network and no signal-cli; they never download it.
+The tests use a scripted fake signal-cli (the test binary plays it in JSON-RPC mode, and a small shell script plays it for `setup`) and load the real `footman.toml` through the plugin host. They need no Signal account, no network and no signal-cli; they never download it.
+
+The setup step is `plugins/signal/setup.go`: `signal-plugin setup` runs `signal-cli link`, draws the address it prints as a QR code, and syncs contacts. To work on it without a phone, point `--signal-cli` at a script that prints an `sgnl://` line and then `Associated with: +15550100123`, as the tests do.
+
+To change the pinned signal-cli: download the release file yourself, take its `sha256sum`, and put the URL and the hash in `footman.toml`. Use the hash of the file you downloaded, not one copied from a web page.
 
 The plugin speaks MCP over stdio (one JSON-RPC message per line), so it can also be tried by hand with `plugins/signal/bin/signal-plugin` and a pasted `initialize` request.

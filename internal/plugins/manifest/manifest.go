@@ -49,6 +49,8 @@ type Manifest struct {
 	Run         Run                  `toml:"run"`
 	Permissions Permissions          `toml:"permissions"`
 	Config      map[string]ConfigKey `toml:"config"`
+	Requires    []Requirement        `toml:"requires"`
+	Setup       Setup                `toml:"setup"`
 	Tools       []Tool               `toml:"tools"`
 }
 
@@ -98,10 +100,71 @@ type Filesystem struct {
 // ConfigKey is one entry of the [config] schema.
 type ConfigKey struct {
 	// Type is "string", "secret", "bool", "int", "float" or "string-list".
-	Type        string `toml:"type"`
-	Required    bool   `toml:"required"`
+	Type     string `toml:"type"`
+	Required bool   `toml:"required"`
+	// Description says what the key is, for settings screens and docs.
 	Description string `toml:"description"`
-	Default     any    `toml:"default"`
+	// Prompt is the question `footman plugin setup` asks in the terminal,
+	// such as "Your mail server". It falls back to Description, then to the
+	// key name.
+	Prompt  string `toml:"prompt"`
+	Default any    `toml:"default"`
+}
+
+// Requirement is an external program the plugin needs (ADR-0056).
+// `footman plugin install` looks for it, and fetches it into the plugin's
+// own deps folder when it is missing.
+type Requirement struct {
+	// Name is the program's file name, such as "signal-cli". It is what the
+	// plugin runs, and the name it gets inside the deps folder.
+	Name        string `toml:"name"`
+	Description string `toml:"description"`
+	// Check says how to tell the program is there and new enough.
+	Check Check `toml:"check"`
+	// Install lists where to get the program, one entry per platform.
+	Install []Source `toml:"install"`
+}
+
+// Check runs the program to see whether it works.
+type Check struct {
+	// Command is the program and its arguments, such as
+	// ["signal-cli", "--version"]. The first element must be the
+	// requirement's name.
+	Command []string `toml:"command"`
+	// VersionRegex finds the version in the command's output. It needs one
+	// capture group, such as `signal-cli (\d+\.\d+\.\d+)`.
+	VersionRegex string `toml:"version_regex"`
+	// MinVersion is the oldest version that is good enough, such as
+	// "0.13.0". It needs VersionRegex.
+	MinVersion string `toml:"min_version"`
+}
+
+// Source is one downloadable build of a requirement.
+type Source struct {
+	// OS and Arch are GOOS and GOARCH names ("linux", "amd64").
+	OS   string `toml:"os"`
+	Arch string `toml:"arch"`
+	// URL must be https. SHA256 is the hash of the file at URL, as 64
+	// lowercase hex digits; nothing is kept that does not match.
+	URL    string `toml:"url"`
+	SHA256 string `toml:"sha256"`
+	// Format is "tar.gz", "zip" or "binary" (the download is the program).
+	// It is worked out from the URL's ending when left out.
+	Format string `toml:"format"`
+	// Binary is the program's path inside the archive. It is not used for
+	// the "binary" format.
+	Binary string `toml:"binary"`
+}
+
+// Setup is an interactive step the plugin owns, such as linking an account.
+// It runs in the user's terminal during `footman plugin install` and
+// `footman plugin setup`.
+type Setup struct {
+	// Command is the program and arguments; the first element follows the
+	// same rules as [run].command. Exit 0 means done.
+	Command []string `toml:"command"`
+	// Description is one plain sentence about what the step does.
+	Description string `toml:"description"`
 }
 
 // Tool is per-tool metadata from a [[tools]] entry. It is optional for MCP
@@ -121,6 +184,10 @@ var (
 	platformOK = []string{"linux", "darwin", "windows"}
 	configType = []string{"string", "secret", "bool", "int", "float", "string-list"}
 	sandboxOK  = []string{"auto", "always", "never"}
+	archOK     = []string{"amd64", "arm64"}
+	formatOK   = []string{"tar.gz", "zip", "binary"}
+	reqNameRe  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$`)
+	sha256Re   = regexp.MustCompile(`^[0-9a-f]{64}$`)
 )
 
 // Error is a manifest problem. Line is 0 when it is not tied to one line.
@@ -235,6 +302,12 @@ func (m *Manifest) validate(src []byte) error {
 			return fail(name, "[config].%s: a secret cannot have a default", name)
 		}
 	}
+	if err := m.validateRequires(fail); err != nil {
+		return err
+	}
+	if err := m.validateSetup(fail); err != nil {
+		return err
+	}
 	seen := map[string]bool{}
 	for _, t := range m.Tools {
 		if !toolNameRe.MatchString(t.Name) {
@@ -251,6 +324,146 @@ func (m *Manifest) validate(src []byte) error {
 		}
 	}
 	return nil
+}
+
+type failFunc func(key, format string, args ...any) error
+
+func (m *Manifest) validateRequires(fail failFunc) error {
+	names := map[string]bool{}
+	for _, r := range m.Requires {
+		if !reqNameRe.MatchString(r.Name) {
+			return fail("name", "[[requires]] name %q must be a program file name (letters, digits, . _ + -)", r.Name)
+		}
+		if names[r.Name] {
+			return fail(r.Name, "[[requires]] %s is listed twice", r.Name)
+		}
+		names[r.Name] = true
+		c := r.Check
+		if len(c.Command) == 0 || c.Command[0] != r.Name {
+			return fail(r.Name, "[[requires]] %s: check.command is required and must start with %q", r.Name, r.Name)
+		}
+		if c.VersionRegex != "" {
+			re, err := regexp.Compile(c.VersionRegex)
+			if err != nil {
+				return fail("version_regex", "[[requires]] %s: check.version_regex: %v", r.Name, err)
+			}
+			if re.NumSubexp() != 1 {
+				return fail("version_regex", "[[requires]] %s: check.version_regex needs exactly one capture group (the version)", r.Name)
+			}
+		}
+		if c.MinVersion != "" {
+			if c.VersionRegex == "" {
+				return fail("min_version", "[[requires]] %s: check.min_version needs check.version_regex", r.Name)
+			}
+			if _, ok := parseVersion(c.MinVersion); !ok {
+				return fail("min_version", "[[requires]] %s: check.min_version %q is not a version", r.Name, c.MinVersion)
+			}
+		}
+		seen := map[string]bool{}
+		for _, s := range r.Install {
+			if err := validateSource(r.Name, s, fail); err != nil {
+				return err
+			}
+			k := s.OS + "/" + s.Arch
+			if seen[k] {
+				return fail(s.URL, "[[requires]] %s: two install sources for %s", r.Name, k)
+			}
+			seen[k] = true
+		}
+	}
+	return nil
+}
+
+func validateSource(name string, s Source, fail failFunc) error {
+	if !slices.Contains(platformOK, s.OS) {
+		return fail("os", "[[requires.install]] for %s: unknown os %q (want linux, darwin or windows)", name, s.OS)
+	}
+	if !slices.Contains(archOK, s.Arch) {
+		return fail("arch", "[[requires.install]] for %s: unknown arch %q (want amd64 or arm64)", name, s.Arch)
+	}
+	if !strings.HasPrefix(s.URL, "https://") || strings.ContainsAny(s.URL, " \t\r\n") {
+		return fail("url", "[[requires.install]] for %s: url %q must start with https://", name, s.URL)
+	}
+	if !sha256Re.MatchString(s.SHA256) {
+		return fail("sha256", "[[requires.install]] for %s: sha256 must be 64 lowercase hex digits", name)
+	}
+	f := s.ResolvedFormat()
+	if !slices.Contains(formatOK, f) {
+		return fail("format", "[[requires.install]] for %s: unknown format %q (want %s)", name, s.Format, strings.Join(formatOK, ", "))
+	}
+	if f != "binary" {
+		clean := filepath.ToSlash(filepath.Clean(filepath.FromSlash(s.Binary)))
+		if s.Binary == "" || strings.HasPrefix(s.Binary, "/") || filepath.IsAbs(s.Binary) || clean == ".." || strings.HasPrefix(clean, "../") || clean == "." {
+			return fail("binary", "[[requires.install]] for %s: binary must be a path inside the archive", name)
+		}
+	}
+	return nil
+}
+
+// ResolvedFormat is Format, or the format the URL's ending suggests.
+func (s Source) ResolvedFormat() string {
+	if s.Format != "" {
+		return s.Format
+	}
+	u := strings.ToLower(s.URL)
+	switch {
+	case strings.HasSuffix(u, ".tar.gz"), strings.HasSuffix(u, ".tgz"):
+		return "tar.gz"
+	case strings.HasSuffix(u, ".zip"):
+		return "zip"
+	}
+	return "binary"
+}
+
+func (m *Manifest) validateSetup(fail failFunc) error {
+	c := m.Setup.Command
+	if len(c) == 0 {
+		if m.Setup.Description != "" {
+			return fail("description", "[setup].description needs [setup].command")
+		}
+		return nil
+	}
+	if strings.TrimSpace(c[0]) == "" {
+		return fail("command", "[setup].command is empty")
+	}
+	if first := c[0]; strings.ContainsAny(first, `/\`) && !filepath.IsAbs(first) {
+		clean := filepath.Clean(filepath.FromSlash(first))
+		if clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
+			return fail("command", "[setup].command %q leaves the plugin folder", first)
+		}
+	}
+	return nil
+}
+
+// SourceFor returns the install source for goos/goarch.
+func (r Requirement) SourceFor(goos, goarch string) (Source, bool) {
+	for _, s := range r.Install {
+		if s.OS == goos && s.Arch == goarch {
+			return s, true
+		}
+	}
+	return Source{}, false
+}
+
+// EnvName is the environment variable the host uses to hand a config key to
+// the plugin: FOOTMAN_CONFIG_ plus the key in capitals, with every character
+// that is not a letter or digit turned into an underscore.
+func EnvName(key string) string {
+	b := []byte(strings.ToUpper(key))
+	for i, c := range b {
+		if (c < 'A' || c > 'Z') && (c < '0' || c > '9') {
+			b[i] = '_'
+		}
+	}
+	return "FOOTMAN_CONFIG_" + string(b)
+}
+
+// VersionAtLeast reports whether version v is at least floor. A v that does not
+// parse is not.
+func VersionAtLeast(v, floor string) bool {
+	a, ok1 := parseVersion(v)
+	b, ok2 := parseVersion(floor)
+	return ok1 && ok2 && slices.Compare(a[:], b[:]) >= 0
 }
 
 func defaultFits(typ string, v any) bool {

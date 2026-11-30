@@ -39,7 +39,7 @@ type cliConfig struct {
 }
 
 // setupHelp is appended to errors a person can fix by installing or linking.
-const setupHelp = "Set it up as described in plugins/signal/README.md: install signal-cli, link it to your phone, and put its path in the plugin's footman.toml."
+const setupHelp = "Run `footman plugin install signal` (or `footman plugin setup signal`) to install signal-cli and link it to your phone."
 
 // errNotInstalled is returned when the signal-cli program cannot be found.
 type errNotInstalled struct{ path string }

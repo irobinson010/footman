@@ -100,7 +100,7 @@ var Tools = []ToolDef{
 	{"crash", "Exits the process in the middle of the call.", schema(``), map[string]any{"destructiveHint": true}},
 	{"fail", "Returns a tool error.", schema(``), nil},
 	{"rpcerror", "Returns a JSON-RPC error.", schema(``), nil},
-	{"env", "Lists the names of the environment variables.", schema(``), nil},
+	{"env", "Lists the names of the environment variables, or with name returns that variable's value.", schema(`"name":{"type":"string"}`), nil},
 	{"pid", "Returns the process id.", schema(``), nil},
 	{"big", "Returns n bytes of text.", schema(`"n":{"type":"integer"}`), nil},
 	{"mixed", "Returns text, an image and structured content.", schema(``), nil},
@@ -268,6 +268,7 @@ func (s *server) call(req request) {
 		Text string `json:"text"`
 		MS   int    `json:"ms"`
 		N    int    `json:"n"`
+		Name string `json:"name"`
 	}
 	_ = json.Unmarshal(p.Arguments, &args)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -308,6 +309,10 @@ func (s *server) call(req request) {
 	case "rpcerror":
 		s.fail(req.ID, -32000, "the tool blew up")
 	case "env":
+		if args.Name != "" {
+			ok(text(os.Getenv(args.Name)))
+			break
+		}
 		var names []string
 		for _, e := range os.Environ() {
 			names = append(names, strings.SplitN(e, "=", 2)[0])

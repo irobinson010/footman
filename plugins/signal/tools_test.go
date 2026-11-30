@@ -258,7 +258,7 @@ func TestMissingSignalCLI(t *testing.T) {
 		if !res.Err {
 			t.Fatalf("%s: no error with signal-cli missing", tool)
 		}
-		mustContain(t, res.Text, "signal-cli was not found", "/nonexistent/signal-cli", "README.md")
+		mustContain(t, res.Text, "signal-cli was not found", "/nonexistent/signal-cli", "footman plugin install signal")
 	}
 	// A bare name that is nowhere on PATH, with no fallback, is the same.
 	t.Setenv("PATH", t.TempDir())
@@ -280,7 +280,7 @@ func TestSignalCLIExitsAtStart(t *testing.T) {
 	if !res.Err {
 		t.Fatalf("no error: %q", res.Text)
 	}
-	mustContain(t, res.Text, "signal-cli stopped unexpectedly", "Config file lock is held", "README.md")
+	mustContain(t, res.Text, "signal-cli stopped unexpectedly", "Config file lock is held", "footman plugin install signal")
 }
 
 func TestSignalCLICrashesMidSend(t *testing.T) {

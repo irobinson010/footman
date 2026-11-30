@@ -1,20 +1,22 @@
-# The Signal plugin (ADR-0055). Build it first:
-#   go build -o plugins/signal/bin/signal-plugin ./plugins/signal
-# Then read README.md for installing and linking signal-cli.
+# The Signal plugin (ADR-0055, ADR-0056). Install it with:
+#   footman plugin install signal
+# That fetches signal-cli if you do not have it, links it to your phone and
+# switches the plugin on. See README.md.
 
 [plugin]
 id = "signal"
 name = "Signal"
-version = "0.1.0"
+version = "0.2.0"
 description = "Read and send Signal messages by voice through signal-cli, linked as a secondary device"
 license = "Apache-2.0"
 footman = ">=0.1"
 
 [run]
-# Options (until the install flow can pass plugin config, they live here):
-#   --signal-cli PATH   the signal-cli program (default: "signal-cli" on PATH, then ~/.local/bin/signal-cli)
+# signal-cli is found on the plugin's PATH, which starts with the plugin's own
+# deps folder (where `footman plugin install` puts it). Options for this line:
+#   --signal-cli PATH   the signal-cli program
 #   --account +NUMBER   the linked number (optional when only one account is linked)
-#   --data-dir DIR      signal-cli's data folder (default: ~/.local/share/signal-cli)
+#   --data-dir DIR      signal-cli's data folder (default: the plugin's own data folder)
 #   --notify            say who a new message is from (needs the core's footman/notify)
 command = ["./bin/signal-plugin"]
 # signal-cli only delivers messages while it is running, and the plugin keeps
@@ -27,14 +29,34 @@ platforms = ["linux", "darwin"]
 [permissions]
 # What signal-cli, which the plugin starts, connects to.
 network = ["chat.signal.org", "storage.signal.org", "cdn.signal.org", "cdn2.signal.org", "cdn3.signal.org", "svr2.signal.org"]
-# signal-cli's own data folder (keys and its message store). Messages are
-# never written anywhere else by the plugin.
-filesystem = { read = ["~/.local/share/signal-cli"], write = ["~/.local/share/signal-cli"] }
+# signal-cli keeps its keys and message store in the plugin's own data folder,
+# so no other folder is needed. Messages are never written anywhere else by
+# the plugin.
 sandbox = "auto"
 
+# signal-cli, the program that talks to Signal. Footman uses the one you have
+# if it is new enough, and otherwise downloads the official native Linux build
+# (no Java needed) into the plugin's own folder. The sha256 pins that exact file.
+[[requires]]
+name = "signal-cli"
+description = "the program that talks to Signal"
+check = { command = ["signal-cli", "--version"], version_regex = 'signal-cli (\d+\.\d+\.\d+)', min_version = "0.14.0" }
+
+[[requires.install]]
+os = "linux"
+arch = "amd64"
+url = "https://github.com/AsamK/signal-cli/releases/download/v0.14.10/signal-cli-0.14.10-Linux-native.tar.gz"
+sha256 = "db9297789c5bbc6131df505d2f37abe43efa0b54200585f5e56b478e1cd93916"
+binary = "signal-cli"
+
+# Linking to your phone: shows a QR code to scan with Signal on the phone.
+[setup]
+command = ["./bin/signal-plugin", "setup"]
+description = "links this computer to your phone as a linked device, with a QR code you scan"
+
 # Reading is Read. Sending is Outward: the core asks "Send to <name>: <text>?"
-# and a spoken yes is enough. Until plugin approval exists the host raises
-# every plugin tool to at least Act and always confirms (ADR-0053).
+# and a spoken yes is enough. Until plugin approval can lower them, the host
+# raises every plugin tool to at least Act and always confirms (ADR-0053).
 [[tools]]
 name = "list_contacts"
 permission = "read"

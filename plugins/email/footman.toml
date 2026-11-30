@@ -38,11 +38,13 @@ sandbox = "auto"
 [config.address]
 type = "string"
 required = true
+prompt = "Your email address"
 description = "Your email address, such as name@example.com"
 
 [config.password]
 type = "secret"
 required = true
+prompt = "Your app password (see the README if you do not have one)"
 description = "An app password (Gmail, iCloud, Yahoo and Outlook need one; see README.md), or your mailbox password for a self-hosted server"
 
 [config.display_name]
@@ -74,11 +76,9 @@ description = "SMTP port, usually 587 or 465 (optional)"
 # and for sending, explains any problem in plain words, and exits 0 only when
 # both work. It never sends a message.
 #
-# The manifest parser on this branch does not know [setup] yet and rejects the
-# key, so it is commented out until the plugin-install work lands:
-#
-# [setup]
-# command = ["./bin/email-plugin", "setup"]
+[setup]
+command = ["./bin/email-plugin", "setup"]
+description = "checks that your address and password work for reading and for sending (it sends nothing)"
 
 # Reading is Read. Sending is Outward: the core asks "Send to <name>: <text>?"
 # and a spoken yes is enough. Until plugin approval exists the host raises

@@ -40,6 +40,8 @@ The tool list and handshake result are cached in `<data>/plugins/<id>/tools.json
 - **Untrusted.** Every result, error results and Go errors included, is marked `Untrusted` (ADR-0015), so once a plugin has answered, every later action in that task other than a read asks again. Text parts are joined; images and other parts are replaced by a short note; `structuredContent` is kept as `Data`; output is cut at 64 KiB.
 
 ### 7. Gated until install and approval exist
+*(Install now exists: ADR-0056 adds installed plugins beside this gate. The dev gate stays for developers.)*
+
 Two config keys, both restart-only, security-sensitive and never voice-settable:
 - `plugin_host.dev_dir`: a folder with one subfolder per plugin (`<dir>/<id>/footman.toml`; the folder name must equal the id).
 - `plugin_host.dev_enabled`: the ids to load from it.

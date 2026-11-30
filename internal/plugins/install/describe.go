@@ -1,0 +1,134 @@
+package install
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/irobinson010/footman/internal/plugins"
+	"github.com/irobinson010/footman/internal/plugins/manifest"
+)
+
+// levelWords says what a permission level means, in plain words.
+var levelWords = map[plugins.Permission]string{
+	plugins.Read:        "only looks, changes nothing",
+	plugins.Act:         "changes things on this computer",
+	plugins.Destructive: "can delete or overwrite things",
+	plugins.Outward:     "sends something out of your computer for you",
+}
+
+// Describe is what the user is shown before approving: what the plugin is
+// and what it asks for, in plain words, one line each. The same lines are
+// kept in the install record as the approval's summary.
+func Describe(man *manifest.Manifest, goos, goarch string) []string {
+	p := man.Plugin
+	var l []string
+	add := func(format string, args ...any) { l = append(l, fmt.Sprintf(format, args...)) }
+
+	add("%s %s", p.Name, p.Version)
+	if p.Description != "" {
+		add("%s", p.Description)
+	}
+	add("")
+	add("If you install it:")
+
+	if len(man.Permissions.Network) == 0 {
+		add("  - It does not connect to the internet.")
+	} else if hasAny(man.Permissions.Network) {
+		add("  - It can connect to any address on the internet, not a fixed list. (A mail plugin, for example, connects to whichever mail servers your address uses.)")
+	} else {
+		add("  - It connects to the internet, only to: %s.", strings.Join(man.Permissions.Network, ", "))
+	}
+	fs := man.Permissions.Filesystem
+	switch {
+	case len(fs.Read) == 0 && len(fs.Write) == 0:
+		add("  - It uses its own private folder, and no other files.")
+	default:
+		add("  - It uses its own private folder, and also:")
+		if len(fs.Read) > 0 {
+			add("      reads files in %s", strings.Join(fs.Read, ", "))
+		}
+		if len(fs.Write) > 0 {
+			add("      writes files in %s", strings.Join(fs.Write, ", "))
+		}
+	}
+	if man.Permissions.Desktop {
+		add("  - It can type for you, and read your windows and clipboard.")
+	}
+	if man.Permissions.Events {
+		add("  - It can listen to what Footman is doing.")
+	}
+	for _, r := range man.Requires {
+		what := r.Name
+		if r.Description != "" {
+			what += " (" + r.Description + ")"
+		}
+		if s, ok := r.SourceFor(goos, goarch); ok {
+			add("  - It needs the program %s. If you do not have it, Footman downloads it from %s into the plugin's own folder.", what, hostOf(s.URL))
+		} else {
+			add("  - It needs the program %s. Footman cannot fetch it for %s/%s, so it must be installed already.", what, goos, goarch)
+		}
+	}
+	if keys := askedKeys(man); len(keys) > 0 {
+		add("  - It will ask you for: %s.", strings.Join(keys, ", "))
+	}
+	if len(man.Setup.Command) > 0 {
+		if man.Setup.Description != "" {
+			add("  - Then it runs a setup step in this window: %s", sentence(man.Setup.Description))
+		} else {
+			add("  - Then it runs a setup step in this window.")
+		}
+	}
+	if len(man.Tools) > 0 {
+		add("  - It gives Footman these tools:")
+		for _, t := range man.Tools {
+			lvl := "changes things on this computer (not declared, so Footman assumes this)"
+			if t.Permission.Valid() {
+				lvl = levelWords[t.Permission]
+			}
+			add("      %s: %s", t.Name, lvl)
+		}
+	}
+	add("  - Footman asks you before every use of its tools.")
+	return l
+}
+
+func hasAny(hosts []string) bool {
+	for _, h := range hosts {
+		if h == "any" {
+			return true
+		}
+	}
+	return false
+}
+
+func hostOf(url string) string {
+	u := strings.TrimPrefix(url, "https://")
+	if i := strings.IndexAny(u, "/?#"); i >= 0 {
+		u = u[:i]
+	}
+	return u
+}
+
+func sentence(s string) string {
+	s = strings.TrimSpace(s)
+	if s != "" && !strings.HasSuffix(s, ".") {
+		s += "."
+	}
+	return s
+}
+
+func askedKeys(man *manifest.Manifest) []string {
+	var out []string
+	for _, k := range sortedKeys(man.Config) {
+		spec := man.Config[k]
+		if !spec.Required {
+			continue
+		}
+		label := firstNonEmpty(spec.Prompt, spec.Description, k)
+		if spec.Type == "secret" {
+			label += " (kept in your OS keychain)"
+		}
+		out = append(out, label)
+	}
+	return out
+}
