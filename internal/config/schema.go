@@ -175,6 +175,8 @@ var schema = []Key{
 	{Path: "coaching.enabled", Type: Bool, Default: false, Description: "Offer coaching tips on how you dictate.", VoiceSettable: true, Reload: Live},
 
 	{Path: "web.listen", Type: String, Default: "127.0.0.1:7878", Format: "hostport", Description: "Address of the local web UI and API.", Reload: Restart, Sensitive: true},
+
+	{Path: "ui.tray", Type: Bool, Default: true, Description: "Show the tray icon (a StatusNotifierItem, as KDE Plasma draws it): whether the microphone is off, listening for the wake word or recording, with a menu to switch listening and quiet mode, stop everything, answer pending confirmations and quit (ADR-0071). Without a system tray the icon does not show.", Reload: Restart},
 }
 
 var contextItems = []string{"system", "window_title", "clipboard", "selection", "screen", "all"}

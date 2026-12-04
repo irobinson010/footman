@@ -297,6 +297,14 @@ type Failure struct {
 	Err   string
 }
 
+// ListenSettings is published when wake-word listening or quiet mode changes.
+type ListenSettings struct {
+	// Wake is whether the microphone listens for the wake word (see
+	// Pipeline.WakeListening); Quiet is quiet mode.
+	Wake  bool `json:"wake"`
+	Quiet bool `json:"quiet"`
+}
+
 // Topics the pipeline publishes on.
 var (
 	StateChanged = bus.NewTopic[StateChange]("pipeline.state")
@@ -321,6 +329,9 @@ var (
 	// MicChanged reports the microphone status, which the tray also shows
 	// (design §29).
 	MicChanged = bus.NewTopic[platform.TrayStatus]("pipeline.mic")
+	// ListeningChanged reports wake-word listening or quiet mode being
+	// switched on or off, for the tray menu.
+	ListeningChanged = bus.NewTopic[ListenSettings]("pipeline.listening")
 	// SettingChanged reports every setting change, for the action log.
 	SettingChanged = bus.NewTopic[SettingChange]("settings.changed")
 	// JobUpdated carries progress of background jobs.

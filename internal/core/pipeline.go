@@ -1218,6 +1218,7 @@ func (p *Pipeline) SetWakeListening(on bool) {
 		return
 	}
 	p.wakeOff = !on
+	defer p.publishListeningLocked()
 	if on {
 		p.notifyLocked()
 		return
@@ -1273,9 +1274,22 @@ func (p *Pipeline) cueClip(c audio.Clip) (audio.Clip, bool) {
 // and replies are shown as notifications rather than spoken.
 func (p *Pipeline) SetQuiet(on bool) {
 	p.mu.Lock()
+	changed := p.quiet != on
 	p.quiet = on
+	if changed {
+		p.publishListeningLocked()
+	}
 	p.mu.Unlock()
 }
+
+// publishListeningLocked publishes ListeningChanged. p.mu must be held.
+func (p *Pipeline) publishListeningLocked() {
+	bus.Publish(p.d.Bus, ListeningChanged, ListenSettings{Wake: p.d.Wake != nil && !p.wakeOff, Quiet: p.quiet})
+}
+
+// WakeAvailable reports whether there is a wake-word engine at all; without
+// one only push-to-talk works and SetWakeListening has no effect.
+func (p *Pipeline) WakeAvailable() bool { return p.d.Wake != nil }
 
 // Quiet reports whether quiet mode is on.
 func (p *Pipeline) Quiet() bool {
