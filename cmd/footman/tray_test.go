@@ -289,15 +289,18 @@ func TestTrayHostOpensTheSettingsPageSignedIn(t *testing.T) {
 	r.host.open = func(page string) error { got <- page; return nil }
 	r.host.OpenSettings(platform.TrayPagePlugins)
 	r.host.OpenSettings(platform.TrayPageSettings)
-	for _, want := range []string{"plugins", ""} {
+	// The two opens run in the background, in either order.
+	seen := map[string]int{}
+	for range 2 {
 		select {
 		case page := <-got:
-			if page != want {
-				t.Errorf("opened section %q, want %q", page, want)
-			}
+			seen[page]++
 		case <-time.After(5 * time.Second):
 			t.Fatal("the settings hook was not called")
 		}
+	}
+	if seen["plugins"] != 1 || seen[""] != 1 {
+		t.Errorf("opened sections %v, want plugins and the main page once each", seen)
 	}
 	select {
 	case u := <-r.launch.urls:
