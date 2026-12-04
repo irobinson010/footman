@@ -10,15 +10,19 @@ import (
 	"github.com/irobinson010/footman/internal/core"
 	"github.com/irobinson010/footman/internal/permissions"
 	"github.com/irobinson010/footman/internal/platform"
+	"github.com/irobinson010/footman/internal/webui"
 )
 
 // settingsURL is the address of the local settings page, such as
-// "http://127.0.0.1:7878/", or "" while the daemon serves none. It is the one
-// place the settings page is wired to the tray: the tray's Settings and
-// Plugins items stay disabled while this returns "" and otherwise open it,
-// with "#plugins" added for Plugins. When the web settings page is served,
-// return its address here (from web.listen); nothing else needs to change.
-func settingsURL(*config.Config) string { return "" }
+// "http://127.0.0.1:7381/", or "" while the daemon serves none (ui.web off, or
+// the port was busy). The tray's Settings and Plugins items stay disabled
+// while this returns "" and otherwise open the page (ADR-0072).
+func settingsURL(web *webui.Server) string {
+	if web == nil {
+		return ""
+	}
+	return web.URL()
+}
 
 // trayHost is what the tray icon reads and does (platform.TrayHost), over the
 // pipeline, the confirmation broker and the platform launcher.
@@ -28,6 +32,10 @@ type trayHost struct {
 	launcher platform.Launcher
 	// settings returns the settings page address, or "" for none.
 	settings func() string
+	// open, if set, opens the settings page at a section, signed in with a
+	// one-time link (Pipeline.OpenSettings). Without it OpenSettings opens
+	// the address settings gives, as it is.
+	open func(page string) error
 	// quit stops the daemon, cleanly.
 	quit func()
 	logf func(string, ...any)
@@ -94,6 +102,14 @@ func (h *trayHost) Answer(id string, allow bool) {
 func (h *trayHost) OpenSettings(page string) {
 	u := settingsPageURL(h.settings(), page)
 	if u == "" {
+		return
+	}
+	if h.open != nil {
+		go func() {
+			if err := h.open(page); err != nil {
+				h.logf("tray: could not open the settings page: %v", err)
+			}
+		}()
 		return
 	}
 	go func() {

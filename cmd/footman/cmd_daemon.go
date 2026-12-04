@@ -480,10 +480,17 @@ func runDaemon(ctx context.Context, o daemonOptions, logw io.Writer) (err error)
 		})
 	}
 
+	// The settings page, on 127.0.0.1 only (ADR-0072), reached by voice
+	// ("open settings"), `footman ui` and the tray menu.
+	web := startWebUI(bctx, &bg, cfg, o, deps.Platform.Secrets(), logf)
+	p.SetSettingsOpener(settingsOpener(web, deps.Platform.Launcher))
+
 	// The tray icon (ADR-0071): the microphone status, a menu and the stop.
 	host := &trayHost{
 		p: p, broker: broker, launcher: deps.Platform.Launcher(), quit: quit, logf: logf,
-		settings: func() string { return settingsURL(cfgFile.Current()) },
+		settings: func() string { return settingsURL(web) },
+		// Settings and Plugins open the page signed in, with a one-time link.
+		open: func(page string) error { return p.OpenSettings(page) },
 	}
 	if refresh := startTray(bctx, &bg, cfg, b, host, deps.Platform.Notifier(), logf); refresh != nil {
 		personas.OnChange(func(PersonaChange) { refresh() })
@@ -502,10 +509,6 @@ func runDaemon(ctx context.Context, o daemonOptions, logw io.Writer) (err error)
 		logf("no VAD available: the microphone is not used; text commands still work")
 	}
 
-	// The settings page, on 127.0.0.1 only (ADR-0072), reached by voice
-	// ("open settings"), `footman ui` and the tray menu.
-	web := startWebUI(bctx, &bg, cfg, o, deps.Platform.Secrets(), logf)
-	p.SetSettingsOpener(settingsOpener(web, deps.Platform.Launcher))
 	srv := api.NewServer()
 	apiDeps := api.Deps{Pipeline: p, Bus: b, Config: cfgFile, Actions: st, Confirm: broker, STT: deps.STT, VAD: deps.VAD, Models: models.Status, Info: api.Info{
 		Version: version, Started: started, DevFakes: o.devFakes, Implementations: impl, STTPath: sttPath,

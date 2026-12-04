@@ -130,6 +130,17 @@ func (s *Server) Serve(ctx context.Context, l net.Listener) error {
 	return err
 }
 
+// URL is the address of the page, without a login: "http://127.0.0.1:PORT/",
+// or "" while the server is not listening. It opens nothing by itself; use
+// Link for an address that signs in.
+func (s *Server) URL() string {
+	port := s.port.Load()
+	if port == 0 {
+		return ""
+	}
+	return "http://127.0.0.1:" + strconv.Itoa(int(port)) + "/"
+}
+
 // Link makes the address that opens the page signed in: the page on
 // 127.0.0.1 with a login code that works once, for a minute, in the
 // fragment (which is never sent to any server). section is one of

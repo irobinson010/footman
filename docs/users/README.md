@@ -81,7 +81,7 @@ A left click switches wake-word listening on or off (the same as `footman listen
 - a status line (not clickable);
 - **Listening for wake word** (a check mark) and **Quiet mode** (a check mark);
 - **Stop everything**, the same break-glass stop as the hotkey and "Alfred, stop everything": it cancels all work and speech and mutes the microphone;
-- **Settings…** and **Plugins…**, which open the local settings page in your browser once Footman serves one (they are greyed out until then);
+- **Settings…** and **Plugins…**, which open the local settings page in your browser, signed in (they are greyed out when `ui.web` is off);
 - **Pending confirmations**, when Footman is asking you something: each one shows what would happen, with **Allow** and **Deny**. Clicking here is the same as clicking the notification's buttons, so it also answers questions that voice cannot;
 - **Quit Footman**, which stops the daemon cleanly (it does not restart on its own; start it again with `systemctl --user start footman.service` or the next login).
 
