@@ -305,6 +305,8 @@ type Pipeline struct {
 	fu         followUp    // the follow-up window and what goes with it (followup.go)
 	mem        shortTerm   // the AI's conversation across commands (memory.go)
 	nf         notifyState // the notification inbox and its announcements (notify.go)
+
+	settingsOpen SettingsOpener // opens the settings page (settingsui.go)
 }
 
 // New builds a pipeline in the Idle state.

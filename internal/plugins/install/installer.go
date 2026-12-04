@@ -73,6 +73,9 @@ type Installer struct {
 type Options struct {
 	// Yes approves without asking (the receipt says so).
 	Yes bool
+	// ApprovedBy says in the receipt who approved when Yes is set, such as
+	// "settings page"; empty says "--yes flag".
+	ApprovedBy string
 }
 
 // Result is what Install and Setup report.
@@ -193,6 +196,9 @@ func (i *Installer) Install(ctx context.Context, arg string, o Options) (*Result
 		i.printf("%s %s is already installed. This installs version %s over it and keeps your settings.\n\n", prev.Name, prev.Version, man.Plugin.Version)
 	}
 	by := "--yes flag"
+	if o.ApprovedBy != "" {
+		by = o.ApprovedBy
+	}
 	if !o.Yes {
 		by = "terminal prompt"
 		yes, err := i.ask("Do you want to install "+man.Plugin.Name+"?", false)

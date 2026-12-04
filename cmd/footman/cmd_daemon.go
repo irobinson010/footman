@@ -67,6 +67,10 @@ type daemonOptions struct {
 	// without platform or speech support. For development and tests only.
 	devFakes bool
 
+	// webPort overrides ui.web_port; 0 uses the config (or, with fakesOnly,
+	// any free port, so a test never takes the real one).
+	webPort int
+
 	// Test hooks.
 	// fakesOnly uses the fakes even where a real implementation is
 	// registered, so tests never touch the desktop.
@@ -260,6 +264,7 @@ func runDaemon(ctx context.Context, o daemonOptions, logw io.Writer) (err error)
 	pcfg.FastRules = append([]core.FastRule{
 		core.SettingsRule(settings),
 		core.PersonaRule(switcher{w: personas, settings: settings}),
+		core.SettingsUIRule(), // "open settings", "show plugins" (ADR-0072)
 	}, core.DefaultFastRules(nil)...)
 	// Phrases from plugins' [[tools]] go after the built-in rules, and never
 	// shadow them (ADR-0058). The tool still passes the permission gate.
@@ -497,12 +502,20 @@ func runDaemon(ctx context.Context, o daemonOptions, logw io.Writer) (err error)
 		logf("no VAD available: the microphone is not used; text commands still work")
 	}
 
+	// The settings page, on 127.0.0.1 only (ADR-0072), reached by voice
+	// ("open settings"), `footman ui` and the tray menu.
+	web := startWebUI(bctx, &bg, cfg, o, deps.Platform.Secrets(), logf)
+	p.SetSettingsOpener(settingsOpener(web, deps.Platform.Launcher))
 	srv := api.NewServer()
-	api.Register(srv, api.Deps{Pipeline: p, Bus: b, Config: cfgFile, Actions: st, Confirm: broker, STT: deps.STT, VAD: deps.VAD, Models: models.Status, Info: api.Info{
+	apiDeps := api.Deps{Pipeline: p, Bus: b, Config: cfgFile, Actions: st, Confirm: broker, STT: deps.STT, VAD: deps.VAD, Models: models.Status, Info: api.Info{
 		Version: version, Started: started, DevFakes: o.devFakes, Implementations: impl, STTPath: sttPath,
 		Socket: o.socket, ConfigPath: o.configPath, Hotkeys: hotkeyInfo(pcfg),
 		Accessibility: accessibilityStatus(deps.Platform, cfgFile.Current, a11yEnvFor(deps.Platform)),
-	}})
+	}}
+	if web != nil {
+		apiDeps.UI = web
+	}
+	api.Register(srv, apiDeps)
 	l, err := api.Listen(o.socket)
 	if err != nil {
 		return err

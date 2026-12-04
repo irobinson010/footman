@@ -75,3 +75,4 @@ Each significant decision is recorded here, numbered and never deleted. A change
 | [0069](0069-editing-fallbacks.md) | Editing without the accessibility layer: the typed record, recipes and the clipboard round trip | Accepted |
 | [0070](0070-read-it-to-me.md) | Read it to me: highlighted text, the clipboard and the terminal, and asking the AI about them | Accepted |
 | [0071](0071-tray-icon.md) | The tray icon: a StatusNotifierItem with a dbusmenu, in pure Go | Accepted |
+| [0072](0072-local-settings-page.md) | The local settings page: loopback only, one-time link, and the daemon's own API behind it | Accepted |

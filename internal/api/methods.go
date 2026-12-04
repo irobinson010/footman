@@ -89,6 +89,9 @@ type Deps struct {
 	// Confirm holds the pending click confirmations, for confirm.list and
 	// confirm.answer. Nil means they are not available.
 	Confirm Confirmations
+	// UI makes links to the local settings page, for ui.link. Nil means the
+	// page is off (ui.web).
+	UI UILinker
 	// Now is the clock for uptime (default time.Now).
 	Now func() time.Time
 }
@@ -114,6 +117,7 @@ func Register(s *Server, d Deps) {
 	s.Handle("actions.list", m.actionsList)
 	s.Handle("confirm.list", m.confirmList)
 	s.Handle("confirm.answer", m.confirmAnswer)
+	s.Handle("ui.link", m.uiLink)
 }
 
 type methods struct {
@@ -668,7 +672,8 @@ func (m *methods) stopEverything(ctx context.Context, c *Conn, params json.RawMe
 // ListeningParams are the params of system.set_listening; a nil field is left
 // as it is.
 type ListeningParams struct {
-	// Wake switches always-on wake-word listening on or off.
+	// Wake switches always-on wake-word listening on or off. Switching it
+	// on also reopens the microphone after a stop.
 	Wake *bool `json:"wake,omitempty"`
 	// Quiet switches quiet mode (no earcon or acknowledgement sound, replies
 	// shown instead of spoken) on or off.
@@ -689,6 +694,11 @@ func (m *methods) setListening(ctx context.Context, c *Conn, params json.RawMess
 	pl := m.d.Pipeline
 	if p.Wake != nil {
 		pl.SetWakeListening(*p.Wake)
+		if *p.Wake {
+			// "Listen on" is the way back after a break-glass stop, which
+			// muted the microphone; nothing else unmutes it (ADR-0072).
+			pl.Unmute()
+		}
 	}
 	if p.Quiet != nil {
 		pl.SetQuiet(*p.Quiet)
