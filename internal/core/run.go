@@ -309,7 +309,9 @@ func (p *Pipeline) listen(ctx context.Context, turns *sync.WaitGroup) (ended boo
 		select {
 		case <-expire:
 			expire = nil
-			p.disarm()
+			if p.disarm() {
+				bus.Publish(p.d.Bus, WakeExpired, Wake{})
+			}
 			idle()
 		case w, ok := <-wakes:
 			if !ok {
@@ -331,6 +333,7 @@ func (p *Pipeline) listen(ctx context.Context, turns *sync.WaitGroup) (ended boo
 			p.warmUp()
 			expire = time.After(p.cfg.WakeWindow)
 			wakeAt = time.Now()
+			p.startHeadProbe(ctx, turns, wakeAt) // "Alfred, play" said in one breath
 			p.earcon(mctx)
 			capturing = true
 			p.setMic(platform.Recording)
@@ -342,7 +345,8 @@ func (p *Pipeline) listen(ctx context.Context, turns *sync.WaitGroup) (ended boo
 			segAt := time.Now()
 			c, ok := p.claimSegment(seg)
 			if !ok {
-				continue // not addressed to Footman, or only the wake word
+				p.startHeadProbe(ctx, turns, wakeAt) // a short command kept as the head
+				continue                             // not addressed to Footman, or only the wake word
 			}
 			expire = nil
 			idle()

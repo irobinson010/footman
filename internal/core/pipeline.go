@@ -263,6 +263,11 @@ type Pipeline struct {
 	// even when the VAD never put it in a segment. When it is empty the
 	// head comes from armedHead alone.
 	armedRaw speech.Segment
+	// armGen counts arms and disarms, so a head probe (wakehead.go) acts
+	// only on the wake it was started for.
+	armGen uint64
+	// headProbed is true once armedHead, as it is now, has been probed.
+	headProbed bool
 	// raw is the ring of the microphone session in progress, or nil.
 	raw *rawRing
 	// recent is the last segment nothing claimed, cut to its last
@@ -450,6 +455,8 @@ func (p *Pipeline) arm(trig Trigger, at time.Duration, timed bool) {
 	p.armed, p.armedAt, p.armedTimed = trig, at, timed
 	p.armedHead = speech.Audio{}
 	p.armedRaw = speech.Segment{}
+	p.armGen++
+	p.headProbed = false
 	if !p.fu.confirm {
 		p.closeFollowLocked() // a wake word starts a command of its own
 	}
@@ -470,16 +477,18 @@ func (p *Pipeline) arm(trig Trigger, at time.Duration, timed bool) {
 }
 
 // disarm drops an armed wake that nothing followed, silently (design §17).
-func (p *Pipeline) disarm() {
+// It reports whether a wake was armed.
+func (p *Pipeline) disarm() bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.armed == 0 {
-		return
+		return false
 	}
 	p.clearArmLocked()
 	if p.busy == 0 && p.rec == nil {
 		p.setStateLocked(Idle, 0)
 	}
+	return true
 }
 
 // clearArmLocked forgets the armed trigger. p.mu must be held.
@@ -487,6 +496,7 @@ func (p *Pipeline) clearArmLocked() {
 	p.armed, p.armedTimed = 0, false
 	p.armedHead = speech.Audio{}
 	p.armedRaw = speech.Segment{}
+	p.armGen++
 }
 
 // claim is a segment handed to the armed trigger.
@@ -555,6 +565,7 @@ func (p *Pipeline) claimLocked(seg speech.Segment) (c claim, ok bool) {
 				// The spotter reports late, so a wake word said alone can
 				// be a segment that ended before it did.
 				p.armedHead = trimFrom(seg, p.armedAt-wakeLookback).Audio
+				p.headProbed = false
 			}
 			return claim{}, false
 		}
@@ -571,6 +582,7 @@ func (p *Pipeline) claimLocked(seg speech.Segment) (c claim, ok bool) {
 		if seg.End-max(cut, seg.Start) < max(p.cfg.MinCommand, time.Millisecond) {
 			if verify && seg.Start <= p.armedAt {
 				p.armedHead = trimFrom(seg, p.armedAt-wakeLookback).Audio
+				p.headProbed = false
 			}
 			return claim{}, false
 		}
@@ -646,6 +658,11 @@ func trimFrom(seg speech.Segment, from time.Duration) speech.Segment {
 func (p *Pipeline) beginTurn(ctx context.Context) (uint64, context.Context) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	return p.beginTurnLocked(ctx)
+}
+
+// beginTurnLocked is beginTurn with p.mu held.
+func (p *Pipeline) beginTurnLocked(ctx context.Context) (uint64, context.Context) {
 	if p.busy != 0 {
 		return 0, nil
 	}
@@ -777,6 +794,12 @@ func (p *Pipeline) transcribeAndHandle(ctx context.Context, id uint64, c claim, 
 		}
 		text = rest
 	}
+	p.handleTranscript(ctx, id, c, t, text, took, ended)
+}
+
+// handleTranscript handles the transcript t of claim c for turn id; text is
+// what follows the wake word when it was checked.
+func (p *Pipeline) handleTranscript(ctx context.Context, id uint64, c claim, t speech.Transcript, text string, took time.Duration, ended time.Time) {
 	bus.Publish(p.d.Bus, Transcribed, Transcript{Turn: id, Trigger: c.trig, Text: t.Text, Audio: c.seg.Audio.Duration(), Took: took})
 	if p.cfg.Router.BreakGlass(c.trig, text) {
 		p.stop(StopVoice)

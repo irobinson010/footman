@@ -11,6 +11,7 @@ import (
 	"github.com/irobinson010/footman/internal/core"
 	lfake "github.com/irobinson010/footman/internal/llm/fake"
 	pfake "github.com/irobinson010/footman/internal/platform/fake"
+	"github.com/irobinson010/footman/internal/speech"
 )
 
 // frameSize is the rig's microphone frame: 20 ms.
@@ -114,13 +115,20 @@ func TestVerifiedWakeSaidAlone(t *testing.T) {
 	// "Alfred" (100 ms), a pause, then 400 ms of command.
 	r.speak("xxxxx...." + repeat("x", 20) + ".")
 	r.wake.Schedule(4)
+	// The head is probed first (wakehead.go): the wake word alone keeps
+	// the wake armed.
+	r.stt.Answer(5*frameSize, speech.Transcript{Text: "Alfred."})
 	r.transcript("Alfred. Open YouTube.")
 	r.run()
 	equal(t, "opened", r.launcher().URLs(), []string{"https://www.youtube.com"})
 	in := r.stt.Inputs()
 	gap := audio.Speech.Samples(300 * time.Millisecond)
-	if len(in) != 1 || len(in[0].Samples) != 25*frameSize+gap {
-		t.Fatalf("STT heard %v, want the wake word, a 300 ms gap and the command", len(in))
+	if len(in) != 2 || len(in[0].Samples) != 5*frameSize || len(in[1].Samples) != 25*frameSize+gap {
+		lens := []int{}
+		for _, a := range in {
+			lens = append(lens, len(a.Samples)/frameSize)
+		}
+		t.Fatalf("STT heard clips of %v frames, want the head, then the wake word, a 300 ms gap and the command", lens)
 	}
 }
 
@@ -132,9 +140,52 @@ func TestVerifiedWakeReportedLate(t *testing.T) {
 	// spotter reports it two frames later.
 	r.speak("xxxxx...." + repeat("x", 20) + ".")
 	r.wake.Schedule(7)
+	r.stt.Answer(5*frameSize, speech.Transcript{Text: "Alfred"})
 	r.transcript("Alfred, open YouTube")
 	r.run()
 	equal(t, "opened", r.launcher().URLs(), []string{"https://www.youtube.com"})
+}
+
+// A short command said in one breath with the wake word ("Alfred, play")
+// can end before the spotter reports the wake word, leaving no segment
+// after it. The kept head is transcribed at once and its command handled,
+// rather than the wake waiting for a command already said.
+func TestVerifiedWakeShortCommandInOneBreath(t *testing.T) {
+	for name, wakeAt := range map[string]int{"reported after the segment": 10, "reported at its end": 8} {
+		r := verifyRig(t, "alfred", "footman")
+		transcripts := bus.Subscribe(r.bus, core.Transcribed, 4)
+		r.speak("xxxxxxxx" + repeat(".", 20))
+		r.wake.Schedule(wakeAt)
+		r.stt.Answer(8*frameSize, speech.Transcript{Text: "Alfred, open YouTube."})
+		r.run()
+		equal(t, name+": opened", r.launcher().URLs(), []string{"https://www.youtube.com"})
+		if n := len(r.stt.Inputs()); n != 1 {
+			t.Errorf("%s: STT called %d times, want once", name, n)
+		}
+		got := await(t, transcripts, func(core.Transcript) bool { return true })
+		if got.Trigger != core.TriggerWake {
+			t.Errorf("%s: trigger %v, want wake", name, got.Trigger)
+		}
+	}
+}
+
+// A wake word said alone, with nothing after it, does nothing: the probe of
+// its head finds no command, and the wake expires as before.
+func TestVerifiedWakeAloneNothingFollows(t *testing.T) {
+	r := verifyRig(t, "alfred", "footman")
+	transcripts := bus.Subscribe(r.bus, core.Transcribed, 4)
+	r.speak("xxxxx" + repeat(".", 20))
+	r.wake.Schedule(7)
+	r.stt.Answer(5*frameSize, speech.Transcript{Text: "Alfred."})
+	r.run()
+	if len(r.launcher().Opened()) != 0 || len(r.ai.Requests()) != 0 {
+		t.Error("something was done")
+	}
+	select {
+	case ev := <-transcripts.C():
+		t.Errorf("published transcript %+v", ev.Data)
+	default:
+	}
 }
 
 // The check uses the live wake list (SetWakeWords, as when the personas or

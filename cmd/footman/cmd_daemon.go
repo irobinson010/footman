@@ -375,6 +375,13 @@ func runDaemon(ctx context.Context, o daemonOptions, logw io.Writer) (err error)
 			logf("wake word heard: %s", ev.Data.Keyword)
 		}
 	})
+	expired := bus.Subscribe(b, core.WakeExpired, 64)
+	defer expired.Close()
+	bg.Go(func() {
+		for range expired.C() {
+			logf("wake word not followed by a command; dropped")
+		}
+	})
 	rejected := bus.Subscribe(b, core.WakeRejected, 64)
 	defer rejected.Close()
 	bg.Go(func() {

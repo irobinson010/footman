@@ -192,6 +192,7 @@ type STT struct {
 	mu     sync.Mutex
 	queue  []speech.Transcript
 	inputs []speech.Audio
+	byLen  map[int]speech.Transcript
 }
 
 // NewSTT builds an STT from cfg (key "transcripts": a list of texts to queue).
@@ -216,6 +217,17 @@ func (s *STT) Queue(ts ...speech.Transcript) {
 	s.mu.Unlock()
 }
 
+// Answer makes every call whose audio has exactly samples samples return t,
+// ahead of and without using the queue, for clips whose order is not fixed.
+func (s *STT) Answer(samples int, t speech.Transcript) {
+	s.mu.Lock()
+	if s.byLen == nil {
+		s.byLen = map[int]speech.Transcript{}
+	}
+	s.byLen[samples] = t
+	s.mu.Unlock()
+}
+
 // Inputs returns the audio passed to each call so far.
 func (s *STT) Inputs() []speech.Audio {
 	s.mu.Lock()
@@ -231,6 +243,9 @@ func (s *STT) Transcribe(ctx context.Context, a speech.Audio) (speech.Transcript
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.inputs = append(s.inputs, a)
+	if t, ok := s.byLen[len(a.Samples)]; ok {
+		return t, nil
+	}
 	if len(s.queue) == 0 {
 		return speech.Transcript{}, ErrNoTranscript
 	}

@@ -313,6 +313,9 @@ var (
 	// dropping it (ADR-0041).
 	WakeHeard    = bus.NewTopic[Wake]("pipeline.wake")
 	WakeRejected = bus.NewTopic[WakeRejection]("pipeline.wake_rejected")
+	// WakeExpired is a wake word that no command followed within the wake
+	// window; it is dropped silently (design §17), and only logged.
+	WakeExpired = bus.NewTopic[Wake]("pipeline.wake_expired")
 	// TurnDone reports how each routed turn ended, without its text.
 	TurnDone = bus.NewTopic[Outcome]("pipeline.outcome")
 	// MicChanged reports the microphone status, which the tray also shows
