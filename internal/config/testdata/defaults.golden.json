@@ -125,6 +125,7 @@
   "speech.wake.extra": [],
   "speech.wake.threshold": 0.05,
   "speech.wake.verify": true,
+  "ui.tray": true,
   "user.language": "en",
   "user.location": "",
   "user.name": "",

@@ -35,7 +35,7 @@ func (r *rig) ask(utterance, tool, args string) {
 }
 
 // What the owner named in this turn opens at once, even though an earlier web
-// search is in the conversation (ADR-0071).
+// search is in the conversation (ADR-0072).
 func TestNamedOpenAfterSearchIsAuto(t *testing.T) {
 	t.Run("site", func(t *testing.T) {
 		r, conf := provRig(t, "")

@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// The provenance check (ADR-0071) says yes only for a bare site or an app the
+// The provenance check (ADR-0072) says yes only for a bare site or an app the
 // owner named in the utterance.
 func TestOwnedURLs(t *testing.T) {
 	sites := map[string]string{"work mail": "https://mail.example.org"}

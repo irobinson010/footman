@@ -72,6 +72,21 @@ Details: [ADR-0046](../adr/0046-hands-free-accessibility-layer.md), [ADR-0061](.
 
 Say "Alfred, open my budget spreadsheet", "open the last PDF I downloaded", "open notes dot text", "show recent files", "find the file called invoice" or "open the Downloads folder". One match opens in your default app; with several, Footman reads a numbered list ("budget.ods in Documents") and you say "the second one" or "cancel". Kind words narrow the search: spreadsheet, document, text file, PDF, presentation, picture, video, song. Footman looks in Documents, Downloads, Desktop, Pictures, Music and Videos (add more in `files.extra_roots`, skip folders with `files.exclude`), never in hidden folders or other drives, and stops at `files.search_timeout`. It uses KDE's Baloo index when you have it. It only opens: it never reads, changes, moves or deletes a file, and it refuses programs and scripts. File names stay out of Footman's log, and the AI sees names only, never folders or contents. Details: [ADR-0067](../adr/0067-files-by-voice.md).
 
+## The tray icon
+
+On KDE Plasma (and any desktop whose panel shows status notifier icons) Footman puts a microphone icon in the system tray, so you can always see what it is doing without the command line. The icon changes with the microphone: grey and slashed (`microphone-sensitivity-muted`) when it is off, a microphone when it is listening for the wake word, a red record dot while it is capturing speech (the panel keeps it visible even in a hidden-icons area), and a sound-bars icon while Footman is working on a command or speaking a reply. Hover over it for the persona's name and the state.
+
+A left click switches wake-word listening on or off (the same as `footman listen`); after a stop it also opens the microphone again. A right click opens the menu:
+
+- a status line (not clickable);
+- **Listening for wake word** (a check mark) and **Quiet mode** (a check mark);
+- **Stop everything**, the same break-glass stop as the hotkey and "Alfred, stop everything": it cancels all work and speech and mutes the microphone;
+- **Settings…** and **Plugins…**, which open the local settings page in your browser once Footman serves one (they are greyed out until then);
+- **Pending confirmations**, when Footman is asking you something: each one shows what would happen, with **Allow** and **Deny**. Clicking here is the same as clicking the notification's buttons, so it also answers questions that voice cannot;
+- **Quit Footman**, which stops the daemon cleanly (it does not restart on its own; start it again with `systemctl --user start footman.service` or the next login).
+
+To turn the icon off, set `ui.tray = false` (it applies at the next start). With no system tray the icon simply does not show. Details: [ADR-0071](../adr/0071-tray-icon.md).
+
 ## Coming soon
 
 - Install: downloading the binary or running the install script

@@ -119,6 +119,9 @@ func cmdDaemon(ctx context.Context, args []string, stdout, stderr io.Writer) int
 func runDaemon(ctx context.Context, o daemonOptions, logw io.Writer) (err error) {
 	logf := func(format string, args ...any) { _, _ = fmt.Fprintf(logw, "footman daemon: "+format+"\n", args...) }
 	started := time.Now()
+	// The tray's Quit ends the daemon the way SIGTERM does.
+	ctx, quit := context.WithCancel(ctx)
+	defer quit()
 
 	// Refuse a socket path the OS cannot bind before starting anything, so
 	// the microphone is not opened for a daemon that cannot serve.
@@ -470,6 +473,15 @@ func runDaemon(ctx context.Context, o daemonOptions, logw io.Writer) (err error)
 				logf("text insertion not ready yet (it is tried again at the first dictation): %v", err)
 			}
 		})
+	}
+
+	// The tray icon (ADR-0071): the microphone status, a menu and the stop.
+	host := &trayHost{
+		p: p, broker: broker, launcher: deps.Platform.Launcher(), quit: quit, logf: logf,
+		settings: func() string { return settingsURL(cfgFile.Current()) },
+	}
+	if refresh := startTray(bctx, &bg, cfg, b, host, deps.Platform.Notifier(), logf); refresh != nil {
+		personas.OnChange(func(PersonaChange) { refresh() })
 	}
 
 	// The microphone and hotkeys, when there is a VAD to split speech.

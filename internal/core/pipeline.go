@@ -190,7 +190,7 @@ type Config struct {
 	// Sites are the owner's own site aliases (spoken name to URL), on top of
 	// DefaultSites. Besides "open <site>", a site the owner names by one of
 	// these in an utterance is theirs to open even with untrusted content in
-	// the task (ADR-0071).
+	// the task (ADR-0072).
 	Sites map[string]string
 	// Dictation is the voice-started dictation session's settings (config
 	// dictation.notes_dir, stop_phrases and idle_timeout); see SetDictation.
@@ -1194,7 +1194,7 @@ func (p *Pipeline) stoppedNotice() string {
 }
 
 // tellStopped says, or in quiet mode only shows, that a stop turned the
-// microphone off (ADR-0071). It is spoken unless quiet mode, quiet hours or
+// microphone off (ADR-0072). It is spoken unless quiet mode, quiet hours or
 // replies.speak say not to, and shown when it is not spoken or when replies
 // are shown too (replies.notify). Pressing a push-to-talk key or
 // `footman listen on` while it is being said cuts it short.
@@ -1273,7 +1273,7 @@ func (p *Pipeline) pauseWakeLocked() {
 // SetWakeListening turns always-on wake-word listening on or off while the
 // daemon runs (the CLI and API toggle). Off closes the microphone, leaving
 // only push-to-talk; it has no effect without a wake-word engine. Turning it
-// on also turns the microphone back on after a stop (ADR-0071), so
+// on also turns the microphone back on after a stop (ADR-0072), so
 // `footman listen on` is the way back without a key.
 func (p *Pipeline) SetWakeListening(on bool) {
 	p.mu.Lock()
@@ -1285,6 +1285,7 @@ func (p *Pipeline) SetWakeListening(on bool) {
 		return
 	}
 	p.wakeOff = !on
+	defer p.publishListeningLocked()
 	if on {
 		p.notifyLocked()
 		return
@@ -1340,9 +1341,22 @@ func (p *Pipeline) cueClip(c audio.Clip) (audio.Clip, bool) {
 // and replies are shown as notifications rather than spoken.
 func (p *Pipeline) SetQuiet(on bool) {
 	p.mu.Lock()
+	changed := p.quiet != on
 	p.quiet = on
+	if changed {
+		p.publishListeningLocked()
+	}
 	p.mu.Unlock()
 }
+
+// publishListeningLocked publishes ListeningChanged. p.mu must be held.
+func (p *Pipeline) publishListeningLocked() {
+	bus.Publish(p.d.Bus, ListeningChanged, ListenSettings{Wake: p.d.Wake != nil && !p.wakeOff, Quiet: p.quiet})
+}
+
+// WakeAvailable reports whether there is a wake-word engine at all; without
+// one only push-to-talk works and SetWakeListening has no effect.
+func (p *Pipeline) WakeAvailable() bool { return p.d.Wake != nil }
 
 // Quiet reports whether quiet mode is on.
 func (p *Pipeline) Quiet() bool {

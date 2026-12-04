@@ -116,6 +116,7 @@ func (p *Platform) Paths() platform.Paths { return p.paths }
 // Close ends the input sessions and closes the D-Bus connections.
 func (p *Platform) Close() error {
 	p.overlay.hide()
+	p.notifier.stopTray()
 	return errors.Join(p.input.Close(), p.bus.close())
 }
 

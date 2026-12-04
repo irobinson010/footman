@@ -162,7 +162,7 @@ var schema = []Key{
 	{Path: "permissions.act", Type: String, Default: "auto", Enum: permLevels, Description: "Policy for actions that change things.", VoiceSettable: true, Reload: Live, Sensitive: true},
 	{Path: "permissions.destructive", Type: String, Default: "confirm", Enum: permLevels, Description: "Policy for destructive actions.", VoiceSettable: true, Reload: Live, Sensitive: true},
 	{Path: "permissions.outward", Type: String, Default: "confirm", Enum: permLevels, Description: "Policy for actions that send things outside.", VoiceSettable: true, Reload: Live, Sensitive: true},
-	{Path: "permissions.trusted_opens", Type: Bool, Default: false, Description: "Let open_url and open_app run on the permissions.act policy even when untrusted content (a web search, a page, a message) is in the task. Off by default: Footman then asks before opening anything it was not told to open by name, because a web page could make it open a link that carries your data (ADR-0071). What you name yourself (\"open Amazon\") never asks. Turning this on removes that protection for opening links and apps.", Reload: Live, Sensitive: true},
+	{Path: "permissions.trusted_opens", Type: Bool, Default: false, Description: "Let open_url and open_app run on the permissions.act policy even when untrusted content (a web search, a page, a message) is in the task. Off by default: Footman then asks before opening anything it was not told to open by name, because a web page could make it open a link that carries your data (ADR-0072). What you name yourself (\"open Amazon\") never asks. Turning this on removes that protection for opening links and apps.", Reload: Live, Sensitive: true},
 	{Path: "permissions.action_log", Type: Bool, Default: true, Description: "Record every action in the action log.", Reload: Live, Sensitive: true},
 	{Path: "permissions.action_log_retention_days", Type: Int, Default: int64(90), Min: f(0), Description: "Days to keep action log entries.", Reload: Live},
 
@@ -176,6 +176,8 @@ var schema = []Key{
 	{Path: "coaching.enabled", Type: Bool, Default: false, Description: "Offer coaching tips on how you dictate.", VoiceSettable: true, Reload: Live},
 
 	{Path: "web.listen", Type: String, Default: "127.0.0.1:7878", Format: "hostport", Description: "Address of the local web UI and API.", Reload: Restart, Sensitive: true},
+
+	{Path: "ui.tray", Type: Bool, Default: true, Description: "Show the tray icon (a StatusNotifierItem, as KDE Plasma draws it): whether the microphone is off, listening for the wake word or recording, with a menu to switch listening and quiet mode, stop everything, answer pending confirmations and quit (ADR-0071). Without a system tray the icon does not show.", Reload: Restart},
 }
 
 var contextItems = []string{"system", "window_title", "clipboard", "selection", "screen", "all"}

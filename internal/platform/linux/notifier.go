@@ -28,6 +28,7 @@ type Notifier struct {
 	conn    *dbus.Conn
 	waiters map[uint32]*waiter
 	tray    platform.TrayStatus
+	trayRun *trayRun // the tray icon, if shown
 }
 
 type waiter struct {
@@ -146,11 +147,12 @@ func (nt *Notifier) dispatch(s *dbus.Signal) {
 	}
 }
 
-// SetTray records the status. A tray icon needs a StatusNotifierItem, which is
-// a later task; for now this is a stub that does not fail.
+// SetTray records the microphone status and, when the tray icon is shown
+// (StartTray), updates it. It never blocks on the desktop.
 func (nt *Notifier) SetTray(_ context.Context, s platform.TrayStatus) error {
 	nt.mu.Lock()
-	defer nt.mu.Unlock()
 	nt.tray = s
+	nt.mu.Unlock()
+	nt.setTrayMic(s)
 	return nil
 }

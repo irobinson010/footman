@@ -3,7 +3,7 @@ package api
 import "testing"
 
 // `footman listen on` (system.set_listening wake: true) turns the microphone
-// back on after a stop, so the owner needs no key to get it back (ADR-0071).
+// back on after a stop, so the owner needs no key to get it back (ADR-0072).
 func TestSetListeningOnUnmutesAfterStop(t *testing.T) {
 	f := newFixture(t)
 	f.pipeline.Stop()
