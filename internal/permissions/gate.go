@@ -71,9 +71,14 @@ func (g *Gate) Decide(ctx context.Context, spec plugins.ToolSpec, args json.RawM
 	if !spec.Permission.Valid() {
 		return HowPolicy, fmt.Errorf("%s has invalid permission %v", spec.Name, spec.Permission)
 	}
+	cfg := g.config()
+	if untrusted && trustedOpen(spec, cfg) {
+		// permissions.trusted_opens (ADR-0071): the owner chose to let the
+		// AI open links and apps on the act policy whatever is in the task.
+		untrusted = false
+	}
 	level := EffectiveLevel(spec, untrusted)
 	key := "permissions." + level.String()
-	cfg := g.config()
 	policy := cfg.String(key)
 	if p, ok := PluginPolicy(cfg, spec.Plugin, level); ok {
 		// The user's per-plugin policy for this level (#89, ADR-0058). The
@@ -156,6 +161,16 @@ func (g *Gate) Decide(ctx context.Context, spec plugins.ToolSpec, args json.RawM
 		return how, fmt.Errorf("%s: %w", spec.Name, ErrRefused)
 	}
 	return how, nil
+}
+
+// trustedOpen reports whether permissions.trusted_opens exempts the call from
+// the untrusted-content rule: it is on and the tool is the built-in open_url
+// or open_app (a plugin's tool of that name is not).
+func trustedOpen(spec plugins.ToolSpec, cfg *config.Config) bool {
+	if spec.Plugin != "" || (spec.Name != "open_url" && spec.Name != "open_app") {
+		return false
+	}
+	return cfg.Bool("permissions.trusted_opens")
 }
 
 // Question is the short yes/no question spoken for a call: "Shall I open

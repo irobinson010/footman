@@ -187,6 +187,11 @@ type Config struct {
 	Router *Router
 	// FastRules are tried before the LLM (default DefaultFastRules(nil)).
 	FastRules []FastRule
+	// Sites are the owner's own site aliases (spoken name to URL), on top of
+	// DefaultSites. Besides "open <site>", a site the owner names by one of
+	// these in an utterance is theirs to open even with untrusted content in
+	// the task (ADR-0071).
+	Sites map[string]string
 	// Dictation is the voice-started dictation session's settings (config
 	// dictation.notes_dir, stop_phrases and idle_timeout); see SetDictation.
 	Dictation DictationConfig
@@ -277,19 +282,22 @@ type Pipeline struct {
 	// wakeLookback, in case the spotter reports a wake word after the VAD
 	// has ended its segment (VerifyWake). It is never transcribed unless a
 	// wake word follows.
-	recent     speech.Segment
-	muted      bool
-	wakeOff    bool          // wake listening switched off (SetWakeListening)
-	quiet      bool          // quiet mode
-	changed    chan struct{} // closed, and replaced, when muted, wakeOff or rec change
-	micCancel  context.CancelFunc
-	mic        micLoop
-	rec        *recording // the push-to-talk recording, if any
-	lastIns    Insertion
-	codeMode   *bool // spoken code mode on/off; nil follows the focused app
-	scratchLen int   // characters of the last insertion "scratch that" can take back
-	lastInsAt  time.Time
-	sess       *dictSession // the voice-started dictation session, if any
+	recent speech.Segment
+	muted  bool
+	// noticeCancel ends the spoken "the microphone is off" after a stop, if
+	// it is still being said.
+	noticeCancel context.CancelFunc
+	wakeOff      bool          // wake listening switched off (SetWakeListening)
+	quiet        bool          // quiet mode
+	changed      chan struct{} // closed, and replaced, when muted, wakeOff or rec change
+	micCancel    context.CancelFunc
+	mic          micLoop
+	rec          *recording // the push-to-talk recording, if any
+	lastIns      Insertion
+	codeMode     *bool // spoken code mode on/off; nil follows the focused app
+	scratchLen   int   // characters of the last insertion "scratch that" can take back
+	lastInsAt    time.Time
+	sess         *dictSession // the voice-started dictation session, if any
 	// holding is true from a wake-word command being claimed until its turn
 	// is over; segments that end meanwhile wait in late, in case the command
 	// starts a dictation session that should hear them (ADR-0045). They are
@@ -1131,6 +1139,10 @@ func (p *Pipeline) Stop() { p.stop(StopCall) }
 
 func (p *Pipeline) stop(src StopSource) {
 	p.mu.Lock()
+	if p.noticeCancel != nil {
+		p.noticeCancel() // an earlier "I've turned the microphone off" is over
+		p.noticeCancel = nil
+	}
 	turns := len(p.turns)
 	for id, cancel := range p.turns {
 		cancel()
@@ -1169,6 +1181,52 @@ func (p *Pipeline) stop(src StopSource) {
 	}
 	p.setMic(platform.MicOff)
 	bus.Publish(p.d.Bus, StopDone, Stopped{Source: src, Jobs: ids, Turns: turns})
+	p.wg.Go(p.tellStopped) // the stop must not wait for speech
+}
+
+// stoppedNotice is what the owner is told after a stop: the microphone is
+// off, and how to turn it back on. It names the configured dictation hotkey.
+func (p *Pipeline) stoppedNotice() string {
+	if k := strings.TrimSpace(p.cfg.DictateHotkey); k != "" {
+		return "Stopped. I've turned the microphone off; press " + k + " or run footman listen on to turn it back on."
+	}
+	return "Stopped. I've turned the microphone off; run footman listen on to turn it back on."
+}
+
+// tellStopped says, or in quiet mode only shows, that a stop turned the
+// microphone off (ADR-0071). It is spoken unless quiet mode, quiet hours or
+// replies.speak say not to, and shown when it is not spoken or when replies
+// are shown too (replies.notify). Pressing a push-to-talk key or
+// `footman listen on` while it is being said cuts it short.
+func (p *Pipeline) tellStopped() {
+	text := p.stoppedNotice()
+	speak := p.shouldSpeak(false)
+	p.mu.Lock()
+	if !p.muted { // unmuted again already
+		p.mu.Unlock()
+		return
+	}
+	var (
+		id   uint64
+		tctx context.Context
+	)
+	if speak {
+		p.turnSeq++
+		id = p.turnSeq
+		var cancel context.CancelFunc
+		tctx, cancel = context.WithCancel(p.ctx)
+		p.noticeCancel = cancel
+	}
+	notify := !speak || p.cfg.Notify
+	p.mu.Unlock()
+	if notify {
+		_, _ = p.d.Platform.Notifier().Notify(p.ctx, platform.Notification{Title: p.replyTitle(), Body: text})
+	}
+	if speak {
+		sp := p.newSpeaker(tctx, id)
+		sp.Feed(text)
+		_ = sp.Finish()
+	}
 }
 
 // Muted reports whether the microphone is muted by a stop.
@@ -1186,6 +1244,10 @@ func (p *Pipeline) Unmute() {
 }
 
 func (p *Pipeline) unmuteLocked() {
+	if p.noticeCancel != nil {
+		p.noticeCancel() // the microphone is on again: stop saying it is off
+		p.noticeCancel = nil
+	}
 	if p.muted {
 		p.muted = false
 		p.notifyLocked()
@@ -1210,10 +1272,15 @@ func (p *Pipeline) pauseWakeLocked() {
 
 // SetWakeListening turns always-on wake-word listening on or off while the
 // daemon runs (the CLI and API toggle). Off closes the microphone, leaving
-// only push-to-talk; it has no effect without a wake-word engine.
+// only push-to-talk; it has no effect without a wake-word engine. Turning it
+// on also turns the microphone back on after a stop (ADR-0071), so
+// `footman listen on` is the way back without a key.
 func (p *Pipeline) SetWakeListening(on bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if on {
+		p.unmuteLocked()
+	}
 	if p.wakeOff == !on {
 		return
 	}

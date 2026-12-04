@@ -799,7 +799,7 @@ Anything that enters the AI's context from outside (web pages, messages, emails,
 Append-only. Each entry records: **who** (recognized speaker), **what** (tool and arguments, with secrets redacted), **result**, **how it was confirmed**, and **why** (the request that led to it).
 
 ### Break-glass stop (ADR-0017)
-"Alfred, stop everything" or "Alfred, cancel everything" (**wake word required**, so saying "stop everything" to someone on a call does nothing). It is handled first, ahead of everything else, so it always works instantly. A hotkey and the tray icon do the same without the wake word. All three cancel every job, stop speech, and mute the mic.
+"Alfred, stop everything" or "Alfred, cancel everything" (**wake word required**, so saying "stop everything" to someone on a call does nothing). It is handled first, ahead of everything else, so it always works instantly. A hotkey and the tray icon do the same without the wake word. All three cancel every job, stop speech, and mute the mic. Footman then says the mic is off and how to turn it back on (the dictation key, or `footman listen on`; ADR-0071).
 
 ### Guests
 Once the owner clicks to allow a guest, the guest can do read-level and harmless actions (questions, weather, music, opening a page). Anything that changes, deletes, or sends still needs the owner's click. The permission lasts until the end of the day. The owner can save a guest as a named regular ("always allow").

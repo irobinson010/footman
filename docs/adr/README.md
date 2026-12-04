@@ -74,3 +74,4 @@ Each significant decision is recorded here, numbered and never deleted. A change
 | [0068](0068-numbered-overlay.md) | The numbered overlay: a layer-shell helper process, numbers only | Accepted |
 | [0069](0069-editing-fallbacks.md) | Editing without the accessibility layer: the typed record, recipes and the clipboard round trip | Accepted |
 | [0070](0070-read-it-to-me.md) | Read it to me: highlighted text, the clipboard and the terminal, and asking the AI about them | Accepted |
+| [0071](0071-named-opens-and-the-stop-notice.md) | What the owner names is theirs to open, and a stop says the microphone is off | Accepted |

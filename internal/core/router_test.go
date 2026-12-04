@@ -60,6 +60,11 @@ func TestBreakGlassPhrase(t *testing.T) {
 		{core.TriggerWake, "stop everything and make tea", false},
 		{core.TriggerWake, "stop", false},
 		{core.TriggerDictate, "stop everything", false},
+		// Push-to-talk dictation is text, whatever it says (ADR-0017): only
+		// a dictation session (see dictsession.go) takes the wake word plus
+		// the phrase.
+		{core.TriggerDictate, "Alfred, stop everything", false},
+		{core.TriggerFollowUp, "Alfred, stop everything", false},
 		{core.TriggerCommand, "stop everything", false},
 	}
 	for _, c := range cases {

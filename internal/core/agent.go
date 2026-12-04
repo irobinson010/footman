@@ -175,7 +175,7 @@ func (p *Pipeline) converse(ctx context.Context, id uint64, text string) (string
 				return p.startTask(id, call, untrusted)
 			}
 			p.setState(id, RunningTool)
-			res, how := p.runTool(ctx, tools[call.Name], call, untrusted)
+			res, how := p.runTool(ctx, tools[call.Name], call, untrusted, text)
 			untrusted, ownUntrusted = untrusted || res.Untrusted, ownUntrusted || res.Untrusted
 			shown := res.Text
 			if res.Private {
@@ -231,10 +231,15 @@ func collectStreaming(s llm.Stream, sp *speaker, onFirst func()) (llm.Reply, err
 
 // runTool runs one tool call through the gate and returns its result and how
 // the gate decided ("" for an unknown tool). Failures become error results
-// the AI can see and recover from.
-func (p *Pipeline) runTool(ctx context.Context, t plugins.Tool, call llm.ToolCall, untrusted bool) (plugins.Result, string) {
+// the AI can see and recover from. said is this turn's utterance: an open_url
+// or open_app of something the owner named in it is not tainted by untrusted
+// content elsewhere in the task (ADR-0071).
+func (p *Pipeline) runTool(ctx context.Context, t plugins.Tool, call llm.ToolCall, untrusted bool, said string) (plugins.Result, string) {
 	if t == nil {
 		return plugins.Result{Text: fmt.Sprintf("unknown tool %q", call.Name), IsError: true}, ""
+	}
+	if untrusted && p.ownedOpen(t, call.Args, said) {
+		untrusted = false
 	}
 	how, err := p.decide(ctx, t.Spec(), call.Args, untrusted)
 	if err != nil {

@@ -162,6 +162,7 @@ var schema = []Key{
 	{Path: "permissions.act", Type: String, Default: "auto", Enum: permLevels, Description: "Policy for actions that change things.", VoiceSettable: true, Reload: Live, Sensitive: true},
 	{Path: "permissions.destructive", Type: String, Default: "confirm", Enum: permLevels, Description: "Policy for destructive actions.", VoiceSettable: true, Reload: Live, Sensitive: true},
 	{Path: "permissions.outward", Type: String, Default: "confirm", Enum: permLevels, Description: "Policy for actions that send things outside.", VoiceSettable: true, Reload: Live, Sensitive: true},
+	{Path: "permissions.trusted_opens", Type: Bool, Default: false, Description: "Let open_url and open_app run on the permissions.act policy even when untrusted content (a web search, a page, a message) is in the task. Off by default: Footman then asks before opening anything it was not told to open by name, because a web page could make it open a link that carries your data (ADR-0071). What you name yourself (\"open Amazon\") never asks. Turning this on removes that protection for opening links and apps.", Reload: Live, Sensitive: true},
 	{Path: "permissions.action_log", Type: Bool, Default: true, Description: "Record every action in the action log.", Reload: Live, Sensitive: true},
 	{Path: "permissions.action_log_retention_days", Type: Int, Default: int64(90), Min: f(0), Description: "Days to keep action log entries.", Reload: Live},
 

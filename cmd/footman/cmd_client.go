@@ -17,7 +17,7 @@ import (
 func init() {
 	register(command{name: "status", summary: "show whether the daemon is running and what it is doing", run: cmdStatus})
 	register(command{name: "say", summary: "send a command (or dictation) to footman as text", run: cmdSay})
-	register(command{name: "listen", summary: "turn always-on wake-word listening on or off", run: cmdToggle("listen", "wake")})
+	register(command{name: "listen", summary: "turn always-on wake-word listening on or off (on also unmutes after a stop)", run: cmdToggle("listen", "wake")})
 	register(command{name: "quiet", summary: "turn quiet mode (no sounds, replies shown not spoken) on or off", run: cmdToggle("quiet", "quiet")})
 	register(command{name: "stop", summary: "stop everything: cancel jobs and speech, mute the microphone", run: cmdStop})
 	register(command{name: "events", summary: "stream live events from the daemon", run: cmdEvents})

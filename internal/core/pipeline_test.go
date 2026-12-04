@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -635,10 +636,13 @@ func TestStopWithoutWakeWordDoesNothing(t *testing.T) {
 }
 
 // blockingTTS speaks forever, until its context is cancelled.
-type blockingTTS struct{ started chan struct{} }
+type blockingTTS struct {
+	started chan struct{}
+	once    *sync.Once // the stop notice speaks again, after the first call
+}
 
 func (b blockingTTS) Speak(ctx context.Context, _ string, _ speech.Voice) (speech.AudioStream, error) {
-	close(b.started)
+	b.once.Do(func() { close(b.started) })
 	return blockingStream{ctx}, nil
 }
 
@@ -655,7 +659,7 @@ func (blockingStream) Close() error { return nil }
 // break-glass phrase still gets through and cuts the speech off.
 func TestBreakGlassStopsSpeechWhileBusy(t *testing.T) {
 	started := make(chan struct{})
-	r := newRig(t, func(d *core.Deps, _ *core.Config) { d.TTS = blockingTTS{started} })
+	r := newRig(t, func(d *core.Deps, _ *core.Config) { d.TTS = blockingTTS{started, new(sync.Once)} })
 	r.ai.Queue(lfake.Reply{Text: "Once upon a time..."})
 	stops := bus.Subscribe(r.bus, core.StopDone, 4)
 

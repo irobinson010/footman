@@ -97,6 +97,7 @@
   "permissions.destructive": "confirm",
   "permissions.outward": "confirm",
   "permissions.read": "auto",
+  "permissions.trusted_opens": false,
   "personas.default": "ashford",
   "personas.listening": [
     "ashford"
