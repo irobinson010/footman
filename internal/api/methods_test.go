@@ -52,7 +52,7 @@ version = 1
 insert = "auto" # how text goes in
 `
 
-func newFixture(t *testing.T) *fixture {
+func newFixture(t *testing.T, edit ...func(*Deps)) *fixture {
 	t.Helper()
 	plat, err := platformfake.New(registry.Map(nil))
 	if err != nil {
@@ -76,12 +76,16 @@ func newFixture(t *testing.T) *fixture {
 	}
 	started := time.Date(2026, 11, 25, 9, 0, 0, 0, time.UTC)
 	s := NewServer()
-	Register(s, Deps{
+	deps := Deps{
 		Pipeline: p, Bus: b, Config: NewConfigFile(cfgPath, cfg),
 		Info: Info{Version: "test", Started: started, Implementations: map[string]string{"platform": "fake"}, STTPath: func() string { return "sherpa-parakeet parakeet-tdt-0.6b-v2 on cpu (test)" }, Socket: "/run/test.sock", ConfigPath: cfgPath,
 			Accessibility: func(context.Context) string { return "auto, 3 apps reachable" }},
 		Now: func() time.Time { return started.Add(90 * time.Second) },
-	})
+	}
+	for _, e := range edit {
+		e(&deps)
+	}
+	Register(s, deps)
 	a, bconn := net.Pipe()
 	s.ServeConn(a)
 	c := NewClient(bconn)

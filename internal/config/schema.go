@@ -162,7 +162,7 @@ var schema = []Key{
 	{Path: "permissions.act", Type: String, Default: "auto", Enum: permLevels, Description: "Policy for actions that change things.", VoiceSettable: true, Reload: Live, Sensitive: true},
 	{Path: "permissions.destructive", Type: String, Default: "confirm", Enum: permLevels, Description: "Policy for destructive actions.", VoiceSettable: true, Reload: Live, Sensitive: true},
 	{Path: "permissions.outward", Type: String, Default: "confirm", Enum: permLevels, Description: "Policy for actions that send things outside.", VoiceSettable: true, Reload: Live, Sensitive: true},
-	{Path: "permissions.trusted_opens", Type: Bool, Default: false, Description: "Let open_url and open_app run on the permissions.act policy even when untrusted content (a web search, a page, a message) is in the task. Off by default: Footman then asks before opening anything it was not told to open by name, because a web page could make it open a link that carries your data (ADR-0072). What you name yourself (\"open Amazon\") never asks. Turning this on removes that protection for opening links and apps.", Reload: Live, Sensitive: true},
+	{Path: "permissions.trusted_opens", Type: Bool, Default: false, Description: "Let open_url and open_app run on the permissions.act policy even when untrusted content (a web search, a page, a message) is in the task. Off by default: Footman then asks before opening anything it was not told to open by name, because a web page could make it open a link that carries your data (ADR-0073). What you name yourself (\"open Amazon\") never asks. Turning this on removes that protection for opening links and apps.", Reload: Live, Sensitive: true},
 	{Path: "permissions.action_log", Type: Bool, Default: true, Description: "Record every action in the action log.", Reload: Live, Sensitive: true},
 	{Path: "permissions.action_log_retention_days", Type: Int, Default: int64(90), Min: f(0), Description: "Days to keep action log entries.", Reload: Live},
 
@@ -174,6 +174,9 @@ var schema = []Key{
 	{Path: "plugin_host.dev_enabled", Type: StringList, Default: []string{}, Description: "Ids of the plugins in plugin_host.dev_dir to load. Every tool of such a plugin asks for confirmation on each call, whatever permissions.* says, unless the plugin also has a matching install approval (ADR-0053, ADR-0058).", Reload: Restart, Sensitive: true},
 
 	{Path: "coaching.enabled", Type: Bool, Default: false, Description: "Offer coaching tips on how you dictate.", VoiceSettable: true, Reload: Live},
+
+	{Path: "ui.web", Type: Bool, Default: true, Description: "Serve the settings page on this computer only (127.0.0.1), opened by \"open settings\" or `footman ui` (ADR-0072). Off means no web server at all.", Reload: Restart},
+	{Path: "ui.web_port", Type: Int, Default: int64(7381), Min: f(1024), Max: f(65535), Description: "Port of the settings page. It is only ever served on 127.0.0.1.", Reload: Restart},
 
 	{Path: "web.listen", Type: String, Default: "127.0.0.1:7878", Format: "hostport", Description: "Address of the local web UI and API.", Reload: Restart, Sensitive: true},
 

@@ -73,7 +73,7 @@ func (g *Gate) Decide(ctx context.Context, spec plugins.ToolSpec, args json.RawM
 	}
 	cfg := g.config()
 	if untrusted && trustedOpen(spec, cfg) {
-		// permissions.trusted_opens (ADR-0072): the owner chose to let the
+		// permissions.trusted_opens (ADR-0073): the owner chose to let the
 		// AI open links and apps on the act policy whatever is in the task.
 		untrusted = false
 	}

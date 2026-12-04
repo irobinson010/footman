@@ -274,13 +274,48 @@ func TestSettingsPageURL(t *testing.T) {
 	}
 }
 
-func TestSettingsURLIsNotServedYet(t *testing.T) {
-	cfg, err := config.Parse(nil)
-	if err != nil {
-		t.Fatal(err)
+func TestSettingsURLFollowsTheServer(t *testing.T) {
+	if got := settingsURL(nil); got != "" {
+		t.Errorf("settingsURL with no server = %q, want \"\" (the tray items stay greyed out)", got)
 	}
-	if got := settingsURL(cfg); got != "" {
-		t.Errorf("settingsURL = %q; wire the settings page here and the tray opens it", got)
+}
+
+// With the real settings page the tray opens a signed-in link through the
+// pipeline's hook, not the bare address.
+func TestTrayHostOpensTheSettingsPageSignedIn(t *testing.T) {
+	r := newTrayRig(t, true)
+	r.url = "http://127.0.0.1:7381/"
+	got := make(chan string, 4)
+	r.host.open = func(page string) error { got <- page; return nil }
+	r.host.OpenSettings(platform.TrayPagePlugins)
+	r.host.OpenSettings(platform.TrayPageSettings)
+	// The two opens run in the background, in either order.
+	seen := map[string]int{}
+	for range 2 {
+		select {
+		case page := <-got:
+			seen[page]++
+		case <-time.After(5 * time.Second):
+			t.Fatal("the settings hook was not called")
+		}
+	}
+	if seen["plugins"] != 1 || seen[""] != 1 {
+		t.Errorf("opened sections %v, want plugins and the main page once each", seen)
+	}
+	select {
+	case u := <-r.launch.urls:
+		t.Errorf("the tray launched %q itself instead of using the signed-in link", u)
+	case <-time.After(50 * time.Millisecond):
+	}
+	r.host.open = func(string) error { return errors.New("no browser") }
+	r.host.OpenSettings(platform.TrayPageSettings)
+	select {
+	case l := <-r.logged:
+		if !strings.Contains(l, "could not open the settings page") {
+			t.Errorf("logged %q", l)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the failure was not logged")
 	}
 }
 

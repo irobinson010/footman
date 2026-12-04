@@ -233,7 +233,7 @@ func collectStreaming(s llm.Stream, sp *speaker, onFirst func()) (llm.Reply, err
 // the gate decided ("" for an unknown tool). Failures become error results
 // the AI can see and recover from. said is this turn's utterance: an open_url
 // or open_app of something the owner named in it is not tainted by untrusted
-// content elsewhere in the task (ADR-0072).
+// content elsewhere in the task (ADR-0073).
 func (p *Pipeline) runTool(ctx context.Context, t plugins.Tool, call llm.ToolCall, untrusted bool, said string) (plugins.Result, string) {
 	if t == nil {
 		return plugins.Result{Text: fmt.Sprintf("unknown tool %q", call.Name), IsError: true}, ""

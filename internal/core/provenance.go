@@ -9,7 +9,7 @@ import (
 	"github.com/irobinson010/footman/internal/plugins"
 )
 
-// Provenance of an open (ADR-0072, amending ADR-0047).
+// Provenance of an open (ADR-0073, amending ADR-0047).
 //
 // Once untrusted content is in the task, every Act call needs a confirmation
 // (ADR-0047). That is right for a link the AI picked from a web page, and

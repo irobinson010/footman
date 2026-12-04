@@ -1,9 +1,9 @@
-# 0072. What the owner names is theirs to open, and a stop says the microphone is off
+# 0073. What the owner names is theirs to open, and a stop says the microphone is off
 
 - Status: Accepted
 - Date: 2026-12-04
 - Amends: 0047 (untrusted content tightens Act, section 1)
-- Related: 0071 (the tray icon has its own stop and microphone items), 0015 (untrusted content), 0017 (break-glass stop), 0038 (the permission gate), 0045 (dictation sessions), 0052 (short-term memory)
+- Related: 0071 (the tray icon has its own stop and microphone items), 0072 (the settings page), 0015 (untrusted content), 0017 (break-glass stop), 0038 (the permission gate), 0045 (dictation sessions), 0052 (short-term memory)
 
 ## Context
 Two things made Footman feel broken to its owner.

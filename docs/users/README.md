@@ -81,11 +81,23 @@ A left click switches wake-word listening on or off (the same as `footman listen
 - a status line (not clickable);
 - **Listening for wake word** (a check mark) and **Quiet mode** (a check mark);
 - **Stop everything**, the same break-glass stop as the hotkey and "Alfred, stop everything": it cancels all work and speech and mutes the microphone;
-- **Settings…** and **Plugins…**, which open the local settings page in your browser once Footman serves one (they are greyed out until then);
+- **Settings…** and **Plugins…**, which open the local settings page in your browser, signed in (they are greyed out when `ui.web` is off);
 - **Pending confirmations**, when Footman is asking you something: each one shows what would happen, with **Allow** and **Deny**. Clicking here is the same as clicking the notification's buttons, so it also answers questions that voice cannot;
 - **Quit Footman**, which stops the daemon cleanly (it does not restart on its own; start it again with `systemctl --user start footman.service` or the next login).
 
 To turn the icon off, set `ui.tray = false` (it applies at the next start). With no system tray the icon simply does not show. Details: [ADR-0071](../adr/0071-tray-icon.md).
+
+## The settings page
+
+Say "Alfred, open settings" (or "open Footman settings", "show plugins") and your browser opens a page with five sections, or run `footman ui` in a terminal. `footman ui --print` prints the link instead of opening it.
+
+- **Status**: whether Footman is running, the microphone, quiet mode, the persona and the engines. "Turn listening on" also reopens the microphone after a stop. Screen control is shown with how to turn it on in a terminal (`footman a11y enable`, then restart).
+- **Plugins**: what is installed and what you can install. Before an install it shows what the plugin will do, what it asks for, and what it will download (each address and its fixed checksum); nothing happens until you tick the box and press Install. Passwords go straight to your keychain and are never shown again. The Signal link code appears on the page for you to scan.
+- **Permissions**: for each kind of action, whether Footman just does it, asks you first, or never does it, with a plain explanation, plus a policy for each plugin and anything waiting for your Allow or Deny.
+- **Settings**: every setting, with its description, default and limits. Changes keep the comments in `config.toml`. Settings that affect security or privacy ask you to confirm, and those that need a restart say so, with a Restart button when Footman runs as its service.
+- **Action log**: what Footman has done, newest first. It is read-only.
+
+The page only exists on this computer (`127.0.0.1`, port `ui.web_port`, default 7381) and needs the one-time link, which works once and for a minute, so a bookmark of the address will say "not signed in". Switch it off with `ui.web = false`. Details: [ADR-0072](../adr/0072-local-settings-page.md).
 
 ## Coming soon
 

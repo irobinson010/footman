@@ -38,7 +38,7 @@ func awaitSaid(t *testing.T, r *rig, want string) {
 const stoppedF8 = "Stopped. I've turned the microphone off; press F8 or run footman listen on to turn it back on."
 
 // After a stop the owner is told the microphone is off and how to turn it
-// back on, naming the configured dictation hotkey (ADR-0072).
+// back on, naming the configured dictation hotkey (ADR-0073).
 func TestStopSaysTheMicrophoneIsOff(t *testing.T) {
 	r := newRig(t, nil)
 	r.p.Stop()

@@ -35,7 +35,7 @@ Each user picks a **persona**, which sets the wake word, voice, personality, and
 | Packaging | **One `footman` binary.** No container for the core. |
 | License | **Apache-2.0**. |
 | Repo | **Public from day one** (free unlimited GitHub runners), at `github.com/irobinson010/footman`. |
-| Web UI | Plain HTML, CSS, and JS, embedded in the binary. No framework or build step. |
+| Web UI | Plain HTML, CSS, and JS, embedded in the binary. No framework or build step. The settings page is built (ADR-0072): loopback only, signed in by a one-time link, calling the daemon's own API. |
 | Built-in tools | Compiled in: dictation, the accessibility layer, keys, window and app control, launcher, files, settings, system info, timers and web answers. Integrations with outside services and apps are plugins. The table in §34 decides each capability (ADR-0046). |
 | Notifications | Opt-in notification inbox: on Linux a D-Bus monitor of `Notify` calls only; the last 50 kept 12 hours in memory, never on disk or in logs; read by voice with no AI, announced on arrival when idle, "read it" through the follow-up window; text is untrusted (ADR-0054). |
 | Hands-free control | Text-aware editing, clicking by name or number, scrolling, windows and key chords through the platform's accessibility API (AT-SPI2 on Linux; UI Automation and AXUIElement later), with fallbacks for apps that expose nothing. Reading the screen is sensitive: off by default for the AI, never for password fields, always untrusted (ADR-0046, §34). "Read this", "read the clipboard" and "read the terminal" speak highlighted, copied and terminal text locally; only highlighted or copied text can go to the AI, and only with the `selection` or `clipboard` context item (ADR-0070). |
@@ -799,7 +799,7 @@ Anything that enters the AI's context from outside (web pages, messages, emails,
 Append-only. Each entry records: **who** (recognized speaker), **what** (tool and arguments, with secrets redacted), **result**, **how it was confirmed**, and **why** (the request that led to it).
 
 ### Break-glass stop (ADR-0017)
-"Alfred, stop everything" or "Alfred, cancel everything" (**wake word required**, so saying "stop everything" to someone on a call does nothing). It is handled first, ahead of everything else, so it always works instantly. A hotkey and the tray icon do the same without the wake word. All three cancel every job, stop speech, and mute the mic. Footman then says the mic is off and how to turn it back on (the dictation key, or `footman listen on`; ADR-0072).
+"Alfred, stop everything" or "Alfred, cancel everything" (**wake word required**, so saying "stop everything" to someone on a call does nothing). It is handled first, ahead of everything else, so it always works instantly. A hotkey and the tray icon do the same without the wake word. All three cancel every job, stop speech, and mute the mic. Footman then says the mic is off and how to turn it back on (the dictation key, or `footman listen on`; ADR-0073).
 
 ### Guests
 Once the owner clicks to allow a guest, the guest can do read-level and harmless actions (questions, weather, music, opening a page). Anything that changes, deletes, or sends still needs the owner's click. The permission lasts until the end of the day. The owner can save a guest as a named regular ("always allow").

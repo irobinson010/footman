@@ -190,7 +190,7 @@ type Config struct {
 	// Sites are the owner's own site aliases (spoken name to URL), on top of
 	// DefaultSites. Besides "open <site>", a site the owner names by one of
 	// these in an utterance is theirs to open even with untrusted content in
-	// the task (ADR-0072).
+	// the task (ADR-0073).
 	Sites map[string]string
 	// Dictation is the voice-started dictation session's settings (config
 	// dictation.notes_dir, stop_phrases and idle_timeout); see SetDictation.
@@ -313,6 +313,8 @@ type Pipeline struct {
 	fu         followUp    // the follow-up window and what goes with it (followup.go)
 	mem        shortTerm   // the AI's conversation across commands (memory.go)
 	nf         notifyState // the notification inbox and its announcements (notify.go)
+
+	settingsOpen SettingsOpener // opens the settings page (settingsui.go)
 }
 
 // New builds a pipeline in the Idle state.
@@ -1194,7 +1196,7 @@ func (p *Pipeline) stoppedNotice() string {
 }
 
 // tellStopped says, or in quiet mode only shows, that a stop turned the
-// microphone off (ADR-0072). It is spoken unless quiet mode, quiet hours or
+// microphone off (ADR-0073). It is spoken unless quiet mode, quiet hours or
 // replies.speak say not to, and shown when it is not spoken or when replies
 // are shown too (replies.notify). Pressing a push-to-talk key or
 // `footman listen on` while it is being said cuts it short.
@@ -1273,7 +1275,7 @@ func (p *Pipeline) pauseWakeLocked() {
 // SetWakeListening turns always-on wake-word listening on or off while the
 // daemon runs (the CLI and API toggle). Off closes the microphone, leaving
 // only push-to-talk; it has no effect without a wake-word engine. Turning it
-// on also turns the microphone back on after a stop (ADR-0072), so
+// on also turns the microphone back on after a stop (ADR-0073), so
 // `footman listen on` is the way back without a key.
 func (p *Pipeline) SetWakeListening(on bool) {
 	p.mu.Lock()

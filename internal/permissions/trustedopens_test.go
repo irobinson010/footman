@@ -10,7 +10,7 @@ import (
 	"github.com/irobinson010/footman/internal/plugins"
 )
 
-// permissions.trusted_opens (ADR-0072) lets the built-in open_url and
+// permissions.trusted_opens (ADR-0073) lets the built-in open_url and
 // open_app run on the act policy with untrusted content in the task, and
 // nothing else.
 func TestGateTrustedOpens(t *testing.T) {
