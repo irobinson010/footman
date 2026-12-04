@@ -437,8 +437,8 @@ func TestFastRulesDeclareAct(t *testing.T) {
 		switch rule.Name {
 		case "forget":
 			want = plugins.Read // it only clears Footman's own memory
-		case "notifications", "notifications_offer":
-			want = plugins.Read // they read the inbox aloud to the owner (ADR-0054)
+		case "notifications", "notifications_offer", "read_aloud", "read_ask":
+			want = plugins.Read // they read the inbox, highlighted text or the terminal aloud to the owner (ADR-0054, ADR-0070)
 		}
 		if rule.Permission != want {
 			t.Errorf("rule %s permission = %v, want %v", rule.Name, rule.Permission, want)

@@ -149,6 +149,10 @@ var schema = []Key{
 	{Path: "files.search_timeout", Type: String, Default: "1500ms", Format: "duration", Description: "How long one file search may walk your folders before it answers with what it has, like 1500ms or 3s (ADR-0067).", Reload: Live},
 	{Path: "files.max_entries", Type: Int, Default: int64(100000), Min: f(1000), Max: f(5000000), Description: "How many files and folders one search looks at before it stops (ADR-0067).", Reload: Live},
 
+	{Path: "reading.max_chars", Type: Int, Default: int64(20000), Min: f(200), Max: f(500000), Description: "The most characters \"read this\", \"read the clipboard\" and \"read the terminal\" speak in one go. Past it Footman stops and says how many words it left out (ADR-0070).", Reload: Live},
+	{Path: "reading.terminal_lines", Type: Int, Default: int64(15), Min: f(1), Max: f(500), Description: "The most lines \"read the terminal\" speaks: the last ones of the last command's output, or of the screen when no shell prompt is found (ADR-0070).", Reload: Live},
+	{Path: "reading.ai_max_chars", Type: Int, Default: int64(8000), Min: f(200), Max: f(100000), Description: "The most characters of highlighted or copied text the AI is given for \"explain this\" and \"summarize this\". It only sees it when context.local or context.cloud includes selection (or clipboard for copied text). Raising it sends more of your text to the AI (ADR-0070).", Reload: Live, Sensitive: true},
+
 	{Path: "memory.enabled", Type: Bool, Default: false, Description: "Let the assistant remember things between sessions.", VoiceSettable: true, Reload: Live, Sensitive: true},
 
 	{Path: "history.transcripts", Type: Bool, Default: true, Description: "Keep transcripts of what you said.", VoiceSettable: true, Reload: Live},

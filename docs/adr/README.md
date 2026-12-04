@@ -73,3 +73,4 @@ Each significant decision is recorded here, numbered and never deleted. A change
 | [0067](0067-files-by-voice.md) | Files by voice: where to look, how to match, and what the AI is told | Accepted |
 | [0068](0068-numbered-overlay.md) | The numbered overlay: a layer-shell helper process, numbers only | Accepted |
 | [0069](0069-editing-fallbacks.md) | Editing without the accessibility layer: the typed record, recipes and the clipboard round trip | Accepted |
+| [0070](0070-read-it-to-me.md) | Read it to me: highlighted text, the clipboard and the terminal, and asking the AI about them | Accepted |

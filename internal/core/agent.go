@@ -303,6 +303,9 @@ func (p *Pipeline) allTools() []plugins.Tool {
 	if p.notificationsOn() {
 		builtin = append(builtin, listNotificationsTool{p})
 	}
+	if p.readingAI() {
+		builtin = append(builtin, readSelectionTool{p})
+	}
 	for _, t := range builtin {
 		if !have[t.Spec().Name] {
 			all = append(all, t)

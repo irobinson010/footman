@@ -26,8 +26,8 @@ type FastRule struct {
 	// Name identifies the rule in events and logs.
 	Name string
 	// Permission is the level of what the rule does (design §29). Every
-	// built-in rule is Act, except forget and the rules that read the
-	// notification inbox aloud, which are Read.
+	// built-in rule is Act, except forget and the rules that read aloud (the
+	// notification inbox, highlighted text and the terminal), which are Read.
 	Permission plugins.Permission
 	// Match recognizes the command. It is nil for a rule that runs a Tool.
 	Match func(text string) (FastAction, bool)
@@ -240,7 +240,7 @@ func DefaultFastRules(sites map[string]string) []FastRule {
 	for k, v := range sites {
 		all[dictation.Norm(k)] = v
 	}
-	return []FastRule{ScrollStopRule(), NumbersOpenRule(), ClickReplyRule(), WindowsReplyRule(), FilesReplyRule(), EditReplyRule(), DictationRule(), FilesRule(), NumbersRule(), PressRule(), ScrollRule(), EditRule(), ClickRule(), OpenRule(all), VolumeRule(), MediaRule(), EditLooseRule(), EditFallbackRule(), WindowsRule(), ForgetRule(), NotificationOfferRule(), NotificationsRule(), NotificationsClearRule()}
+	return []FastRule{ScrollStopRule(), NumbersOpenRule(), ClickReplyRule(), WindowsReplyRule(), FilesReplyRule(), EditReplyRule(), DictationRule(), FilesRule(), NumbersRule(), PressRule(), ScrollRule(), EditRule(), ClickRule(), OpenRule(all), VolumeRule(), MediaRule(), EditLooseRule(), EditFallbackRule(), WindowsRule(), ForgetRule(), NotificationOfferRule(), ReadRule(), ReadAskRule(), NotificationsRule(), NotificationsClearRule()}
 }
 
 // fillers are words people start a command with that change nothing, as in

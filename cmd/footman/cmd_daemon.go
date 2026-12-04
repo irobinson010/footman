@@ -447,6 +447,7 @@ func runDaemon(ctx context.Context, o daemonOptions, logw io.Writer) (err error)
 			p.SetKeys(core.KeysConfig{Deny: c.Strings("keys.deny")})
 			p.SetHandsFree(handsFreeConfig(c))
 			p.SetFiles(filesConfig(c))
+			p.SetReading(readingConfig(c))
 			p.SetFollowUp(c.Bool("speech.followup.enabled"), followUpTimeout(c))
 			p.SetContext(contextTurns(c), contextTTL(c))
 			applyNotifications(c)
@@ -713,6 +714,7 @@ func pipelineConfig(cfg *config.Config) core.Config {
 		Keys:            core.KeysConfig{Deny: cfg.Strings("keys.deny")},
 		HandsFree:       handsFreeConfig(cfg),
 		Files:           filesConfig(cfg),
+		Reading:         readingConfig(cfg),
 		FollowUp:        cfg.Bool("speech.followup.enabled"),
 		FollowUpTimeout: followUpTimeout(cfg),
 		ContextTurns:    contextTurns(cfg),
@@ -735,6 +737,24 @@ func filesConfig(cfg *config.Config) core.FilesConfig {
 		fc.Timeout = d
 	}
 	return fc
+}
+
+// readingConfig maps the reading.* keys (ADR-0070) and whether the AI's
+// context policy (context.local for a local provider, else context.cloud) lets
+// it see highlighted and copied text. Secret-shaped strings are hidden from
+// what is spoken and from what the AI is given.
+func readingConfig(cfg *config.Config) core.ReadingConfig {
+	key := aiContextKey(cfg)
+	list := cfg.Strings(key)
+	return core.ReadingConfig{
+		MaxChars:      int(cfg.Int("reading.max_chars")),
+		TerminalLines: int(cfg.Int("reading.terminal_lines")),
+		AIMaxChars:    int(cfg.Int("reading.ai_max_chars")),
+		AISelection:   config.ContextAllows(list, "selection"),
+		AIClipboard:   config.ContextAllows(list, "clipboard"),
+		AIKey:         key,
+		Redact:        permissions.Redact,
+	}
 }
 
 // handsFreeConfig maps the handsfree.* keys for spoken text editing (ADR-0046,

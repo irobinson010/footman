@@ -111,6 +111,13 @@ type replyFlags struct {
 	// noFollowUp: do not open a follow-up window even if the reply ends in a
 	// question, because the question is someone else's words.
 	noFollowUp bool
+	// reading: the reply is text read aloud as it is (reading.go): it is not
+	// swapped for "mostly code, on screen" and not shown whole as a
+	// notification.
+	reading bool
+	// shown is what a reply notification shows instead of the reply, when
+	// set.
+	shown string
 }
 
 type replyFlagsKey struct{}

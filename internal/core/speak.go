@@ -550,6 +550,10 @@ type speaker struct {
 	streamedFinal bool
 	// shown is set when the whole reply is shown as a notification.
 	shown bool
+	// literal is set for text read aloud as it is (reading.go): a reply that
+	// is mostly code is spoken anyway, not swapped for a line saying it is on
+	// screen.
+	literal bool
 }
 
 func (p *Pipeline) newSpeaker(ctx context.Context, turn uint64) *speaker {
@@ -647,7 +651,7 @@ func (s *speaker) emit(chunks []string) {
 // mostly code or links is also shown as a notification.
 func (s *speaker) Finish() error {
 	s.Break()
-	if mostlyCode(s.raw, s.spoken) {
+	if !s.literal && mostlyCode(s.raw, s.spoken) {
 		select {
 		case s.sentences <- onScreenLine:
 		case <-s.ctx.Done():

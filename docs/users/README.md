@@ -26,6 +26,14 @@ Say "Alfred, replace brown with red" to edit the text in the field you are in (a
 
 Say "Alfred, show numbers" to put a small numbered badge on every button, link, tab and field of the window you are in, then say "click 7" (or just "7", or "number seven"; no wake word needed while the numbers are up). "Hide numbers" or "cancel" removes them; so does a 15 second wait (`handsfree.numbers_timeout`), switching windows, "stop", or any other command. It shows up to 99 badges (`handsfree.max_numbers`), nearest the cursor first, and never over password fields or other sensitive controls. The badges are only digits and you can click straight through them. A button named Send, Delete and the like still asks first, as when you click it by name. An element with no click action, such as some icon-only buttons, can only be clicked with a pointer, which Footman does not yet have on Linux; it tells you so. Needs screen control (below) and KDE Plasma. Details: [ADR-0068](../adr/0068-numbered-overlay.md).
 
+## Reading to you
+
+Highlight some text and say "Alfred, read this" (or "read the selection", "read what's highlighted", "read that out") and Footman reads it aloud, a sentence at a time; "Alfred, stop" cuts it off. If nothing is highlighted it says so. "Read the clipboard" or "read what I copied" reads what you copied; it is never read unless you ask. Escape codes, boxes and rules are skipped and a web address is read as "a link to" its site. A long text is read up to `reading.max_chars` (20000 characters), and Footman says how many words it left out.
+
+"Alfred, read the terminal" (or "read the last output", "what does the terminal say") reads what the last command printed, at most `reading.terminal_lines` lines (15), from the terminal that has focus. It needs screen control (below); without it, highlight the text and say "read this". "Read this" still answers a "Read it?" about a message while one is waiting.
+
+"Explain this", "summarize this" and "what does this error mean" send the highlighted text to the AI, but only once you allow the `selection` item in `context.cloud` or `context.local` (adding it asks for a click). Terminal text is never sent to the AI; highlight the part you want explained. Nothing it reads is logged. Details: [ADR-0070](../adr/0070-read-it-to-me.md).
+
 ## Turning on screen control
 
 Editing the text in an app ("replace brown with red") and, later, clicking things by name need Footman to see what is in other apps. On Linux that goes through the desktop's accessibility service (AT-SPI). It is **off by default**.

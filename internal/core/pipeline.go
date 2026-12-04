@@ -198,6 +198,9 @@ type Config struct {
 	HandsFree HandsFreeConfig
 	// Files is the file search settings (config files.*); see SetFiles.
 	Files FilesConfig
+	// Reading is the settings of reading text aloud (config reading.*);
+	// see SetReading.
+	Reading ReadingConfig
 	// FocusTimeout, FocusSettle and FocusPoll time how a new note's window
 	// is waited for (defaults DefaultFocusTimeout, DefaultFocusSettle and
 	// DefaultFocusPoll). A negative FocusSettle means no pause.
@@ -953,7 +956,14 @@ func (p *Pipeline) command(ctx context.Context, id uint64, text string, ended ti
 		}
 		return handler, err
 	}
-	rerr := p.reply(ctx, id, reply)
+	shown := reply
+	if flags.shown != "" {
+		shown = flags.shown
+	}
+	if flags.reading && sp != nil {
+		sp.shown, sp.literal = true, true
+	}
+	rerr := p.replyShown(ctx, id, reply, shown)
 	if rerr == nil && ctx.Err() == nil && !flags.noFollowUp {
 		if p.armContextFollowUp(ctx, before) {
 			// A candidate list or question is open: listen for what it
@@ -1085,18 +1095,17 @@ func (s *ackStream) Recv() (audio.Frame, error) {
 	return f, err
 }
 
-// reply speaks text in the persona's voice and also shows it as a
+// replyShown speaks text in the persona's voice and also shows shown as a
 // notification (replies.notify), or only shows it when the reply policy,
 // quiet mode or quiet hours say not to speak. A reply the AI streamed has
 // mostly been spoken already; this waits for the rest.
-func (p *Pipeline) reply(ctx context.Context, id uint64, text string) error {
-	return p.replyShown(ctx, id, text, text)
-}
-
-// replyShown is reply with a different text for the notification.
 func (p *Pipeline) replyShown(ctx context.Context, id uint64, text, shown string) error {
 	p.setState(id, Replying)
-	bus.Publish(p.d.Bus, Replied, Reply{Turn: id, Text: text})
+	logged := text
+	if f, _ := ctx.Value(replyFlagsKey{}).(*replyFlags); f != nil && f.private {
+		logged = privateNote // personal text is spoken, never put on the bus (ADR-0054, ADR-0070)
+	}
+	bus.Publish(p.d.Bus, Replied, Reply{Turn: id, Text: logged})
 	sp := speakerFrom(ctx)
 	if sp == nil || p.notifyReplies() {
 		// The notification outlives the turn.
