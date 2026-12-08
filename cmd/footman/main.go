@@ -20,6 +20,11 @@ import (
 // version is injected at build time with -ldflags "-X main.version=...".
 var version = "dev"
 
+// sourceDir is the source checkout a local build was made from (set by the
+// Makefile), so the installed service, which runs from elsewhere, still finds
+// the first-party plugins folder in it. Empty in release builds.
+var sourceDir = ""
+
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	code := run(ctx, os.Args[1:], os.Stdout, os.Stderr)

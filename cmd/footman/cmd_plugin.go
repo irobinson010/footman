@@ -141,7 +141,8 @@ func cmdPlugin(ctx context.Context, args []string, stdout, stderr io.Writer) int
 
 // pluginDirs is where first-party plugins are looked for: $FOOTMAN_PLUGINS_DIR,
 // then a plugins folder next to the program or above it (a source checkout's
-// bin/ folder), then one in or above the current folder.
+// bin/ folder), then one in or above the current folder, then the checkout a
+// local build was made from (sourceDir).
 func pluginDirs() []string {
 	var starts []string
 	if exe, err := executable(); err == nil {
@@ -149,6 +150,9 @@ func pluginDirs() []string {
 	}
 	if wd, err := os.Getwd(); err == nil {
 		starts = append(starts, wd)
+	}
+	if sourceDir != "" {
+		starts = append(starts, sourceDir) // a local build's checkout
 	}
 	dirs := install.FirstPartyDirs(starts...)
 	if d := os.Getenv("FOOTMAN_PLUGINS_DIR"); d != "" {

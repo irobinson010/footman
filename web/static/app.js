@@ -366,7 +366,7 @@
       h('h3', null, 'Installed'),
       installed.length ? installed.map(card) : h('p', { class: 'muted' }, 'No plugins are installed.'),
       h('h3', null, 'You can install'),
-      available.length ? available.map(card) : h('p', { class: 'muted' }, 'Nothing else came with this Footman. To install a plugin from a folder, run ', h('code', null, 'footman plugin install ./path/to/plugin'), ' in a terminal.'));
+      available.length ? available.map(card) : h('p', { class: 'muted' }, 'No plugins to install were found. Plugins come in the plugins folder of Footman\'s source; set FOOTMAN_PLUGINS_DIR to that folder for the service, or run ', h('code', null, 'footman plugin install ./path/to/plugin'), ' in a terminal.'));
   }
 
   // installFlow shows what a plugin will do and asks for its settings, then
