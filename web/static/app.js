@@ -93,6 +93,21 @@
     }
   }
 
+  // A plugin change only takes effect when Footman starts, so it restarts
+  // straight away when it can, rather than leaving a banner to be missed.
+  async function applyPluginChange(list) {
+    noteRestart(list);
+    if (!state.canRestart || !Array.isArray(list) || !list.length) return;
+    try {
+      await api('POST', '/api/restart', { confirm: true });
+      fill(banner, h('span', null, 'Restarting Footman to load the change… this page reconnects by itself.'));
+      banner.hidden = false;
+      waitForDaemon();
+    } catch (e) {
+      fill(banner, h('span', { class: 'bad' }, 'Could not restart: ' + e.message));
+    }
+  }
+
   function waitForDaemon() {
     let tries = 0;
     const t = setInterval(async () => {
@@ -313,9 +328,9 @@
       ev.target.disabled = true;
       try {
         const r = await api('POST', path, body || {});
-        noteRestart(r.restart_needed);
         msg.className = 'status-line good';
         msg.textContent = r.message || label;
+        await applyPluginChange(r.restart_needed);
         await reload();
       } catch (e) { msg.className = 'status-line bad'; msg.textContent = e.message; ev.target.disabled = false; }
     };
@@ -352,7 +367,7 @@
       if (!ok) return;
       try {
         const r = await api('POST', '/api/plugins/' + p.id + '/remove', { confirm: true, delete_data: dataBox.checked });
-        noteRestart(r.restart_needed);
+        await applyPluginChange(r.restart_needed);
         reload();
       } catch (e) { msg.className = 'status-line bad'; msg.textContent = e.message; }
     }
@@ -454,8 +469,8 @@
             status.textContent = 'Working… (this can take a few minutes)';
           } else if (j.state === 'done') {
             status.className = 'status-line good';
-            status.textContent = j.message || 'Done.';
-            api('GET', '/api/status').then((s) => noteRestart(s.restart_needed)).catch(() => {});
+            status.textContent = (j.message || 'Done.') + (state.canRestart ? ' Footman restarts now to switch it on.' : '');
+            api('GET', '/api/status').then((s) => applyPluginChange(s.restart_needed)).catch(() => {});
             return finish();
           } else {
             status.className = 'status-line bad';

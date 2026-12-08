@@ -8,12 +8,14 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
 
 	"golang.org/x/term"
 
+	coreinstall "github.com/irobinson010/footman/internal/install"
 	"github.com/irobinson010/footman/internal/plugins/install"
 )
 
@@ -35,7 +37,8 @@ Commands:
   disable <name>       switch a plugin off, keeping its files
   remove <name>        uninstall a plugin
 
-A change takes effect when Footman restarts.
+A change takes effect when Footman restarts; when it runs as a service it is
+restarted for you.
 Run ` + "`footman plugin <command> -h`" + ` for a command's options.
 `
 
@@ -105,6 +108,8 @@ func cmdPlugin(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	if runtime.GOOS == "linux" {
 		ins.RestartHint = "systemctl --user restart footman"
 	}
+	restarts := sub != "list" && serviceActive(ctx)
+	ins.Restarts = restarts
 	if f, ok := stdout.(*os.File); ok && term.IsTerminal(int(f.Fd())) {
 		ins.Terminal = true
 	}
@@ -132,6 +137,12 @@ func cmdPlugin(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	}
 	switch {
 	case runErr == nil:
+		if restarts {
+			// A plugin change takes effect when Footman starts.
+			if err := restartService(ctx); err != nil {
+				_, _ = fmt.Fprintf(stderr, "Could not restart Footman (%v); run: %s\n", err, ins.RestartHint)
+			}
+		}
 		return 0
 	case errors.Is(runErr, install.ErrDeclined):
 		return 1
@@ -199,4 +210,19 @@ func printPlugins(ins *install.Installer, w io.Writer) error {
 	section("You can install:", true)
 	_, _ = fmt.Fprintln(w, "\nInstall one with: footman plugin install <name>")
 	return nil
+}
+
+// serviceActive reports whether Footman runs as the systemd user service, the
+// one a plugin command can restart. It is a variable so tests can stub it.
+var serviceActive = func(ctx context.Context) bool {
+	if runtime.GOOS != "linux" {
+		return false
+	}
+	return exec.CommandContext(ctx, "systemctl", "--user", "--quiet", "is-active", coreinstall.ServiceName).Run() == nil
+}
+
+// restartService restarts the systemd user service. It is a variable so
+// tests can stub it.
+var restartService = func(ctx context.Context) error {
+	return exec.CommandContext(ctx, "systemctl", "--user", "restart", coreinstall.ServiceName).Run()
 }

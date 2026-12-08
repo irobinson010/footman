@@ -1,6 +1,8 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,6 +16,9 @@ import (
 // whose command is this binary and --testplugin speaks MCP.
 func TestMain(m *testing.M) {
 	testplugin.RunIfChild()
+	// Tests never see or restart the owner's real service.
+	serviceActive = func(context.Context) bool { return false }
+	restartService = func(context.Context) error { return errors.New("tests do not restart services") }
 	os.Exit(m.Run())
 }
 
@@ -146,5 +151,33 @@ func TestPluginCommandUsage(t *testing.T) {
 	}
 	if !strings.Contains(usage(), "plugin") {
 		t.Error("the help does not list the plugin command")
+	}
+}
+
+// A plugin change restarts the running service, so the change takes effect
+// without the user doing it; list does not.
+func TestPluginCommandRestartsTheService(t *testing.T) {
+	installEnv(t, "")
+	t.Setenv("FOOTMAN_PLUGINS_DIR", pluginsFolder(t))
+	t.Setenv("GORACE", "atexit_sleep_ms=0")
+	oldActive, oldRestart := serviceActive, restartService
+	t.Cleanup(func() { serviceActive, restartService = oldActive, oldRestart })
+	restarted := 0
+	serviceActive = func(context.Context) bool { return true }
+	restartService = func(context.Context) error { restarted++; return nil }
+
+	if code, out, errs := runCmd("plugin", "list"); code != 0 || restarted != 0 {
+		t.Fatalf("list = %d, restarted %d times\n%s%s", code, restarted, out, errs)
+	}
+	stdin = strings.NewReader("y\nmail.example.com\n")
+	code, out, errs := runCmd("plugin", "install", "mail")
+	if code != 0 || restarted != 1 {
+		t.Fatalf("install = %d, restarted %d times\n%s%s", code, restarted, out, errs)
+	}
+	if !strings.Contains(out, "Footman restarts now") || strings.Contains(out, "systemctl --user restart") {
+		t.Errorf("install output should say Footman restarts, not ask the user to:\n%s", out)
+	}
+	if code, _, errs = runCmd("plugin", "disable", "mail"); code != 0 || restarted != 2 {
+		t.Errorf("disable = %d, restarted %d times: %s", code, restarted, errs)
 	}
 }

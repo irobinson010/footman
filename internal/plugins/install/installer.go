@@ -55,6 +55,9 @@ type Installer struct {
 	// RestartHint tells the user how to restart Footman, such as
 	// "systemctl --user restart footman". Empty says "restart Footman".
 	RestartHint string
+	// Restarts is true when the caller restarts Footman itself after a
+	// change, so the user is not told to.
+	Restarts bool
 
 	Fetcher *Fetcher
 	Checker Checker
@@ -126,6 +129,9 @@ func (i *Installer) searchPath() string {
 }
 
 func (i *Installer) restartLine() string {
+	if i.Restarts {
+		return "Footman restarts now so it can use it."
+	}
 	if i.RestartHint != "" {
 		return "Restart Footman so it can use it: " + i.RestartHint
 	}
