@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"io"
+	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -257,7 +259,10 @@ func TestStopMidReply(t *testing.T) {
 		t.Errorf("Submit = %v, want context.Canceled", err)
 	}
 	close(gate)
-	equal(t, "spoken", spoken(r.tts), []string{"Once upon a time."})
+	// The stop notice (ADR-0073) is spoken in the background and may or may
+	// not have started yet; what matters is that the reply went no further.
+	got := slices.DeleteFunc(spoken(r.tts), func(s string) bool { return strings.HasPrefix(s, "Stopped.") })
+	equal(t, "spoken", got, []string{"Once upon a time."})
 	if got := r.p.State(); got != core.Idle {
 		t.Errorf("state %v, want idle", got)
 	}
