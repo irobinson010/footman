@@ -43,7 +43,7 @@ func (c *account) from() mail.Address {
 // usable says why the account cannot be used, in words for the AI.
 func (c *account) usable() error {
 	if c.err != nil {
-		return fmt.Errorf("the email account %q is not set up: %v", c.name, c.err)
+		return fmt.Errorf("the email account %q is not set up: %w", c.name, c.err)
 	}
 	return nil
 }

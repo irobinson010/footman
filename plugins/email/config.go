@@ -204,7 +204,7 @@ func loadAccounts(first Config, getenv func(string) string) []Account {
 			a.Slug += fmt.Sprintf("-%d", n) // ids stay unambiguous; the account is unusable anyway
 		}
 		if a.Err == nil {
-			if err := a.Config.check(); err != nil {
+			if err := a.check(); err != nil {
 				a.Err = fmt.Errorf("the account %q cannot be used: %w", label, err)
 			}
 		}

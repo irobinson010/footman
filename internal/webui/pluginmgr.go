@@ -10,7 +10,6 @@ import (
 	"io"
 	"path/filepath"
 	"runtime"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -147,15 +146,6 @@ func (m *PluginManager) view(ctx context.Context, man *manifest.Manifest, state 
 		v.Missing = append(v.Missing, install.MissingSettings(ctx, man, st)...)
 	}
 	return v
-}
-
-func sortedConfigKeys(man *manifest.Manifest) []string {
-	keys := make([]string, 0, len(man.Config))
-	for k := range man.Config {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	return keys
 }
 
 func firstNonEmpty(s ...string) string {
