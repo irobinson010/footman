@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -27,16 +28,72 @@ func normalizePassword(p string) string {
 	return p
 }
 
-// runSetup is the `setup` command: it tests the sign-in for reading and for
-// sending, in plain words, and returns nil only when both work. It never
-// sends a message.
-func runSetup(ctx context.Context, cfg Config, det *detector, tlsCfg *tls.Config, out io.Writer) error {
+// runSetup is the `setup` command: for every account it tests the sign-in
+// for reading and for sending, in plain words, and returns nil only when
+// every account works. A failing account does not hide the others: each
+// one is tested and reported. It never sends a message.
+func runSetup(ctx context.Context, accts []Account, det *detector, tlsCfg *tls.Config, out io.Writer) error {
 	say := func(format string, a ...any) { _, _ = fmt.Fprintf(out, format+"\n", a...) }
-	say("Checking your email settings.")
+	if len(accts) == 1 {
+		say("Checking your email settings.")
+		if !setupAccount(ctx, accts[0], det, tlsCfg, out) {
+			return errSetupFailed
+		}
+		say("")
+		say("All set. Try saying: \"do I have any new email?\"")
+		return nil
+	}
+	say("Checking your email settings for %d accounts.", len(accts))
+	var failed []string
+	for _, a := range accts {
+		say("")
+		say("=== Account %q (%s) ===", a.Name, firstNonEmpty(a.Address, "no address"))
+		if !setupAccount(ctx, a, det, tlsCfg, out) {
+			failed = append(failed, a.Name)
+		}
+	}
+	say("")
+	say("Summary")
+	for _, a := range accts {
+		if slices.Contains(failed, a.Name) {
+			say("  %s: NOT ready", a.Name)
+		} else {
+			say("  %s: ready for reading and sending", a.Name)
+		}
+	}
+	if len(failed) > 0 {
+		say("")
+		say("Not every account is ready: %s. Fix the problems above and run the setup again. The accounts that are ready work already.", strings.Join(failed, ", "))
+		return errSetupFailed
+	}
+	say("")
+	say("All set. Try saying: \"do I have any new email?\"")
+	return nil
+}
+
+func firstNonEmpty(s ...string) string {
+	for _, x := range s {
+		if x != "" {
+			return x
+		}
+	}
+	return ""
+}
+
+// setupAccount tests one account and reports whether it is ready. It prints
+// the account's own steps; the closing line is the caller's.
+func setupAccount(ctx context.Context, acct Account, det *detector, tlsCfg *tls.Config, out io.Writer) bool {
+	say := func(format string, a ...any) { _, _ = fmt.Fprintf(out, format+"\n", a...) }
+	cfg := acct.Config
+	if acct.Err != nil {
+		say("")
+		say("Problem: %v.", acct.Err)
+		return false
+	}
 	if err := cfg.check(); err != nil {
 		say("")
 		say("Problem: %v.", err)
-		return errSetupFailed
+		return false
 	}
 	cfg.Password = normalizePassword(cfg.Password)
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
@@ -51,7 +108,7 @@ func runSetup(ctx context.Context, cfg Config, det *detector, tlsCfg *tls.Config
 		say("Footman could not find the mail servers for %s on its own.", cfg.domain())
 		say("Ask your email provider (or look in its help pages) for the \"IMAP\" and \"SMTP\" server names,")
 		say("then set imap_host and smtp_host in the plugin's settings. The ports are usually 993 and 587 (or 465).")
-		return errSetupFailed
+		return false
 	}
 	say("")
 	say("1. Mail servers (from %s)", srv.Source)
@@ -83,13 +140,19 @@ func runSetup(ctx context.Context, cfg Config, det *detector, tlsCfg *tls.Config
 		say("   OK")
 	}
 
-	say("")
 	if failed {
-		say("The email plugin is not ready. Fix the problem above and run the setup again.")
-		return errSetupFailed
+		say("")
+		say("The email plugin is not ready%s. Fix the problem above and run the setup again.", forAccount(acct))
+		return false
 	}
-	say("All set. Try saying: \"do I have any new email?\"")
-	return nil
+	return true
+}
+
+func forAccount(a Account) string {
+	if a.Slug == mainAccountName && a.Name == mainAccountName {
+		return ""
+	}
+	return " for the " + a.Name + " account"
 }
 
 // explain says in plain words what went wrong and what to do about it.

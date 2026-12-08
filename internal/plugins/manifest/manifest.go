@@ -109,6 +109,52 @@ type ConfigKey struct {
 	// key name.
 	Prompt  string `toml:"prompt"`
 	Default any    `toml:"default"`
+	// Offer makes the install flow ask for a key that is not required.
+	// The answer may be empty, which leaves the key unset.
+	Offer bool `toml:"offer"`
+	// Needs names another key of the same plugin. The install flow asks
+	// for this key only once that key has a value, and then the answer is
+	// required. It lets a plugin offer an optional group (a second
+	// account: a name, then its address and password) without asking
+	// for the rest when the first is skipped. It implies Offer.
+	Needs string `toml:"needs"`
+}
+
+// Asked reports whether the install flow and the settings page ask for the
+// key.
+func (k ConfigKey) Asked() bool { return k.Required || k.Offer || k.Needs != "" }
+
+// AskedKeys lists the keys the install flow asks for, in the order it asks:
+// the required ones first, then the offered ones, each key followed by the
+// keys that need it. Names are sorted within those groups.
+func (m *Manifest) AskedKeys() []string {
+	var names []string
+	for k := range m.Config {
+		names = append(names, k)
+	}
+	slices.Sort(names)
+	var out []string
+	add := func(first bool) {
+		var visit func(k string)
+		visit = func(k string) {
+			out = append(out, k)
+			for _, d := range names {
+				if m.Config[d].Needs == k && m.Config[d].Asked() {
+					visit(d)
+				}
+			}
+		}
+		for _, k := range names {
+			spec := m.Config[k]
+			if !spec.Asked() || spec.Needs != "" || spec.Required != first {
+				continue
+			}
+			visit(k)
+		}
+	}
+	add(true)
+	add(false)
+	return out
 }
 
 // Requirement is an external program the plugin needs (ADR-0056).
@@ -300,6 +346,19 @@ func (m *Manifest) validate(src []byte) error {
 		}
 		if k.Type == "secret" && k.Default != nil {
 			return fail(name, "[config].%s: a secret cannot have a default", name)
+		}
+		if k.Needs != "" {
+			gate, found := m.Config[k.Needs]
+			switch {
+			case !found || k.Needs == name:
+				return fail(name, "[config].%s: needs %q, which is not another key of [config]", name, k.Needs)
+			case gate.Needs != "":
+				return fail(name, "[config].%s: needs %q, which itself needs another key (one level only)", name, k.Needs)
+			case gate.Type == "secret" || gate.Required:
+				return fail(name, "[config].%s: needs %q, which must be an optional, non-secret key", name, k.Needs)
+			case k.Required:
+				return fail(name, "[config].%s: a key that needs another cannot also be required", name)
+			}
 		}
 	}
 	if err := m.validateRequires(fail); err != nil {

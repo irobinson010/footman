@@ -402,7 +402,7 @@
         input = h('input', { type: 'text', id, autocomplete: 'off', spellcheck: 'false', placeholder: s.has_value ? 'Stored. Leave blank to keep it.' : (s.default !== undefined ? String(s.default) : '') });
       }
       fields[s.key] = { spec: s, input };
-      settingsBox.append(h('label', { for: id }, s.label + (s.type === 'secret' ? ' (goes to your keychain)' : '')), input);
+      settingsBox.append(h('label', { for: id }, s.label + (s.type === 'secret' ? ' (goes to your keychain)' : '') + (s.optional ? ' (optional)' : '') + (s.needs ? ' (only with the name above)' : '')), input);
       if (s.type === 'string-list') settingsBox.append(h('div', { class: 'small muted' }, 'Separate items with commas.'));
     }
     const missing = new Set(pv.missing || []);

@@ -212,25 +212,34 @@ func (a *Asker) AskSettings(ctx context.Context, man *manifest.Manifest, st Stor
 	}
 	table := cfg.Plugin(id)
 	var stored []string
-	for _, key := range sortedKeys(man.Config) {
+	// have records which keys have a value, so a key that needs another is
+	// asked only once that one is set (an optional group such as a second
+	// email account).
+	have := map[string]bool{}
+	for _, key := range man.AskedKeys() {
 		spec := man.Config[key]
-		if !spec.Required {
+		if spec.Needs != "" && !have[spec.Needs] {
 			continue
 		}
+		optional := !spec.Required && spec.Needs == ""
 		label := firstNonEmpty(spec.Prompt, spec.Description, key)
 		if spec.Type == "secret" {
 			name := SecretName(id, key)
-			_, have := st.Secrets.Get(ctx, name)
-			hasValue := have == nil
-			val, err := a.askSecret(label, hasValue)
+			_, got := st.Secrets.Get(ctx, name)
+			hasValue := got == nil
+			val, err := a.askSecret(label, hasValue, optional)
 			if err != nil {
 				return stored, err
+			}
+			if val == "" && !hasValue {
+				continue // offered and skipped
 			}
 			if val != "" {
 				if err := st.Secrets.Set(ctx, name, val); err != nil {
 					return stored, fmt.Errorf("store %q in the keychain: %w", key, err)
 				}
 			}
+			have[key] = true
 			stored = append(stored, name)
 			if err := st.setConfig("plugins."+id+"."+key, "keychain:"+name); err != nil {
 				return stored, err
@@ -243,10 +252,14 @@ func (a *Asker) AskSettings(ctx context.Context, man *manifest.Manifest, st Stor
 		} else if spec.Default != nil {
 			cur, _ = formatValue(spec.Type, spec.Default)
 		}
-		val, err := a.askValue(label, spec.Type, cur)
+		val, err := a.askValue(label, spec.Type, cur, optional)
 		if err != nil {
 			return stored, err
 		}
+		if val == nil {
+			continue // offered and skipped
+		}
+		have[key] = true
 		if err := st.setConfig("plugins."+id+"."+key, val); err != nil {
 			return stored, err
 		}
@@ -275,10 +288,12 @@ func (a *Asker) readLine() (string, error) {
 }
 
 // askSecret asks until it gets a value (or, when one is stored, Enter).
-func (a *Asker) askSecret(label string, have bool) (string, error) {
+func (a *Asker) askSecret(label string, have, optional bool) (string, error) {
 	for {
 		if have {
 			_, _ = fmt.Fprintf(a.Out, "%s (already stored; press Enter to keep it): ", label)
+		} else if optional {
+			_, _ = fmt.Fprintf(a.Out, "%s (optional, press Enter to skip; typing is hidden): ", label)
 		} else {
 			_, _ = fmt.Fprintf(a.Out, "%s (typing is hidden): ", label)
 		}
@@ -294,10 +309,13 @@ func (a *Asker) askSecret(label string, have bool) (string, error) {
 			v, err = a.readLine()
 		}
 		if err != nil {
+			if optional && errors.Is(err, ErrNoInput) {
+				return "", nil // piped input that ends before an optional question skips it
+			}
 			return "", err
 		}
 		v = strings.TrimSpace(v)
-		if v != "" || have {
+		if v != "" || have || optional {
 			return v, nil
 		}
 		_, _ = fmt.Fprintln(a.Out, "  This one is needed.")
@@ -305,8 +323,8 @@ func (a *Asker) askSecret(label string, have bool) (string, error) {
 }
 
 // askValue asks until the answer fits the type. cur is offered as the
-// default.
-func (a *Asker) askValue(label, typ, cur string) (any, error) {
+// default. An optional question may be left empty, which returns nil.
+func (a *Asker) askValue(label, typ, cur string, optional bool) (any, error) {
 	hint := ""
 	switch typ {
 	case "bool":
@@ -323,15 +341,23 @@ func (a *Asker) askValue(label, typ, cur string) (any, error) {
 	for {
 		if cur != "" {
 			_, _ = fmt.Fprintf(a.Out, "%s%s [%s]: ", label, hint, cur)
+		} else if optional {
+			_, _ = fmt.Fprintf(a.Out, "%s%s (optional, press Enter to skip): ", label, hint)
 		} else {
 			_, _ = fmt.Fprintf(a.Out, "%s%s: ", label, hint)
 		}
 		line, err := a.readLine()
 		if err != nil {
+			if optional && errors.Is(err, ErrNoInput) {
+				return nil, nil // piped input that ends before an optional question skips it
+			}
 			return nil, err
 		}
 		if line == "" {
 			line = cur
+		}
+		if line == "" && optional {
+			return nil, nil
 		}
 		if line == "" {
 			_, _ = fmt.Fprintln(a.Out, "  This one is needed.")

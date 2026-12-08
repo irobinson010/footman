@@ -160,7 +160,7 @@ func (s *server) listTools() []map[string]any {
 		if !t.ReadOnly {
 			ann["destructiveHint"] = false
 		}
-		out = append(out, map[string]any{"name": t.Name, "description": t.Description, "inputSchema": t.Schema, "annotations": ann})
+		out = append(out, map[string]any{"name": t.Name, "description": t.Description + s.app.accountNote(), "inputSchema": t.Schema, "annotations": ann})
 	}
 	return out
 }

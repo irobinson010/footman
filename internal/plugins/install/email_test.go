@@ -49,3 +49,56 @@ func TestRealEmailManifestInstallsThroughTheSettingsFlow(t *testing.T) {
 		t.Errorf("env = %v", got)
 	}
 }
+
+// A second and third email account go through the same flow: each is asked
+// for by its name first, its address and password only when it has a name,
+// and the passwords land in the keychain under their own names (ADR-0074).
+func TestRealEmailManifestAsksForExtraAccountsOneStepAtATime(t *testing.T) {
+	man, _, err := manifest.Load("../../../plugins/email")
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := newStore(t)
+	var out strings.Builder
+	// address, password, first account's name (skipped), second account:
+	// name, address, password; third account: skipped; fourth: skipped.
+	in := "sam@example.com\nmain-pass\n\nwork\nsam@work.example.com\nwork-pass\n\n\n"
+	a := &Asker{In: bufio.NewReader(strings.NewReader(in)), Out: &out}
+	stored, err := a.AskSettings(context.Background(), man, st)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out.String())
+	}
+	if strings.Contains(out.String(), "work-pass") || strings.Contains(out.String(), "main-pass") {
+		t.Error("a password was echoed")
+	}
+	if strings.Contains(out.String(), "Email address of the third") || strings.Contains(out.String(), "Email address of the fourth") {
+		t.Errorf("a skipped account asked for its address:\n%s", out.String())
+	}
+	if len(stored) != 2 {
+		t.Errorf("stored %v", stored)
+	}
+	cfg, err := config.Load(st.ConfigPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	env, err := ConfigEnv(context.Background(), man, cfg.Plugin("email"), st.Secrets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := envMap(env)
+	want := map[string]string{
+		"FOOTMAN_CONFIG_ADDRESS": "sam@example.com", "FOOTMAN_CONFIG_PASSWORD": "main-pass",
+		"FOOTMAN_CONFIG_ACCOUNT2_NAME": "work", "FOOTMAN_CONFIG_ACCOUNT2_ADDRESS": "sam@work.example.com", "FOOTMAN_CONFIG_ACCOUNT2_PASSWORD": "work-pass",
+	}
+	if len(got) != len(want) {
+		t.Errorf("env = %v", got)
+	}
+	for k, v := range want {
+		if got[k] != v {
+			t.Errorf("%s = %q, want %q", k, got[k], v)
+		}
+	}
+	if got["FOOTMAN_CONFIG_ACCOUNT3_NAME"] != "" {
+		t.Errorf("a skipped account has settings: %v", got)
+	}
+}

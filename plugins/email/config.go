@@ -117,3 +117,99 @@ func isLoopback(host string) bool {
 	ip := net.ParseIP(host)
 	return ip != nil && ip.IsLoopback()
 }
+
+// ---- several accounts (ADR-0074) ----
+
+const (
+	// mainAccountName is what the first account is called unless the owner
+	// gives it a name (account1_name).
+	mainAccountName = "main"
+	// maxAccounts is the main account and up to three more, in the numbered
+	// settings account2_*, account3_* and account4_*.
+	maxAccounts = 4
+)
+
+// accountKeys are the settings of an extra account, after "accountN_".
+var accountKeys = []string{"name", "address", "password", "display_name", "username", "imap_host", "imap_port", "smtp_host", "smtp_port"}
+
+// Account is one mailbox the owner has set up: a short name to say aloud
+// ("work") and the settings that sign in to it. The first account is the
+// main one: it is used when the owner names none.
+type Account struct {
+	Name string
+	Slug string // the name as it appears inside message ids: "work", "second-gmail"
+	Config
+	// Err is why this account cannot be used (an address without a
+	// password, a name used twice). The other accounts still work.
+	Err error
+}
+
+// accountSlug turns a name into one word for message ids, or "" if nothing
+// is left of it.
+func accountSlug(name string) string {
+	return strings.ReplaceAll(normalize(name), " ", "-")
+}
+
+// loadAccounts returns the main account (first) and every extra account the
+// owner set up. getenv reads FOOTMAN_CONFIG_* names. An owner with one
+// address and one password gets exactly one account named "main".
+func loadAccounts(first Config, getenv func(string) string) []Account {
+	env := func(key string) string { return strings.TrimSpace(getenv(configEnv(key))) }
+	name := env("account1_name")
+	if name == "" {
+		name = mainAccountName
+	}
+	main := Account{Name: name, Slug: accountSlug(name), Config: first}
+	if main.Slug == "" {
+		main.Name, main.Slug = mainAccountName, mainAccountName
+	}
+	accts := []Account{main}
+	used := map[string]string{main.Slug: main.Name}
+	for n := 2; n <= maxAccounts; n++ {
+		key := func(k string) string { return fmt.Sprintf("account%d_%s", n, k) }
+		given := false
+		for _, k := range accountKeys {
+			if env(key(k)) != "" {
+				given = true
+			}
+		}
+		if !given {
+			continue
+		}
+		a := Account{Name: env(key("name"))}
+		a.Slug = accountSlug(a.Name)
+		a.Address, a.Username, a.DisplayName = env(key("address")), env(key("username")), env(key("display_name"))
+		a.Password = normalizePassword(getenv(configEnv(key("password"))))
+		a.IMAPHost, a.SMTPHost = env(key("imap_host")), env(key("smtp_host"))
+		a.InsecureLoopback = first.InsecureLoopback
+		var perr error
+		if a.IMAPPort, perr = parsePort(key("imap_port"), env(key("imap_port"))); perr != nil {
+			a.Err = perr
+		}
+		if a.SMTPPort, perr = parsePort(key("smtp_port"), env(key("smtp_port"))); perr != nil && a.Err == nil {
+			a.Err = perr
+		}
+		label := a.Name
+		switch {
+		case a.Slug == "":
+			label = fmt.Sprintf("account %d", n)
+			a.Name, a.Slug = label, fmt.Sprintf("account-%d", n)
+			if a.Err == nil {
+				a.Err = fmt.Errorf("%s has settings but no name. Give it a short name such as \"work\" (account%d_name)", label, n)
+			}
+		case used[a.Slug] != "":
+			if a.Err == nil {
+				a.Err = fmt.Errorf("the name %q is already used by the account %q. Give each account its own name", a.Name, used[a.Slug])
+			}
+			a.Slug += fmt.Sprintf("-%d", n) // ids stay unambiguous; the account is unusable anyway
+		}
+		if a.Err == nil {
+			if err := a.Config.check(); err != nil {
+				a.Err = fmt.Errorf("the account %q cannot be used: %w", label, err)
+			}
+		}
+		used[a.Slug] = a.Name
+		accts = append(accts, a)
+	}
+	return accts
+}

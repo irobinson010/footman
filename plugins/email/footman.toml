@@ -71,6 +71,146 @@ description = "Outgoing mail (SMTP) server, only if it cannot be found from your
 type = "int"
 description = "SMTP port, usually 587 or 465 (optional)"
 
+# More mailboxes (ADR-0074). The manifest has no list type, so the extra
+# accounts are numbered slots: account1_name names the first account (it is
+# called "main" when left out) and account2_* to account4_* are three more.
+# Each slot is asked for one step at a time: the name first, then its address
+# and password only if a name was given. The password of each is a secret kept
+# in the keychain like the first. The servers are found from each address; the
+# settings after the password (display name, login name, servers, ports) are
+# not asked for and can be set in the plugin's section of the config file.
+[config.account1_name]
+type = "string"
+offer = true
+prompt = "A short name for this first account, such as personal (optional; it is called main if you skip this)"
+description = "A short name for the first account, such as personal. Used when you say which account (optional; default main)"
+
+[config.account2_name]
+type = "string"
+offer = true
+prompt = "Add a second email account? Give it a short name such as work (optional; press Enter to skip)"
+description = "A short name for the second account, such as work. Leave blank for no second account"
+
+[config.account2_address]
+type = "string"
+needs = "account2_name"
+prompt = "Email address of the second account"
+description = "Email address of the second account"
+
+[config.account2_password]
+type = "secret"
+needs = "account2_name"
+prompt = "App password for the second account"
+description = "App password or mailbox password of the second account"
+
+[config.account2_display_name]
+type = "string"
+description = "The name people see on mail you send from the second account (optional)"
+
+[config.account2_username]
+type = "string"
+description = "Login name of the second account, only if it is not its address (optional)"
+
+[config.account2_imap_host]
+type = "string"
+description = "Incoming (IMAP) server of the second account, only if it cannot be found (optional)"
+
+[config.account2_smtp_host]
+type = "string"
+description = "Outgoing (SMTP) server of the second account, only if it cannot be found (optional)"
+
+[config.account2_imap_port]
+type = "int"
+description = "IMAP port of the second account, usually 993 (optional)"
+
+[config.account2_smtp_port]
+type = "int"
+description = "SMTP port of the second account, usually 587 or 465 (optional)"
+
+[config.account3_name]
+type = "string"
+offer = true
+prompt = "Add a third email account? Give it a short name such as work (optional; press Enter to skip)"
+description = "A short name for the third account, such as work. Leave blank for no third account"
+
+[config.account3_address]
+type = "string"
+needs = "account3_name"
+prompt = "Email address of the third account"
+description = "Email address of the third account"
+
+[config.account3_password]
+type = "secret"
+needs = "account3_name"
+prompt = "App password for the third account"
+description = "App password or mailbox password of the third account"
+
+[config.account3_display_name]
+type = "string"
+description = "The name people see on mail you send from the third account (optional)"
+
+[config.account3_username]
+type = "string"
+description = "Login name of the third account, only if it is not its address (optional)"
+
+[config.account3_imap_host]
+type = "string"
+description = "Incoming (IMAP) server of the third account, only if it cannot be found (optional)"
+
+[config.account3_smtp_host]
+type = "string"
+description = "Outgoing (SMTP) server of the third account, only if it cannot be found (optional)"
+
+[config.account3_imap_port]
+type = "int"
+description = "IMAP port of the third account, usually 993 (optional)"
+
+[config.account3_smtp_port]
+type = "int"
+description = "SMTP port of the third account, usually 587 or 465 (optional)"
+
+[config.account4_name]
+type = "string"
+offer = true
+prompt = "Add a fourth email account? Give it a short name such as work (optional; press Enter to skip)"
+description = "A short name for the fourth account, such as work. Leave blank for no fourth account"
+
+[config.account4_address]
+type = "string"
+needs = "account4_name"
+prompt = "Email address of the fourth account"
+description = "Email address of the fourth account"
+
+[config.account4_password]
+type = "secret"
+needs = "account4_name"
+prompt = "App password for the fourth account"
+description = "App password or mailbox password of the fourth account"
+
+[config.account4_display_name]
+type = "string"
+description = "The name people see on mail you send from the fourth account (optional)"
+
+[config.account4_username]
+type = "string"
+description = "Login name of the fourth account, only if it is not its address (optional)"
+
+[config.account4_imap_host]
+type = "string"
+description = "Incoming (IMAP) server of the fourth account, only if it cannot be found (optional)"
+
+[config.account4_smtp_host]
+type = "string"
+description = "Outgoing (SMTP) server of the fourth account, only if it cannot be found (optional)"
+
+[config.account4_imap_port]
+type = "int"
+description = "IMAP port of the fourth account, usually 993 (optional)"
+
+[config.account4_smtp_port]
+type = "int"
+description = "SMTP port of the fourth account, usually 587 or 465 (optional)"
+
 # The install flow runs this in the user's terminal, with the settings above in
 # the environment, once after asking for them. It tests the sign-in for reading
 # and for sending, explains any problem in plain words, and exits 0 only when
@@ -78,8 +218,10 @@ description = "SMTP port, usually 587 or 465 (optional)"
 #
 [setup]
 command = ["./bin/email-plugin", "setup"]
-description = "checks that your address and password work for reading and for sending (it sends nothing)"
+description = "checks that every account's address and password work for reading and for sending (it sends nothing)"
 
+# Every tool takes an optional "account" (ADR-0074). With more than one account,
+# a send or reply must name it, and the question reads "Send from work to Kate: ...?".
 # Reading is Read. Sending is Outward: the core asks "Send to <name>: <text>?"
 # and a spoken yes is enough. Until plugin approval exists the host raises
 # every plugin tool to at least Act and always confirms (ADR-0053).

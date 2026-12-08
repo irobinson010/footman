@@ -119,11 +119,8 @@ func sentence(s string) string {
 
 func askedKeys(man *manifest.Manifest) []string {
 	var out []string
-	for _, k := range sortedKeys(man.Config) {
+	for _, k := range man.AskedKeys() {
 		spec := man.Config[k]
-		if !spec.Required {
-			continue
-		}
 		label := firstNonEmpty(spec.Prompt, spec.Description, k)
 		if spec.Type == "secret" {
 			label += " (kept in your OS keychain)"

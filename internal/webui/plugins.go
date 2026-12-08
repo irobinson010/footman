@@ -71,6 +71,11 @@ type PluginSetting struct {
 	// never sent to the page, and a secret's never leaves the keychain.
 	HasValue bool `json:"has_value"`
 	Default  any  `json:"default,omitempty"`
+	// Optional: the plugin works without it, so it may be left blank.
+	Optional bool `json:"optional,omitempty"`
+	// Needs is another setting that must be filled in for this one to be
+	// used (a second email account's address needs its name).
+	Needs string `json:"needs,omitempty"`
 }
 
 // PluginPreview is what installing a plugin will do, shown before the person

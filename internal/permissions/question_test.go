@@ -24,6 +24,9 @@ func TestQuestion(t *testing.T) {
 		{"ui_click", `{"action":"click","name":"Send"}`, "Click Send?"},
 		{"signal__reply", `{"text":"on my way"}`, "Send this reply: on my way?"},
 		{"signal__reply", `{"contact":"Sam Lee","text":"ok"}`, "Send to Sam Lee: ok?"},
+		{"email__send_message", `{"account":"work","contact":"Kate","text":"on my way"}`, "Send from work to Kate: on my way?"},
+		{"email__reply", `{"account":"work","contact":"Kate","text":"ok"}`, "Send from work to Kate: ok?"},
+		{"email__reply", `{"account":"work","text":"ok"}`, "Send this reply from work: ok?"},
 	} {
 		if got := permissions.Question(c.name, json.RawMessage(c.args)); got != c.want {
 			t.Errorf("Question(%s, %s) = %q, want %q", c.name, c.args, got, c.want)

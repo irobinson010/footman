@@ -129,12 +129,9 @@ func (m *PluginManager) view(ctx context.Context, man *manifest.Manifest, state 
 	}
 	st := m.store()
 	cfg, _ := st.Config()
-	for _, key := range sortedConfigKeys(man) {
+	for _, key := range man.AskedKeys() {
 		spec := man.Config[key]
-		if !spec.Required {
-			continue
-		}
-		set := PluginSetting{Key: key, Type: spec.Type, Default: spec.Default}
+		set := PluginSetting{Key: key, Type: spec.Type, Default: spec.Default, Optional: !spec.Required && spec.Needs == "", Needs: spec.Needs}
 		set.Label = firstNonEmpty(spec.Prompt, spec.Description, key)
 		if spec.Type == "secret" {
 			if st.Secrets != nil {
@@ -271,15 +268,27 @@ func (m *PluginManager) answers(pv *PluginPreview, req PluginRequest) (input str
 		missing[k] = true
 	}
 	var b strings.Builder
+	// have: settings with a value (given now or stored). The installer asks
+	// a setting that needs another only when that one has a value, so this
+	// leaves out the same ones and the lines stay in step.
+	have := map[string]bool{}
 	for _, s := range pv.Settings {
+		if s.Needs != "" && !have[s.Needs] {
+			continue
+		}
+		needed := missing[s.Key] || s.Needs != ""
 		if s.Type == "secret" {
 			val := req.Secrets[s.Key]
 			if strings.ContainsAny(val, "\r\n") {
 				return "", nil, fmt.Errorf("%w: %s must be on one line", ErrBadRequest, s.Label)
 			}
-			if strings.TrimSpace(val) == "" && missing[s.Key] {
+			if strings.TrimSpace(val) == "" && needed && !s.HasValue {
 				return "", nil, fmt.Errorf("%w: %s is needed", ErrBadRequest, s.Label)
 			}
+			if strings.TrimSpace(val) == "" && !s.HasValue && s.Optional {
+				continue // offered and left blank: the installer skips it
+			}
+			have[s.Key] = true
 			secrets = append(secrets, val)
 			continue
 		}
@@ -287,9 +296,10 @@ func (m *PluginManager) answers(pv *PluginPreview, req PluginRequest) (input str
 		if strings.ContainsAny(val, "\r\n") {
 			return "", nil, fmt.Errorf("%w: %s must be on one line", ErrBadRequest, s.Label)
 		}
-		if val == "" && missing[s.Key] {
+		if val == "" && needed && !s.HasValue {
 			return "", nil, fmt.Errorf("%w: %s is needed", ErrBadRequest, s.Label)
 		}
+		have[s.Key] = val != "" || s.HasValue
 		b.WriteString(val + "\n")
 	}
 	for k := range req.Settings {

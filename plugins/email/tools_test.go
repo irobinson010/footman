@@ -404,7 +404,7 @@ func TestSendFailuresAreExplained(t *testing.T) {
 	}
 	bad := r.cfg
 	bad.Password = "wrong"
-	r.app.send = &smtpSender{cfg: bad, src: &serverSource{cfg: bad, det: &detector{}}}
+	r.app.accounts[0].send = &smtpSender{cfg: bad, src: &serverSource{cfg: bad, det: &detector{}}}
 	res = r.run(t, "send_message", `{"contact":"someone@example.org","subject":"s","text":"hi"}`)
 	if !res.Err || !strings.Contains(res.Text, "did not accept the email address and password") {
 		t.Errorf("wrong password: %+v", res)
@@ -563,7 +563,7 @@ func TestUnreachableServerIsExplained(t *testing.T) {
 	cfg := r.cfg
 	cfg.IMAPPort = 1 // nothing listens here
 	src := &serverSource{cfg: cfg, det: &detector{}}
-	r.app.mb = newMailbox(cfg, src, nil)
+	r.app.accounts[0].mb = newMailbox(cfg, src, nil)
 	res := r.run(t, "check_mail", `{}`)
 	if !res.Err || !strings.Contains(res.Text, "could not reach 127.0.0.1") {
 		t.Errorf("%+v", res)
@@ -571,7 +571,7 @@ func TestUnreachableServerIsExplained(t *testing.T) {
 	// The wrong password (a revoked app password) is told plainly too.
 	cfg = r.cfg
 	cfg.Password = "nope"
-	r.app.mb = newMailbox(cfg, &serverSource{cfg: cfg, det: &detector{}}, nil)
+	r.app.accounts[0].mb = newMailbox(cfg, &serverSource{cfg: cfg, det: &detector{}}, nil)
 	res = r.run(t, "check_mail", `{}`)
 	if !res.Err || !strings.Contains(res.Text, "did not accept the email address and password") || strings.Contains(res.Text, "nope") {
 		t.Errorf("%+v", res)

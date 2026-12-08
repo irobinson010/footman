@@ -1,6 +1,6 @@
 # 0057. Email plugin: mail by voice over IMAP and SMTP
 
-- Status: Accepted
+- Status: Accepted (multiple accounts added by 0074)
 - Date: 2026-11-30
 - Implements: 0005 and 0053 (a first-party plugin over the plugin host); uses 0015, 0038 and 0047; follows 0055 (Signal), whose shape it copies
 
@@ -98,7 +98,7 @@ The plugin connects on the first tool call, never at start. It keeps one IMAP co
 Message text goes from the mail server to the plugin's memory and, when read, to the AI provider the owner configured (design §18); it is never written to disk. The password is held in memory only and sent only to the mail server over an encrypted connection. The log (the journal, as `plugin email: ...`) holds tool names, outcomes, durations and counts, never an address, subject, body or password.
 
 ### 11. Not in this version
-Deleting, moving, archiving, flagging and marking unread (all destructive or hard to undo; they need their own confirmation design), attachments in either direction, drafts, several recipients on a new message, Cc and Bcc, sent-copy saving for servers that do not file SMTP mail themselves (Gmail, Outlook, iCloud, Yahoo and Fastmail do; some self-hosted servers do not, and then the sent folder, from which names are learned, is missing the message), search in the message body, multiple accounts, IMAP IDLE and "you have new mail" announcements, OAuth sign-in.
+Deleting, moving, archiving, flagging and marking unread (all destructive or hard to undo; they need their own confirmation design), attachments in either direction, drafts, several recipients on a new message, Cc and Bcc, sent-copy saving for servers that do not file SMTP mail themselves (Gmail, Outlook, iCloud, Yahoo and Fastmail do; some self-hosted servers do not, and then the sent folder, from which names are learned, is missing the message), search in the message body, IMAP IDLE and "you have new mail" announcements, OAuth sign-in. (Multiple accounts were listed here; ADR-0074 adds them.)
 
 ## Consequences
 - The owner can read and answer mail by voice with a spoken confirmation of every send, from any mailbox that offers IMAP and SMTP with a password, without installing anything else.

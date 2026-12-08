@@ -119,6 +119,10 @@ func TestParseErrors(t *testing.T) {
 		{"bad footman range", "[plugin]\nid = \"a\"\nversion = \"1\"\nfootman = \"newer\"\n[run]\ncommand = [\"x\"]\n", 4, "version constraint"},
 		{"duplicate tool", head + "[[tools]]\nname = \"t\"\n[[tools]]\nname = \"t\"\n", 0, "listed twice"},
 		{"bad tool name", head + "[[tools]]\nname = \"has space\"\n", 0, "must be 1 to 48"},
+		{"needs a missing key", head + "[config]\nk = { type = \"string\", needs = \"nope\" }\n", 7, "not another key"},
+		{"needs itself", head + "[config]\nk = { type = \"string\", needs = \"k\" }\n", 7, "not another key"},
+		{"needs a secret", head + "[config]\ng = { type = \"secret\" }\nk = { type = \"string\", needs = \"g\" }\n", 0, "optional, non-secret"},
+		{"needs a chain", head + "[config]\na = { type = \"string\" }\nb = { type = \"string\", needs = \"a\" }\nc = { type = \"string\", needs = \"b\" }\n", 0, "one level"},
 		{"empty phrase", head + "[[tools]]\nname = \"t\"\nphrases = [\" \"]\n", 0, "empty phrase"},
 	}
 	for _, tc := range tests {
@@ -180,5 +184,19 @@ func TestRange(t *testing.T) {
 func TestLoad(t *testing.T) {
 	if _, _, err := Load(t.TempDir()); err == nil {
 		t.Error("Load of an empty folder succeeded")
+	}
+}
+
+func TestAskedKeysOrder(t *testing.T) {
+	const src = "[plugin]\nid = \"a\"\nversion = \"1\"\n[run]\ncommand = [\"x\"]\n" +
+		"[config]\nzed = { type = \"string\", required = true }\nadd = { type = \"string\", offer = true }\n" +
+		"add_b = { type = \"string\", needs = \"add\" }\nadd_a = { type = \"secret\", needs = \"add\" }\nquiet = { type = \"string\" }\n"
+	m, err := Parse([]byte(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := strings.Join(m.AskedKeys(), ",")
+	if got != "zed,add,add_a,add_b" {
+		t.Errorf("AskedKeys = %s", got)
 	}
 }

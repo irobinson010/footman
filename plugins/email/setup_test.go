@@ -20,7 +20,7 @@ func setupCfg(r *rig) Config {
 func runSetupTest(t *testing.T, cfg Config, det *detector, tc *tls.Config) (string, error) {
 	t.Helper()
 	var out bytes.Buffer
-	err := runSetup(context.Background(), cfg, det, tc, &out)
+	err := runSetup(context.Background(), []Account{{Name: mainAccountName, Slug: mainAccountName, Config: cfg}}, det, tc, &out)
 	return out.String(), err
 }
 

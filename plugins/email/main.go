@@ -54,18 +54,26 @@ func run(ctx context.Context, args []string, in io.Reader, out, errOut io.Writer
 		return err
 	}
 	cfg.Password = normalizePassword(cfg.Password)
+	accts := loadAccounts(cfg, os.Getenv)
 	det := defaultDetector()
 
 	if setup {
-		return runSetup(ctx, cfg, det, nil, out)
+		return runSetup(ctx, accts, det, nil, out)
 	}
 
 	logf := func(format string, a ...any) { _, _ = fmt.Fprintf(errOut, "email: "+format+"\n", a...) }
-	src := &serverSource{cfg: cfg, det: det}
-	mb := newMailbox(cfg, src, logf)
-	defer mb.close()
 	srv := &server{out: out}
-	srv.app = &app{cfg: cfg, mb: mb, send: &smtpSender{cfg: cfg, src: src, logf: logf}, now: time.Now, logf: logf, cfgErr: cfg.check()}
+	srv.app = &app{now: time.Now, logf: logf}
+	if len(accts) == 1 {
+		srv.app.cfgErr = cfg.check() // the one account is not usable: say so for every tool
+	} else if err := cfg.check(); err != nil {
+		accts[0].Err = fmt.Errorf("the account %q cannot be used: %w", accts[0].Name, err)
+	}
+	for _, a := range accts {
+		c := newAccount(a, det, logf)
+		defer c.mb.close()
+		srv.app.accounts = append(srv.app.accounts, c)
+	}
 
 	// Read requests until the host closes stdin or asks us to stop.
 	done := make(chan error, 1)

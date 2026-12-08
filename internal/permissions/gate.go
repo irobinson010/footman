@@ -207,10 +207,19 @@ func Question(name string, args json.RawMessage) string {
 	}
 	// A message to someone is read back whole, so the user hears exactly
 	// what will go out and to whom (a messaging plugin's send tools).
+	// With several accounts (the email plugin, ADR-0074) the call also
+	// names the account it goes out from, and the question says so.
+	from := ""
+	if acct := str("account"); acct != "" {
+		from = "from " + acct + " "
+	}
 	switch text := spokenText(str("text")); {
 	case text != "" && str("contact") != "":
-		return "Send to " + str("contact") + ": " + text + "?"
+		return "Send " + from + "to " + str("contact") + ": " + text + "?"
 	case text != "" && strings.HasSuffix(name, "reply"):
+		if from != "" {
+			return "Send this reply " + strings.TrimSpace(from) + ": " + text + "?"
+		}
 		return "Send this reply: " + text + "?"
 	}
 	if name == "ui_click" && str("name") != "" {

@@ -33,6 +33,8 @@ type fakeIMAP struct {
 	Host string
 	Port int
 	user *imapmemserver.User
+	// login and pass are the account the server accepts.
+	login, pass string
 
 	mu    sync.Mutex
 	conns []net.Conn
@@ -40,8 +42,14 @@ type fakeIMAP struct {
 
 func startIMAP(t *testing.T, tlsCfg *tls.Config) *fakeIMAP {
 	t.Helper()
+	return startIMAPFor(t, tlsCfg, testUser, testPass)
+}
+
+// startIMAPFor is startIMAP for another account, so a test can run two.
+func startIMAPFor(t *testing.T, tlsCfg *tls.Config, login, pass string) *fakeIMAP {
+	t.Helper()
 	mem := imapmemserver.New()
-	user := imapmemserver.NewUser(testUser, testPass)
+	user := imapmemserver.NewUser(login, pass)
 	must := func(err error) {
 		t.Helper()
 		if err != nil {
@@ -63,7 +71,7 @@ func startIMAP(t *testing.T, tlsCfg *tls.Config) *fakeIMAP {
 	})
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	must(err)
-	f := &fakeIMAP{Host: "127.0.0.1", Port: ln.Addr().(*net.TCPAddr).Port, user: user}
+	f := &fakeIMAP{Host: "127.0.0.1", Port: ln.Addr().(*net.TCPAddr).Port, user: user, login: login, pass: pass}
 	var l net.Listener = &trackListener{Listener: ln, f: f}
 	if tlsCfg != nil {
 		l = tls.NewListener(l, tlsCfg)
@@ -150,11 +158,19 @@ type fakeSMTP struct {
 	rejectTo  string
 	authTries int
 	onlyLocal bool // accept the part before the @ as the login name
+	login     string
+	pass      string
 }
 
 func startSMTP(t *testing.T) *fakeSMTP {
 	t.Helper()
-	f := &fakeSMTP{Host: "127.0.0.1"}
+	return startSMTPFor(t, testUser, testPass)
+}
+
+// startSMTPFor is startSMTP for another account.
+func startSMTPFor(t *testing.T, login, pass string) *fakeSMTP {
+	t.Helper()
+	f := &fakeSMTP{Host: "127.0.0.1", login: login, pass: pass}
 	srv := smtp.NewServer(smtp.BackendFunc(func(*smtp.Conn) (smtp.Session, error) { return &smtpSession{f: f}, nil }))
 	srv.Domain = "localhost"
 	srv.AllowInsecureAuth = true
@@ -188,7 +204,7 @@ func (s *smtpSession) Auth(string) (sasl.Server, error) {
 		s.f.mu.Lock()
 		s.f.authTries++
 		s.f.mu.Unlock()
-		if (user == testUser || (s.f.onlyLocal && user == "me")) && pass == testPass {
+		if (user == s.f.login || (s.f.onlyLocal && user == "me")) && pass == s.f.pass {
 			s.authed = true
 			return nil
 		}
@@ -269,7 +285,8 @@ func newRig(t *testing.T) *rig {
 	src := &serverSource{cfg: cfg, det: det}
 	mb := newMailbox(cfg, src, logf)
 	t.Cleanup(mb.close)
-	a := &app{cfg: cfg, mb: mb, send: &smtpSender{cfg: cfg, src: src, logf: logf}, now: func() time.Time { return testNow }, logf: logf}
+	acct := &account{name: mainAccountName, slug: mainAccountName, cfg: cfg, mb: mb, send: &smtpSender{cfg: cfg, src: src, logf: logf}}
+	a := &app{accounts: []*account{acct}, now: func() time.Time { return testNow }, logf: logf}
 	return &rig{app: a, imap: im, smtp: sm, cfg: cfg, logs: logs, now: testNow}
 }
 
@@ -301,7 +318,7 @@ func (f *fakeIMAP) dial(t *testing.T) *imapclient.Client {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := c.Login(testUser, testPass).Wait(); err != nil {
+	if err := c.Login(f.login, f.pass).Wait(); err != nil {
 		t.Fatal(err)
 	}
 	return c

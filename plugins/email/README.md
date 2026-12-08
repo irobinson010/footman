@@ -62,8 +62,20 @@ You normally set only the first two.
 | `username` | Only if your login name is not your address (optional). |
 | `imap_host`, `imap_port` | The incoming server, if it cannot be found (optional). |
 | `smtp_host`, `smtp_port` | The outgoing server, if it cannot be found (optional). |
+| `account1_name` | A short name for this first account, such as `personal`. Optional; it is called `main` if you leave it out. |
+| `account2_name`, `account2_address`, `account2_password` | A second mailbox: its short name (such as `work`), its address and its password (kept as a secret like the first). |
+| `account3_*`, `account4_*` | The same for a third and a fourth mailbox. |
+| `account2_display_name`, `account2_username`, `account2_imap_host`, `account2_imap_port`, `account2_smtp_host`, `account2_smtp_port` | The optional settings above, for the second mailbox (and `account3_`, `account4_` for the others). Not asked for; set them in the plugin's section of the config file. |
 
 You can run the check again at any time by running the install command again.
+
+### More than one mailbox
+
+The install command and the plugin's page in the settings page also ask "Add a second email account?". Give it a short name, such as `work`, and then its address and password; press Enter to skip. The password of each account is made the same way as above, and each is kept in the keychain under its own name. You can add up to three more (four mailboxes in all), and run the install command again at any time to add one. The first mailbox is the **main** one: it is used whenever you do not name another, and it keeps working exactly as before if you add nothing.
+
+To take an account away, delete its `account2_*` lines (and its keychain entry) from the plugin's section of the config file.
+
+The check at the end tests every mailbox for reading and for sending, sends nothing, and tells you in plain words which ones are ready. A mailbox with a problem does not stop the others from working.
 
 ## What to say
 
@@ -76,6 +88,18 @@ You can run the check again at any time by running the install command again.
 | "Email Noah that the report is done" | Asks "Send to Noah: The report is done?", sends on yes. |
 | "Any email from yesterday about the invoice?" | Lists matching messages. |
 | "Check my sent mail" / "my spam folder" | Lists that folder. |
+
+### With more than one mailbox
+
+| You say | What happens |
+|---|---|
+| "Do I have any new email?" | Checks every mailbox. It gives a count for each mailbox only when more than one has mail. |
+| "Check my work email" | Checks only the one called work. |
+| "Read my personal emails from Kate" | Lists Kate's mail in that mailbox. Without a mailbox name, every mailbox is searched. |
+| "Reply to that saying yes" | Always goes out from the mailbox the message arrived in. Asks "Send from work to Kate: Yes?". |
+| "Email Noah that the report is done" | Goes from the main mailbox unless you name another ("from my work account"). Asks "Send from work to Noah: ...?" so you hear which mailbox sends. |
+
+Names are matched the way people's names are (near spellings work for reading; for sending the name must be as you set it). If a name fits two mailboxes or none, Footman asks which you mean. People are looked up in the mailbox that sends: a name known only in your work mailbox is not sent to from your personal one without asking. See ADR-0074.
 
 Long messages are cut (the assistant says so and can read on), quoted earlier mail and signatures are left out, and web-page style mail is turned into plain text. Attachments are mentioned by name and never opened.
 
@@ -91,7 +115,7 @@ Long messages are cut (the assistant says so and can read on), quoted earlier ma
 
 ## What it does not do yet
 
-No deleting, moving, archiving or flagging; no attachments (reading or sending); no drafts; one recipient for a new message; one account; no "you have new mail" announcements; and no OAuth (so no sign-in with Microsoft's or Google's own login page). See ADR-0057.
+No deleting, moving, archiving or flagging; no attachments (reading or sending); no drafts; one recipient for a new message; at most four accounts, set up through numbered settings, and no way yet to remove one from the settings page; no "you have new mail" announcements; and no OAuth (so no sign-in with Microsoft's or Google's own login page). See ADR-0057.
 
 ## If something goes wrong
 
@@ -125,5 +149,7 @@ go test ./plugins/email/
 ```
 
 The tests run an in-memory IMAP server and an SMTP server on loopback, serve the settings lists with `httptest`, and load the real `footman.toml` through the plugin host. They need no account and no network, and never contact a real mail server. `plugins/email/bin/` is ignored by git; never commit the built program.
+
+Extra accounts reach the plugin as `FOOTMAN_CONFIG_ACCOUNT2_NAME`, `FOOTMAN_CONFIG_ACCOUNT2_ADDRESS`, `FOOTMAN_CONFIG_ACCOUNT2_PASSWORD` and so on (slots 2 to 4); they have no flags. Every tool takes an optional `account`.
 
 The plugin speaks MCP over stdio (one JSON-RPC message per line). The five tools appear to the AI as `email__check_mail`, `email__list_messages`, `email__read_message`, `email__send_message` and `email__reply`.

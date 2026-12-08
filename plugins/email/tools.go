@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/mail"
 	"regexp"
@@ -46,7 +47,11 @@ func fail(format string, a ...any) toolResult {
 	return toolResult{Text: fmt.Sprintf(format, a...), Err: true}
 }
 
+// accountProp is the optional account argument every tool takes (ADR-0074).
+var accountProp = map[string]any{"type": "string", "description": "Which email account, by the short name the user gave it (such as \"work\"). Leave it out for the main account, or for every account when reading."}
+
 func obj(required []string, props map[string]any) map[string]any {
+	props["account"] = accountProp
 	s := map[string]any{"type": "object", "properties": props, "additionalProperties": false}
 	if len(required) > 0 {
 		s["required"] = required
@@ -118,22 +123,19 @@ var toolDefs = []toolDef{
 	},
 }
 
-// app is the plugin's state: the mailbox, the sender, the clock, and what
-// was read last.
+// app is the plugin's state: the accounts (the first is the main one), the
+// clock, and what was read last.
 type app struct {
-	cfg  Config
-	mb   *mailbox
-	send sender
-	now  func() time.Time
-	logf func(string, ...any)
-	// cfgErr is set when the address or password is missing, so the tools
-	// can say so instead of failing at start.
+	accounts []*account
+	now      func() time.Time
+	logf     func(string, ...any)
+	// cfgErr is set when the only account has no address or password, so
+	// the tools can say so instead of failing at start.
 	cfgErr error
 
 	mu       sync.Mutex
-	lastRead string
-	pool     []person
-	poolAt   time.Time
+	lastRead string   // the id, without an account prefix
+	lastAcct *account // the account it is in
 }
 
 func (a *app) call(ctx context.Context, name string, args json.RawMessage) toolResult {
@@ -152,7 +154,13 @@ func (a *app) call(ctx context.Context, name string, args json.RawMessage) toolR
 func (a *app) dispatch(ctx context.Context, name string, args json.RawMessage) toolResult {
 	switch name {
 	case "check_mail":
-		return a.checkMail(ctx)
+		var in struct {
+			Account string `json:"account"`
+		}
+		if r, bad := decode(args, &in); bad {
+			return r
+		}
+		return a.checkMail(ctx, in.Account)
 	case "list_messages":
 		var in struct {
 			From       string `json:"from"`
@@ -161,11 +169,12 @@ func (a *app) dispatch(ctx context.Context, name string, args json.RawMessage) t
 			Subject    string `json:"subject"`
 			Folder     string `json:"folder"`
 			Count      int    `json:"count"`
+			Account    string `json:"account"`
 		}
 		if r, bad := decode(args, &in); bad {
 			return r
 		}
-		return a.listMessages(ctx, in.From, in.UnreadOnly, in.Since, in.Subject, in.Folder, in.Count)
+		return a.listMessages(ctx, in.Account, in.From, in.UnreadOnly, in.Since, in.Subject, in.Folder, in.Count)
 	case "read_message":
 		var in struct {
 			ID         string `json:"id"`
@@ -174,28 +183,32 @@ func (a *app) dispatch(ctx context.Context, name string, args json.RawMessage) t
 			Folder     string `json:"folder"`
 			MarkAsRead bool   `json:"mark_as_read"`
 			MaxChars   int    `json:"max_chars"`
+			Account    string `json:"account"`
 		}
 		if r, bad := decode(args, &in); bad {
 			return r
 		}
-		return a.readMessage(ctx, in.ID, in.From, in.UnreadOnly, in.Folder, in.MarkAsRead, in.MaxChars)
+		return a.readMessage(ctx, in.Account, in.ID, in.From, in.UnreadOnly, in.Folder, in.MarkAsRead, in.MaxChars)
 	case "send_message":
-		var in struct{ Contact, Subject, Text string }
+		var in struct {
+			Contact, Subject, Text, Account string
+		}
 		if r, bad := decode(args, &in); bad {
 			return r
 		}
-		return a.sendMessage(ctx, in.Contact, in.Subject, in.Text)
+		return a.sendMessage(ctx, in.Account, in.Contact, in.Subject, in.Text)
 	case "reply":
 		var in struct {
 			Text     string `json:"text"`
 			ID       string `json:"id"`
 			Contact  string `json:"contact"`
 			ReplyAll bool   `json:"reply_all"`
+			Account  string `json:"account"`
 		}
 		if r, bad := decode(args, &in); bad {
 			return r
 		}
-		return a.reply(ctx, in.ID, in.Contact, in.Text, in.ReplyAll)
+		return a.reply(ctx, in.Account, in.ID, in.Contact, in.Text, in.ReplyAll)
 	}
 	return fail("unknown tool %q", name)
 }
@@ -210,30 +223,126 @@ func decode(args json.RawMessage, into any) (toolResult, bool) {
 	return toolResult{}, false
 }
 
+// targets are the accounts a reading tool looks at: the one the owner named,
+// or every account.
+func (a *app) targets(said string) ([]*account, error) {
+	if strings.TrimSpace(said) == "" {
+		return a.accounts, nil
+	}
+	c, err := a.pickAccount(said, false)
+	if err != nil {
+		return nil, err
+	}
+	return []*account{c}, nil
+}
+
 // ---- reading ----
 
-func (a *app) checkMail(ctx context.Context) toolResult {
-	n, err := a.mb.unread(ctx, "INBOX")
-	if err != nil {
-		return fail("Could not check the mail: %s.", userError(err))
+type mailCheck struct {
+	acct *account
+	n    int
+	list []summary
+	err  error
+}
+
+func (a *app) checkOne(ctx context.Context, c *account) mailCheck {
+	r := mailCheck{acct: c}
+	if r.err = c.usable(); r.err != nil {
+		return r
 	}
-	if n == 0 {
-		return ok("No unread email in the inbox.")
-	}
-	list, _, err := a.mb.search(ctx, "INBOX", query{UnreadOnly: true}, checkMailCount)
+	n, err := c.mb.unread(ctx, "INBOX")
 	if err != nil {
-		return fail("Could not check the mail: %s.", userError(err))
+		r.err = err
+		return r
+	}
+	r.n = int(n)
+	if n > 0 {
+		r.list, _, r.err = c.mb.search(ctx, "INBOX", query{UnreadOnly: true}, checkMailCount)
+	}
+	return r
+}
+
+func (a *app) checkMail(ctx context.Context, accountSaid string) toolResult {
+	accts, err := a.targets(accountSaid)
+	if err != nil {
+		return fail("%s.", err)
+	}
+	results := make([]mailCheck, len(accts))
+	var wg sync.WaitGroup
+	for i, c := range accts {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			results[i] = a.checkOne(ctx, c)
+		}()
+	}
+	wg.Wait()
+
+	if !a.multi() { // one account: the plain answer
+		r := results[0]
+		if r.err != nil {
+			return fail("Could not check the mail: %s.", userError(r.err))
+		}
+		if r.n == 0 {
+			return ok("No unread email in the inbox.")
+		}
+		var b strings.Builder
+		a.writeUnread(&b, r, "the inbox")
+		b.WriteString("(" + untrustedNote + ")")
+		return ok("%s", b.String())
+	}
+
+	var withMail []mailCheck
+	var problems []string
+	for _, r := range results {
+		switch {
+		case r.err != nil:
+			problems = append(problems, fmt.Sprintf("Could not check the %s account: %s.", r.acct.name, userError(r.err)))
+		case r.n > 0:
+			withMail = append(withMail, r)
+		}
+	}
+	if len(withMail) == 0 && len(problems) == len(results) {
+		return fail("%s", strings.Join(problems, "\n"))
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s in the inbox. ", plural(int(n), "unread email"))
-	if len(list) < int(n) {
-		fmt.Fprintf(&b, "The newest %d:\n", len(list))
+	switch len(withMail) {
+	case 0:
+		if len(accts) == 1 {
+			fmt.Fprintf(&b, "No unread email in the %s inbox.\n", accts[0].name)
+		} else {
+			b.WriteString("No unread email in any inbox.\n")
+		}
+	case 1:
+		// Only one account has mail: no counts per account, but its name,
+		// because the owner has more than one inbox.
+		a.writeUnread(&b, withMail[0], "the "+withMail[0].acct.name+" inbox")
+	default:
+		var counts []string
+		for _, r := range withMail {
+			counts = append(counts, fmt.Sprintf("%s %d", r.acct.name, r.n))
+		}
+		fmt.Fprintf(&b, "Unread email in %d inboxes: %s.\n", len(withMail), strings.Join(counts, ", "))
+		for _, r := range withMail {
+			a.writeUnread(&b, r, "the "+r.acct.name+" inbox")
+		}
+	}
+	for _, p := range problems {
+		b.WriteString(p + "\n")
+	}
+	b.WriteString("(" + untrustedNote + ")")
+	return ok("%s", b.String())
+}
+
+// writeUnread says how many are unread in one inbox and lists the newest.
+func (a *app) writeUnread(b *strings.Builder, r mailCheck, where string) {
+	fmt.Fprintf(b, "%s in %s. ", plural(r.n, "unread email"), where)
+	if len(r.list) < r.n {
+		fmt.Fprintf(b, "The newest %d:\n", len(r.list))
 	} else {
 		b.WriteString("They are:\n")
 	}
-	a.writeList(&b, list)
-	b.WriteString("(" + untrustedNote + ")")
-	return ok("%s", b.String())
+	a.writeList(b, r.acct, r.list)
 }
 
 func plural(n int, what string) string {
@@ -243,14 +352,14 @@ func plural(n int, what string) string {
 	return fmt.Sprintf("%d %ss", n, what)
 }
 
-func (a *app) writeList(b *strings.Builder, list []summary) {
+func (a *app) writeList(b *strings.Builder, c *account, list []summary) {
 	now := a.now()
 	for i, s := range list {
 		flag := ""
 		if s.Unread {
 			flag = " [unread]"
 		}
-		fmt.Fprintf(b, "%d. id=%s | from %s | %q | %s%s\n", i+1, s.ID, addrName(s.From), clean(s.Subject, 120), when(s.Date, now), flag)
+		fmt.Fprintf(b, "%d. id=%s | from %s | %q | %s%s\n", i+1, a.idFor(c, s.ID), addrName(s.From), clean(s.Subject, 120), when(s.Date, now), flag)
 	}
 }
 
@@ -296,10 +405,10 @@ func (a *app) parseSince(s string) (time.Time, error) {
 }
 
 // fromAddresses turns who the user said into what to search the From header
-// for: the address itself, or the addresses of the recent correspondents the
-// name fits (any tier, so a mis-heard "Cate" still finds Kate), or the words
-// as spoken.
-func (a *app) fromAddresses(ctx context.Context, spoken string) []string {
+// for: the address itself, or the addresses of the recent correspondents of
+// this account the name fits (any tier, so a mis-heard "Cate" still finds
+// Kate), or the words as spoken.
+func (a *app) fromAddresses(ctx context.Context, c *account, spoken string) []string {
 	spoken = strings.TrimSpace(spoken)
 	if spoken == "" {
 		return nil
@@ -307,7 +416,7 @@ func (a *app) fromAddresses(ctx context.Context, spoken string) []string {
 	if strings.Contains(spoken, "@") {
 		return []string{spoken}
 	}
-	pool, err := a.people(ctx)
+	pool, err := a.people(ctx, c)
 	if err == nil {
 		if best, _ := candidates(spoken, pool, false); len(best) > 0 {
 			var out []string
@@ -323,7 +432,7 @@ func (a *app) fromAddresses(ctx context.Context, spoken string) []string {
 	return []string{spoken}
 }
 
-func (a *app) listMessages(ctx context.Context, from string, unread bool, since, subject, folderSaid string, count int) toolResult {
+func (a *app) listMessages(ctx context.Context, accountSaid, from string, unread bool, since, subject, folderSaid string, count int) toolResult {
 	if count <= 0 {
 		count = defaultListCount
 	}
@@ -332,33 +441,109 @@ func (a *app) listMessages(ctx context.Context, from string, unread bool, since,
 	if err != nil {
 		return fail("%v.", err)
 	}
-	folder, err := a.mb.folderFor(ctx, folderSaid)
+	accts, err := a.targets(accountSaid)
 	if err != nil {
-		return fail("%s.", userError(err))
+		return fail("%s.", err)
 	}
-	q := query{From: a.fromAddresses(ctx, from), UnreadOnly: unread, Subject: subject, Since: sinceT}
-	list, total, err := a.mb.search(ctx, folder, q, count)
-	if err != nil {
-		return fail("Could not list the mail: %s.", userError(err))
+	type found struct {
+		list  []summary
+		total int
+		err   error
+		plain bool // the error is already a sentence for the owner
 	}
-	if len(list) == 0 {
-		return ok("No messages match.")
+	results := make([]found, len(accts))
+	var wg sync.WaitGroup
+	for i, c := range accts {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if err := c.usable(); err != nil {
+				results[i].err, results[i].plain = err, true
+				return
+			}
+			folder, err := c.mb.folderFor(ctx, folderSaid)
+			if err != nil {
+				results[i].err, results[i].plain = err, true
+				return
+			}
+			q := query{From: a.fromAddresses(ctx, c, from), UnreadOnly: unread, Subject: subject, Since: sinceT}
+			results[i].list, results[i].total, results[i].err = c.mb.search(ctx, folder, q, count)
+		}()
 	}
+	wg.Wait()
+
+	if len(accts) == 1 { // one account asked for (or the only one): the plain answer
+		r := results[0]
+		if r.err != nil {
+			if r.plain {
+				return fail("%s.", userError(r.err))
+			}
+			return fail("Could not list the mail: %s.", userError(r.err))
+		}
+		if len(r.list) == 0 {
+			return ok("No messages match.")
+		}
+		var b strings.Builder
+		a.writeFound(&b, accts[0], r.list, r.total, false)
+		b.WriteString("(" + untrustedNote + ")")
+		return ok("%s", b.String())
+	}
+
 	var b strings.Builder
-	if total > len(list) {
-		fmt.Fprintf(&b, "%d messages match; the newest %d:\n", total, len(list))
-	} else {
-		fmt.Fprintf(&b, "%s:\n", plural(len(list), "message"))
+	any, failures := false, 0
+	for i, c := range accts {
+		r := results[i]
+		switch {
+		case r.err != nil:
+			failures++
+			fmt.Fprintf(&b, "The %s account: %s.\n", c.name, userError(r.err))
+		case len(r.list) > 0:
+			any = true
+			a.writeFound(&b, c, r.list, r.total, true)
+		}
 	}
-	a.writeList(&b, list)
+	if failures == len(accts) {
+		return fail("%s", strings.TrimRight(b.String(), "\n"))
+	}
+	if !any {
+		return ok("%sNo messages match.", b.String())
+	}
 	b.WriteString("(" + untrustedNote + ")")
 	return ok("%s", b.String())
 }
 
+// writeFound writes one account's list. With several accounts each list
+// starts with the account's name.
+func (a *app) writeFound(b *strings.Builder, c *account, list []summary, total int, named bool) {
+	where := ""
+	if named {
+		where = " in the " + c.name + " account"
+	}
+	if total > len(list) {
+		fmt.Fprintf(b, "%d messages match%s; the newest %d:\n", total, where, len(list))
+	} else {
+		fmt.Fprintf(b, "%s%s:\n", plural(len(list), "message"), where)
+	}
+	a.writeList(b, c, list)
+}
+
 var latestRe = regexp.MustCompile(`(?i)^(?:the\s+)?(?:latest|newest|last|most recent)(\s+unread)?(?:\s+(?:email|message|one))?(?:\s+from\s+(.+))?$`)
 
-func (a *app) readMessage(ctx context.Context, id, from string, unread bool, folderSaid string, markRead bool, maxChars int) toolResult {
+func (a *app) readMessage(ctx context.Context, accountSaid, id, from string, unread bool, folderSaid string, markRead bool, maxChars int) toolResult {
 	id = strings.TrimSpace(id)
+	var acct *account
+	if pre, raw := a.splitID(id); pre != nil {
+		acct, id = pre, raw
+		if strings.TrimSpace(accountSaid) != "" {
+			c, err := a.pickAccount(accountSaid, false)
+			if err != nil {
+				return fail("%s.", err)
+			}
+			if c != acct {
+				return fail("That message is in the %s account, not %s. Nothing was read.", acct.name, c.name)
+			}
+		}
+	}
 	if id == "" || strings.EqualFold(id, "latest") || latestRe.MatchString(id) {
 		if m := latestRe.FindStringSubmatch(id); m != nil {
 			unread = unread || m[1] != ""
@@ -366,25 +551,65 @@ func (a *app) readMessage(ctx context.Context, id, from string, unread bool, fol
 				from = strings.TrimSpace(m[2])
 			}
 		}
-		folder, err := a.mb.folderFor(ctx, folderSaid)
-		if err != nil {
-			return fail("%s.", userError(err))
+		pool := []*account{acct}
+		if acct == nil {
+			var err error
+			if pool, err = a.targets(accountSaid); err != nil {
+				return fail("%s.", err)
+			}
 		}
-		list, _, err := a.mb.search(ctx, folder, query{From: a.fromAddresses(ctx, from), UnreadOnly: unread}, 1)
-		if err != nil {
-			return fail("Could not read the mail: %s.", userError(err))
+		var best *summary
+		var bestAcct *account
+		var firstErr toolResult
+		for _, c := range pool {
+			if err := c.usable(); err != nil {
+				if len(pool) == 1 {
+					return fail("%s.", err)
+				}
+				continue
+			}
+			folder, err := c.mb.folderFor(ctx, folderSaid)
+			if err != nil {
+				if len(pool) == 1 {
+					return fail("%s.", userError(err))
+				}
+				continue
+			}
+			list, _, err := c.mb.search(ctx, folder, query{From: a.fromAddresses(ctx, c, from), UnreadOnly: unread}, 1)
+			if err != nil {
+				if firstErr.Text == "" {
+					firstErr = fail("Could not read the mail: %s.", userError(err))
+				}
+				continue
+			}
+			if len(list) > 0 && (best == nil || list[0].Date.After(best.Date)) {
+				s := list[0]
+				best, bestAcct = &s, c
+			}
 		}
-		if len(list) == 0 {
+		if best == nil {
+			if firstErr.Text != "" {
+				return firstErr
+			}
 			return ok("There is no such message.")
 		}
-		id = list[0].ID
+		id, acct = best.ID, bestAcct
+	}
+	if acct == nil {
+		var err error
+		if acct, err = a.pickAccount(accountSaid, false); err != nil {
+			return fail("%s.", err)
+		}
+	}
+	if err := acct.usable(); err != nil {
+		return fail("%s.", err)
 	}
 	if maxChars <= 0 {
 		maxChars = defaultBodyChars
 	}
 	maxChars = min(maxChars, maxBodyChars)
 
-	f, err := a.mb.fetch(ctx, id, markRead)
+	f, err := acct.mb.fetch(ctx, id, markRead)
 	if err != nil {
 		return fail("Could not read that message: %s.", userError(err))
 	}
@@ -393,7 +618,7 @@ func (a *app) readMessage(ctx context.Context, id, from string, unread bool, fol
 		return fail("That message could not be read: %v.", err)
 	}
 	a.mu.Lock()
-	a.lastRead = id
+	a.lastRead, a.lastAcct = id, acct
 	a.mu.Unlock()
 
 	body, cut := capText(trimQuoted(p.Text), maxChars)
@@ -404,7 +629,10 @@ func (a *app) readMessage(ctx context.Context, id, from string, unread bool, fol
 	if len(p.From) > 0 {
 		sender = p.From[0]
 	}
-	fmt.Fprintf(&b, "Email id=%s\n", id)
+	fmt.Fprintf(&b, "Email id=%s\n", a.idFor(acct, id))
+	if a.multi() {
+		fmt.Fprintf(&b, "Account: %s\n", acct.name)
+	}
 	fmt.Fprintf(&b, "From: %s <%s>\n", addrName(sender), clean(addrOf(sender), 120))
 	fmt.Fprintf(&b, "Date: %s\n", when(firstTime(p.Date, f.Date), a.now()))
 	fmt.Fprintf(&b, "Subject: %s\n", clean(p.Subject, 200))
@@ -448,18 +676,19 @@ func firstTime(ts ...time.Time) time.Time {
 
 // ---- who the user writes to ----
 
-// people returns the recent correspondents: who the owner has emailed (Known)
-// and who has emailed the owner. It is rebuilt every ten minutes.
-func (a *app) people(ctx context.Context) ([]person, error) {
-	a.mu.Lock()
-	if a.pool != nil && a.now().Sub(a.poolAt) < poolTTL {
-		p := a.pool
-		a.mu.Unlock()
+// people returns the recent correspondents of one account: who the owner
+// has emailed from it (Known) and who has emailed it. It is rebuilt every
+// ten minutes. Each account has its own list.
+func (a *app) people(ctx context.Context, c *account) ([]person, error) {
+	c.mu.Lock()
+	if c.pool != nil && a.now().Sub(c.poolAt) < poolTTL {
+		p := c.pool
+		c.mu.Unlock()
 		return p, nil
 	}
-	a.mu.Unlock()
+	c.mu.Unlock()
 
-	self := strings.ToLower(a.cfg.Address)
+	self := strings.ToLower(c.cfg.Address)
 	byAddr := map[string]*person{}
 	add := func(ad *mail.Address, known bool) {
 		if ad == nil {
@@ -483,8 +712,8 @@ func (a *app) people(ctx context.Context) ([]person, error) {
 		}
 	}
 	// Sent mail first: it says who the owner really writes to.
-	if sent := a.mb.sentFolder(ctx); sent != "" {
-		list, err := a.mb.recent(ctx, sent, poolSize)
+	if sent := c.mb.sentFolder(ctx); sent != "" {
+		list, err := c.mb.recent(ctx, sent, poolSize)
 		if err != nil {
 			return nil, err
 		}
@@ -494,7 +723,7 @@ func (a *app) people(ctx context.Context) ([]person, error) {
 			}
 		}
 	}
-	inbox, err := a.mb.recent(ctx, "INBOX", poolSize)
+	inbox, err := c.mb.recent(ctx, "INBOX", poolSize)
 	if err != nil {
 		return nil, err
 	}
@@ -506,36 +735,40 @@ func (a *app) people(ctx context.Context) ([]person, error) {
 		pool = append(pool, *p)
 	}
 	sort.Slice(pool, func(i, j int) bool { return pool[i].Addr < pool[j].Addr })
-	a.mu.Lock()
-	a.pool, a.poolAt = pool, a.now()
-	a.mu.Unlock()
+	c.mu.Lock()
+	c.pool, c.poolAt = pool, a.now()
+	c.mu.Unlock()
 	a.logf("correspondents: %d", len(pool))
 	return pool, nil
 }
 
-// learn adds someone the owner just wrote to, so they are known at once.
-func (a *app) learn(ad *mail.Address) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
+// learn adds someone the owner just wrote to from this account, so they are
+// known at once.
+func (a *app) learn(c *account, ad *mail.Address) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	key := strings.ToLower(ad.Address)
-	for i := range a.pool {
-		if a.pool[i].Addr == key {
-			a.pool[i].Known = true
+	for i := range c.pool {
+		if c.pool[i].Addr == key {
+			c.pool[i].Known = true
 			return
 		}
 	}
-	if a.pool != nil {
+	if c.pool != nil {
 		d := clean(ad.Name, 80)
 		if d == "" {
 			d = key
 		}
-		a.pool = append(a.pool, person{Addr: key, Display: d, Names: []string{d}, Known: true})
+		c.pool = append(c.pool, person{Addr: key, Display: d, Names: []string{d}, Known: true})
 	}
 }
 
-// recipient turns "Noah" or "noah@example.com" into an address. An address
-// is used as given, because the confirmation reads it back.
-func (a *app) recipient(ctx context.Context, spoken string) (*mail.Address, error) {
+// recipient turns "Noah" or "noah@example.com" into an address, among the
+// correspondents of account c. An address is used as given, because the
+// confirmation reads it back. A name that c does not know but another
+// account does is never sent to from c without asking: the answer names the
+// other account and says to ask the owner.
+func (a *app) recipient(ctx context.Context, c *account, spoken string) (*mail.Address, error) {
 	spoken = strings.TrimSpace(spoken)
 	if strings.Contains(spoken, "@") {
 		ad, err := mail.ParseAddress(spoken)
@@ -544,24 +777,70 @@ func (a *app) recipient(ctx context.Context, spoken string) (*mail.Address, erro
 		}
 		return ad, nil
 	}
-	pool, err := a.people(ctx)
+	pool, err := a.people(ctx, c)
 	if err != nil {
 		return nil, fmt.Errorf("could not look up who %q is: %s. Nothing was sent", clean(spoken, 60), userError(err))
 	}
 	p, err := resolveRecipient(spoken, pool)
 	if err != nil {
+		var nf *notFoundError
+		if errors.As(err, &nf) && a.multi() {
+			if other := a.knownElsewhere(ctx, c, spoken); other != "" {
+				return nil, fmt.Errorf("%q is not among the people the %s account writes to, but the %s account does write to them. Ask the user whether to send from the %s account instead, or to give the email address to send from %s. Nothing was sent",
+					clean(spoken, 60), c.name, other, other, c.name)
+			}
+		}
 		return nil, err
 	}
 	return &mail.Address{Name: p.Display, Address: p.Addr}, nil
 }
 
-func (a *app) from() mail.Address {
-	return mail.Address{Name: a.cfg.DisplayName, Address: a.cfg.Address}
+// knownElsewhere is the name of another account whose correspondents include
+// a person the owner has written to who fits spoken, or "".
+func (a *app) knownElsewhere(ctx context.Context, not *account, spoken string) string {
+	for _, o := range a.accounts {
+		if o == not || o.usable() != nil {
+			continue
+		}
+		pool, err := a.people(ctx, o)
+		if err != nil {
+			continue
+		}
+		if _, err := resolveRecipient(spoken, pool); err == nil {
+			return o.name
+		}
+	}
+	return ""
+}
+
+// sendingAccount is the account a send goes out from. With more than one
+// account the call must name it, so the spoken confirmation can say it.
+func (a *app) sendingAccount(said string, arrival *account) (*account, *toolResult) {
+	if a.multi() && strings.TrimSpace(said) == "" {
+		want := a.mainAccount()
+		why := "A new message goes from the main account unless the user names another."
+		if arrival != nil {
+			want = arrival
+			why = "A reply goes out from the account the message arrived in."
+		}
+		r := fail("There is more than one email account (%s), and the confirmation must say which one sends. %s Nothing was sent. Call again with account set to %q (or to the account the user named for a new message).", a.accountNames(), why, want.name)
+		return nil, &r
+	}
+	c, err := a.pickAccount(said, true)
+	if err != nil {
+		r := fail("%s.", err)
+		return nil, &r
+	}
+	if err := c.usable(); err != nil {
+		r := fail("%s. Nothing was sent.", err)
+		return nil, &r
+	}
+	return c, nil
 }
 
 // ---- sending ----
 
-func (a *app) sendMessage(ctx context.Context, contact, subject, text string) toolResult {
+func (a *app) sendMessage(ctx context.Context, accountSaid, contact, subject, text string) toolResult {
 	text = strings.TrimSpace(text)
 	if text == "" {
 		return fail("text is required: what should the email say? Nothing was sent.")
@@ -569,7 +848,11 @@ func (a *app) sendMessage(ctx context.Context, contact, subject, text string) to
 	if len([]rune(text)) > maxSendText {
 		return fail("That is too long for one email (over %d characters). Ask the user to shorten it. Nothing was sent.", maxSendText)
 	}
-	to, err := a.recipient(ctx, contact)
+	acct, bad := a.sendingAccount(accountSaid, nil)
+	if bad != nil {
+		return *bad
+	}
+	to, err := a.recipient(ctx, acct, contact)
 	if err != nil {
 		return fail("%s", userError(err))
 	}
@@ -577,15 +860,18 @@ func (a *app) sendMessage(ctx context.Context, contact, subject, text string) to
 	if subject == "" {
 		subject, _ = capText(clean(text, 80), 50)
 	}
-	o := outgoing{From: a.from(), To: []*mail.Address{to}, Subject: subject, Body: text, Date: a.now()}
-	if r := a.deliver(ctx, o); r.Err {
+	o := outgoing{From: acct.from(), To: []*mail.Address{to}, Subject: subject, Body: text, Date: a.now()}
+	if r := a.deliver(ctx, acct, o); r.Err {
 		return r
 	}
-	a.learn(to)
+	a.learn(acct, to)
+	if a.multi() {
+		return ok("Sent from the %s account to %s <%s>, subject %q.", acct.name, addrName(to), to.Address, subject)
+	}
 	return ok("Sent to %s <%s>, subject %q.", addrName(to), to.Address, subject)
 }
 
-func (a *app) deliver(ctx context.Context, o outgoing) toolResult {
+func (a *app) deliver(ctx context.Context, c *account, o outgoing) toolResult {
 	msg, _, err := o.build()
 	if err != nil {
 		return fail("The email could not be put together: %v. Nothing was sent.", err)
@@ -594,7 +880,7 @@ func (a *app) deliver(ctx context.Context, o outgoing) toolResult {
 	for _, x := range append(append([]*mail.Address{}, o.To...), o.Cc...) {
 		rcpt = append(rcpt, x.Address)
 	}
-	if err := a.send.Send(ctx, o.From.Address, rcpt, msg); err != nil {
+	if err := c.send.Send(ctx, o.From.Address, rcpt, msg); err != nil {
 		return fail("The email was not sent: %s.", userError(err))
 	}
 	a.logf("sent 1 message to %d recipients", len(rcpt))
@@ -621,7 +907,7 @@ func domainOf(addr string) string {
 	return ""
 }
 
-func (a *app) reply(ctx context.Context, id, contact, text string, replyAll bool) toolResult {
+func (a *app) reply(ctx context.Context, accountSaid, id, contact, text string, replyAll bool) toolResult {
 	text = strings.TrimSpace(text)
 	if text == "" {
 		return fail("text is required: what should the reply say? Nothing was sent.")
@@ -629,16 +915,38 @@ func (a *app) reply(ctx context.Context, id, contact, text string, replyAll bool
 	if len([]rune(text)) > maxSendText {
 		return fail("That is too long for one email (over %d characters). Ask the user to shorten it. Nothing was sent.", maxSendText)
 	}
+	// The account the message arrived in sends the reply, and no other.
+	var arrival *account
 	id = strings.TrimSpace(id)
+	if pre, raw := a.splitID(id); pre != nil {
+		arrival, id = pre, raw
+	}
 	if id == "" {
 		a.mu.Lock()
-		id = a.lastRead
+		id, arrival = a.lastRead, a.lastAcct
 		a.mu.Unlock()
 		if id == "" {
 			return fail("No message has been read yet, so there is nothing to reply to. Read the message first, or ask the user which one. Nothing was sent.")
 		}
 	}
-	f, err := a.mb.fetch(ctx, id, false)
+	if arrival == nil { // an id with no account: the main account, or the one named
+		arrival = a.mainAccount()
+		if strings.TrimSpace(accountSaid) != "" {
+			c, err := a.pickAccount(accountSaid, true)
+			if err != nil {
+				return fail("%s.", err)
+			}
+			arrival = c
+		}
+	}
+	c, bad := a.sendingAccount(accountSaid, arrival)
+	if bad != nil {
+		return *bad
+	}
+	if c != arrival {
+		return fail("That message arrived in the %s account, and a reply goes out from the account it arrived in, not from %s. Nothing was sent. Call again with account %q.", arrival.name, c.name, arrival.name)
+	}
+	f, err := c.mb.fetch(ctx, id, false)
 	if err != nil {
 		return fail("Could not find the message to reply to: %s. Nothing was sent.", userError(err))
 	}
@@ -646,7 +954,7 @@ func (a *app) reply(ctx context.Context, id, contact, text string, replyAll bool
 	if err != nil {
 		return fail("The message to reply to could not be read: %v. Nothing was sent.", err)
 	}
-	self := strings.ToLower(a.cfg.Address)
+	self := strings.ToLower(c.cfg.Address)
 	if len(orig.From) == 0 {
 		return fail("That message has no sender to reply to. Nothing was sent.")
 	}
@@ -678,7 +986,7 @@ func (a *app) reply(ctx context.Context, id, contact, text string, replyAll bool
 		}
 	}
 	o := outgoing{
-		From: a.from(), To: to, Cc: cc,
+		From: c.from(), To: to, Cc: cc,
 		Subject: replySubject(orig.Subject),
 		Body:    replyBody(text, orig, target),
 		Date:    a.now(),
@@ -691,12 +999,15 @@ func (a *app) reply(ctx context.Context, id, contact, text string, replyAll bool
 		}
 		o.References = append(append([]string{}, refs...), orig.MessageID)
 	}
-	if r := a.deliver(ctx, o); r.Err {
+	if r := a.deliver(ctx, c, o); r.Err {
 		return r
 	}
-	a.learn(target)
-	a.mb.markAnswered(ctx, id)
+	a.learn(c, target)
+	c.mb.markAnswered(ctx, id)
 	out := fmt.Sprintf("Replied to %s <%s>, subject %q.", addrName(target), target.Address, o.Subject)
+	if a.multi() {
+		out = fmt.Sprintf("Replied from the %s account to %s <%s>, subject %q.", c.name, addrName(target), target.Address, o.Subject)
+	}
 	if len(cc) > 0 {
 		out += fmt.Sprintf(" Also sent to %d other people on the message.", len(cc))
 	}
