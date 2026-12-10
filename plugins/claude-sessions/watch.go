@@ -60,6 +60,7 @@ func parseAlerts(v string) (alertConfig, bool) {
 type track struct {
 	state     State
 	label     string
+	missed    int       // looks in a row the session was not seen
 	runStart  time.Time // when the current turn began
 	running   bool      // a turn is under way (working or waiting)
 	idleAt    time.Time // when it went idle; zero while running
@@ -140,6 +141,10 @@ func (w *watcher) asking(s *Session, tr *track) bool {
 	return t.Asking
 }
 
+// missedLooks is how many looks in a row a session must be missing before
+// its track is dropped.
+const missedLooks = 3
+
 // look takes one look at the sessions and returns what to announce.
 func (w *watcher) look(now time.Time) []alert {
 	all, err := w.st.sessions()
@@ -153,6 +158,9 @@ func (w *watcher) look(now time.Time) []alert {
 	for _, s := range all {
 		present[s.ID] = true
 		tr := w.tracks[s.ID]
+		if tr != nil {
+			tr.missed = 0
+		}
 		if tr == nil {
 			tr = &track{state: StateUnknown}
 			w.tracks[s.ID] = tr
@@ -178,7 +186,14 @@ func (w *watcher) look(now time.Time) []alert {
 	}
 	for id := range w.tracks {
 		if !present[id] {
-			delete(w.tracks, id) // the session ended: nothing to say
+			// A session file being rewritten can fail to parse for one
+			// look; forget the session (and its alert history) only after
+			// several looks without it, so it is not announced again.
+			tr := w.tracks[id]
+			tr.missed++
+			if tr.missed >= missedLooks {
+				delete(w.tracks, id) // the session ended: nothing to say
+			}
 		}
 	}
 	w.primed = true
@@ -191,6 +206,11 @@ func (w *watcher) step(tr *track, state State, since, now time.Time) (alert, boo
 	c := w.cfg
 	if since.IsZero() || since.After(now) {
 		since = now
+	}
+	if tr.state == StateWaiting && state == StateWorking {
+		// The owner answered: the time spent waiting on them is not work,
+		// so "finished after" counts from here.
+		tr.runStart = since
 	}
 	tr.state = state
 	switch state {

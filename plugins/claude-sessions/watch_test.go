@@ -1,6 +1,8 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -62,14 +64,58 @@ func TestFlappingIsOneTurn(t *testing.T) {
 
 func TestWaitingIsAnnouncedOnceAfterItSettles(t *testing.T) {
 	// A question answered at once (2 s) is not told; one left waiting is,
-	// once; the turn's end right after waits for the cooldown (84 + 60).
+	// once. The 10 s of work after the owner answered is too short to be
+	// told as finished: the time spent waiting on them does not count.
 	got := feed(t, defaultAlerts(), map[int]State{
 		0: StateWorking, 10: StateWaiting, 12: StateWorking,
 		80: StateWaiting, 120: StateWorking, 130: StateIdle,
 	}, 200)
-	want := []string{"demo is waiting for you @ 84", "demo finished, after 2 minutes @ 144"}
+	want := []string{"demo is waiting for you @ 84"}
 	if strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Errorf("alerts = %q, want %q", got, want)
+	}
+}
+
+// TestFinishedCountsFromTheAnswer: after a long wait, a turn is told as
+// finished only for the work done since the owner answered.
+func TestFinishedCountsFromTheAnswer(t *testing.T) {
+	got := feed(t, defaultAlerts(), map[int]State{
+		0: StateWorking, 10: StateWaiting, 400: StateWorking, 530: StateIdle,
+	}, 700)
+	want := []string{"demo is waiting for you @ 14", "demo finished, after 2 minutes @ 540"}
+	if strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Errorf("alerts = %q, want %q", got, want)
+	}
+}
+
+// TestBlinkDoesNotRepeatTheWaitingAlert: a session file that fails to parse
+// for one look (being rewritten) keeps the session's alert history, so a
+// wait already told is not told again.
+func TestBlinkDoesNotRepeatTheWaitingAlert(t *testing.T) {
+	dir := copyFixture(t)
+	w := newWatcher(testStore(dir), defaultAlerts())
+	w.look(testNow)
+	editSession(t, dir, 1003, func(m map[string]any) { m["status"] = "waiting_for_input" })
+	w.look(testNow.Add(90 * time.Second))
+	if a := w.look(testNow.Add(100 * time.Second)); len(a) != 1 {
+		t.Fatalf("waiting alert = %+v", a)
+	}
+	p := filepath.Join(dir, "sessions", "1003.json")
+	good, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, good[:len(good)/2], 0o600); err != nil {
+		t.Fatal(err)
+	}
+	w.look(testNow.Add(103 * time.Second))
+	if err := os.WriteFile(p, good, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []time.Duration{106, 110, 200} {
+		if a := w.look(testNow.Add(s * time.Second)); len(a) != 0 {
+			t.Errorf("look at +%ds = %+v, want nothing", s, a)
+		}
 	}
 }
 
