@@ -261,7 +261,10 @@ func TestStopMidReply(t *testing.T) {
 	close(gate)
 	// The stop notice (ADR-0073) is spoken in the background and may or may
 	// not have started yet; what matters is that the reply went no further.
-	got := slices.DeleteFunc(spoken(r.tts), func(s string) bool { return strings.HasPrefix(s, "Stopped.") })
+	// The notice may be spoken as one line or split into sentences.
+	got := slices.DeleteFunc(spoken(r.tts), func(s string) bool {
+		return strings.HasPrefix(s, "Stopped.") || strings.Contains(s, "turned the microphone off")
+	})
 	equal(t, "spoken", got, []string{"Once upon a time."})
 	if got := r.p.State(); got != core.Idle {
 		t.Errorf("state %v, want idle", got)
