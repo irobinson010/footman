@@ -18,6 +18,7 @@ import (
 	"github.com/irobinson010/footman/internal/api"
 	"github.com/irobinson010/footman/internal/audio"
 	"github.com/irobinson010/footman/internal/bus"
+	shellcmd "github.com/irobinson010/footman/internal/commands"
 	"github.com/irobinson010/footman/internal/config"
 	"github.com/irobinson010/footman/internal/core"
 	"github.com/irobinson010/footman/internal/dictation"
@@ -200,6 +201,9 @@ func runDaemon(ctx context.Context, o daemonOptions, logw io.Writer) (err error)
 	if home, err := os.UserHomeDir(); err == nil && deps.Finder == nil {
 		deps.Finder = filefind.New(home)
 	}
+	// Commands for the owner (ADR-0076): real child processes, offered to
+	// the AI only while commands.shell is not off.
+	deps.Commands = shellcmd.Exec{}
 	// Settings by voice: tightening applies at once, loosening asks the
 	// broker for a click.
 	settings := &core.Settings{Store: cfgFile, Bus: b, Confirm: broker}
@@ -456,6 +460,8 @@ func runDaemon(ctx context.Context, o daemonOptions, logw io.Writer) (err error)
 			p.SetHandsFree(handsFreeConfig(c))
 			p.SetFiles(filesConfig(c))
 			p.SetReading(readingConfig(c))
+			p.SetCommands(commandsConfig(c))
+			p.SetNet(netConfig(c))
 			p.SetFollowUp(c.Bool("speech.followup.enabled"), followUpTimeout(c))
 			p.SetContext(contextTurns(c), contextTTL(c))
 			applyNotifications(c)
@@ -743,11 +749,34 @@ func pipelineConfig(cfg *config.Config) core.Config {
 		HandsFree:       handsFreeConfig(cfg),
 		Files:           filesConfig(cfg),
 		Reading:         readingConfig(cfg),
+		Commands:        commandsConfig(cfg),
+		Net:             netConfig(cfg),
 		FollowUp:        cfg.Bool("speech.followup.enabled"),
 		FollowUpTimeout: followUpTimeout(cfg),
 		ContextTurns:    contextTurns(cfg),
 		ContextTTL:      contextTTL(cfg),
 	}
+}
+
+// commandsConfig maps the commands.* keys (ADR-0076). Commands run in the
+// home folder with this process's environment minus Footman's secrets; a bad
+// timeout falls back to the default, and one is never longer than ten
+// minutes.
+func commandsConfig(cfg *config.Config) core.CommandsConfig {
+	timeout, err := time.ParseDuration(cfg.String("commands.timeout"))
+	if err != nil || timeout <= 0 {
+		timeout = shellcmd.DefaultTimeout
+	}
+	return core.CommandsConfig{
+		Shell:   cfg.String("commands.shell"),
+		Allow:   cfg.Strings("commands.allow"),
+		Timeout: min(timeout, 10*time.Minute),
+	}
+}
+
+// netConfig maps the net.* keys (ADR-0076).
+func netConfig(cfg *config.Config) core.NetConfig {
+	return core.NetConfig{PublicIPURL: cfg.String("net.public_ip_url")}
 }
 
 // filesConfig maps the files.* keys (ADR-0067): a leading tilde in an extra
@@ -909,7 +938,7 @@ func clipsDir(o daemonOptions) string {
 // no. Destructive actions are click-only: it says so instead (ADR-0047).
 func promptConfirm(ctx context.Context, id string, r permissions.Request) func() {
 	return core.PromptConfirm(ctx, core.ConfirmPrompt{
-		ID: id, Question: r.Question, ClickOnly: r.ClickOnly, Level: r.Level.String(),
+		ID: id, Question: r.Question, ClickOnly: r.ClickOnly, ClickLine: r.ClickLine, Level: r.Level.String(),
 	})
 }
 

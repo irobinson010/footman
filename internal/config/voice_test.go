@@ -35,6 +35,19 @@ func TestVoiceChangeTightenLoosen(t *testing.T) {
 		{"ai.mode", "cloud", "offline", VoiceAllowed},
 		{"ai.mode", "offline", "cloud", VoiceNeedsClick},
 		{"ai.mode", "offline", "local-first", VoiceNeedsClick},
+		// commands.*: never loosened by voice, not even with a click
+		// (ADR-0076); towards off tightens.
+		{"commands.shell", "off", "ask", VoiceNever},
+		{"commands.shell", "ask", "allowlist", VoiceNever},
+		{"commands.shell", "off", "allowlist", VoiceNever},
+		{"commands.shell", "allowlist", "ask", VoiceAllowed},
+		{"commands.shell", "ask", "off", VoiceAllowed},
+		{"commands.shell", "off", "off", VoiceAllowed},
+		{"commands.allow", list("uptime", "df -h"), list("uptime"), VoiceAllowed},
+		{"commands.allow", list("uptime"), list("uptime", "rm *"), VoiceNever},
+		{"commands.allow", list("uptime"), list("df -h"), VoiceNever},
+		{"commands.timeout", "20s", "10m", VoiceNever},
+		{"net.public_ip_url", "https://ifconfig.me/ip", "https://example.com/ip", VoiceNeedsClick},
 		// ai.web_search: off tightens by voice, on needs a click.
 		{"ai.web_search", true, false, VoiceAllowed},
 		{"ai.web_search", false, true, VoiceNeedsClick},
@@ -131,5 +144,36 @@ func TestParseValueEnumUnderscores(t *testing.T) {
 	}
 	if got, ok := v.([]string); !ok || len(got) != 2 || got[0] != "window_title" || got[1] != "clipboard" {
 		t.Errorf("got %#v", v)
+	}
+}
+
+// commands.allow items must be valid patterns, and net.public_ip_url a web
+// address (ADR-0076).
+func TestCommandsSettingsValidate(t *testing.T) {
+	for _, bad := range []string{
+		"[commands]\nallow = [\"uptime; rm -rf ~\"]\n",
+		"[commands]\nallow = [\"*\"]\n",
+		"[commands]\nallow = [\"ls | sh\"]\n",
+		"[commands]\nshell = \"on\"\n",
+		"[net]\npublic_ip_url = \"ftp://example.com\"\n",
+		"[net]\npublic_ip_url = \"ifconfig.me\"\n",
+	} {
+		if _, err := Parse([]byte(bad)); err == nil {
+			t.Errorf("Parse(%q) = nil error", bad)
+		}
+	}
+	c, err := Parse([]byte("[commands]\nshell = \"allowlist\"\nallow = [\"git log *\", \"uptime\"]\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.String("commands.shell") != "allowlist" || len(c.Strings("commands.allow")) != 2 {
+		t.Errorf("parsed %v %v", c.String("commands.shell"), c.Strings("commands.allow"))
+	}
+	if d := Defaults(); d.String("commands.shell") != "off" || d.String("net.public_ip_url") != "https://ifconfig.me/ip" || d.String("commands.timeout") != "20s" {
+		t.Error("defaults changed")
+	}
+	k, _ := Lookup("commands.shell")
+	if k.VoiceSettable || !k.Sensitive {
+		t.Errorf("commands.shell: voice settable %v, sensitive %v", k.VoiceSettable, k.Sensitive)
 	}
 }

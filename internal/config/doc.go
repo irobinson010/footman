@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -13,6 +14,8 @@ import (
 	"time"
 
 	toml "github.com/pelletier/go-toml/v2"
+
+	"github.com/irobinson010/footman/internal/commands"
 	"github.com/pelletier/go-toml/v2/unstable"
 )
 
@@ -392,6 +395,11 @@ func coerce(k Key, v any) (any, error) {
 			if len(k.Enum) > 0 && !contains(k.Enum, s) {
 				return nil, fmt.Errorf("item %q is not one of %s", s, strings.Join(k.Enum, ", "))
 			}
+			if k.Format == "command" {
+				if err := commands.ValidPattern(s); err != nil {
+					return nil, err
+				}
+			}
 		}
 		if list == nil {
 			list = []string{}
@@ -437,6 +445,10 @@ func checkString(k Key, s string) error {
 	case "timerange":
 		if s != "" && !validTimeRange(s) {
 			return fmt.Errorf(`must look like "22:00-07:00" (24-hour HH:MM-HH:MM), got %q`, s)
+		}
+	case "url":
+		if u, err := url.Parse(s); err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
+			return fmt.Errorf(`must be a web address like "https://ifconfig.me/ip", got %q`, s)
 		}
 	case "hostport":
 		host, port, ok := strings.Cut(s, ":")

@@ -6,6 +6,16 @@ An open-source voice layer for your computer: clean dictation anywhere, and an a
 
 Contributing: see [CONTRIBUTING.md](CONTRIBUTING.md).
 
+## Running commands
+
+Ask for things a command would tell you, without opening a terminal:
+
+- "Alfred, what's my public IP and copy it": answered and copied with no AI and no shell.
+- "Alfred, how much disk space do I have"
+- "Alfred, run nvidia-smi"
+
+Running commands is off until you switch it on in the settings page (never by voice). Each command shows its exact command line before it runs, and anything that is not plainly read-only needs a click. See [Running commands](docs/users/README.md#running-commands).
+
 ## Documentation
 
 - [Users](docs/users/README.md): install, setup, everyday use, uninstall

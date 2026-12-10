@@ -14,6 +14,7 @@ import (
 
 	"github.com/irobinson010/footman/internal/audio"
 	"github.com/irobinson010/footman/internal/bus"
+	"github.com/irobinson010/footman/internal/commands"
 	"github.com/irobinson010/footman/internal/dictation"
 	"github.com/irobinson010/footman/internal/handsfree"
 	"github.com/irobinson010/footman/internal/jobs"
@@ -62,6 +63,9 @@ type Deps struct {
 	// insert-after, ADR-0045). Nil means dictation.NoEditor, which supports
 	// nothing.
 	Editor dictation.TextEditor
+	// Commands runs run_command's commands (ADR-0076). Nil means the AI is
+	// never offered run_command, whatever commands.shell says.
+	Commands commands.Runner
 }
 
 // Config is the pipeline's behaviour. The zero value is usable.
@@ -206,6 +210,12 @@ type Config struct {
 	// Reading is the settings of reading text aloud (config reading.*);
 	// see SetReading.
 	Reading ReadingConfig
+	// Commands is the settings of run_command (config commands.*); see
+	// SetCommands.
+	Commands CommandsConfig
+	// Net is the settings of the IP address commands (config net.*); see
+	// SetNet.
+	Net NetConfig
 	// FocusTimeout, FocusSettle and FocusPoll time how a new note's window
 	// is waited for (defaults DefaultFocusTimeout, DefaultFocusSettle and
 	// DefaultFocusPoll). A negative FocusSettle means no pause.

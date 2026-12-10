@@ -19,7 +19,11 @@ type Request struct {
 	// Question is the short yes/no question Footman speaks when the reply
 	// is spoken, such as "Shall I open example.com?" (ADR-0047). Empty
 	// means the persona's generic confirm line.
-	Question  string
+	Question string
+	// ClickLine is spoken instead of the generic "please confirm on
+	// screen" line when the request is ClickOnly. Empty means the generic
+	// line.
+	ClickLine string
 	ClickOnly bool // security-sensitive: a voice "yes" never counts
 }
 

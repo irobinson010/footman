@@ -330,6 +330,8 @@ type ConfirmPrompt struct {
 	ClickOnly bool
 	// Level is the action's permission level, for the click-only line.
 	Level string
+	// ClickLine, when set, is said instead of the generic click-only line.
+	ClickLine string
 }
 
 // PromptConfirm is called by a confirmer, on the goroutine of the command
@@ -353,6 +355,8 @@ func (p *Pipeline) promptConfirm(ctx context.Context, sp *speaker, c ConfirmProm
 	noop := func() {}
 	text := c.Question
 	switch {
+	case c.ClickOnly && c.ClickLine != "":
+		text = c.ClickLine
 	case c.ClickOnly:
 		level := c.Level
 		if level == "" {

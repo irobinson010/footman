@@ -79,3 +79,4 @@ Each significant decision is recorded here, numbered and never deleted. A change
 | [0073](0073-named-opens-and-the-stop-notice.md) | What the owner names is theirs to open, and a stop says the microphone is off | Accepted |
 | [0074](0074-email-multiple-accounts.md) | Email: several accounts, as numbered slots | Accepted |
 | [0075](0075-claude-sessions-plugin.md) | Claude sessions plugin: local Claude Code sessions by voice, and background plugins | Accepted |
+| [0076](0076-run-commands-and-clipboard.md) | Running commands for the owner, and copying to the clipboard | Proposed |

@@ -38,7 +38,7 @@ type Key struct {
 	Default     any      `json:"default"` // nil for wildcard keys
 	Description string   `json:"description"`
 	Enum        []string `json:"enum,omitempty"`   // allowed values (or list items)
-	Format      string   `json:"format,omitempty"` // "duration", "timerange" or "hostport"
+	Format      string   `json:"format,omitempty"` // "duration", "timerange", "hostport", "url" or "command" (list items)
 	Min         *float64 `json:"min,omitempty"`
 	Max         *float64 `json:"max,omitempty"`
 	// VoiceSettable: the user may change this by voice.
@@ -165,6 +165,11 @@ var schema = []Key{
 	{Path: "permissions.trusted_opens", Type: Bool, Default: false, Description: "Let open_url and open_app run on the permissions.act policy even when untrusted content (a web search, a page, a message) is in the task. Off by default: Footman then asks before opening anything it was not told to open by name, because a web page could make it open a link that carries your data (ADR-0073). What you name yourself (\"open Amazon\") never asks. Turning this on removes that protection for opening links and apps.", Reload: Live, Sensitive: true},
 	{Path: "permissions.action_log", Type: Bool, Default: true, Description: "Record every action in the action log.", Reload: Live, Sensitive: true},
 	{Path: "permissions.action_log_retention_days", Type: Int, Default: int64(90), Min: f(0), Description: "Days to keep action log entries.", Reload: Live},
+
+	{Path: "commands.shell", Type: String, Default: "off", Enum: []string{"off", "ask", "allowlist"}, Description: "Let the AI run commands on this computer for you (ADR-0076). off: it cannot, and tells you so. ask: every command asks first and shows the exact command line; a spoken yes is enough for a short command known only to read, anything else needs a click. allowlist: commands that match commands.allow run without asking, the rest ask as in ask. Command output is untrusted, and commands that delete, install, use sudo, write files or chain with a shell always need a click. It cannot be turned on by voice.", Reload: Live, Sensitive: true},
+	{Path: "commands.allow", Type: StringList, Default: []string{"uptime", "df -h", "free -h", "ip -brief addr", "curl -s https://ifconfig.me", "hostname", "date", "whoami", "nvidia-smi", "sensors"}, Format: "command", Description: "Commands that run without asking when commands.shell is allowlist: a program and its arguments exactly as written (\"df -h\"), or ending in \" *\" for any further arguments (\"git log *\"). No shell operators (; | & > < $). Commands that delete, install, use sudo or write files still ask, whatever this says (ADR-0076).", Reload: Live, Sensitive: true},
+	{Path: "commands.timeout", Type: String, Default: "20s", Format: "duration", Description: "How long a command may run before it is stopped, with everything it started (ADR-0076).", Reload: Live},
+	{Path: "net.public_ip_url", Type: String, Default: "https://ifconfig.me/ip", Format: "url", Description: "The address \"what's my public IP\" asks (one HTTPS request, 5 second timeout). It must answer with the bare IP address (ADR-0076).", Reload: Live, Sensitive: true},
 
 	{Path: "jobs.max_concurrent", Type: Int, Default: int64(2), Min: f(1), Description: "Background jobs that may run at once.", VoiceSettable: true, Reload: Live},
 	{Path: "jobs.worker", Type: String, Default: "claude-code", Enum: []string{"builtin", "claude-code", "codex"}, Description: "Worker that runs background jobs.", Reload: Live},

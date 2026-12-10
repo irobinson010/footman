@@ -64,7 +64,13 @@ type PermissionsView struct {
 	// TrustedOpens is permissions.trusted_opens, present only when this
 	// Footman has that key.
 	TrustedOpens *SettingEntry `json:"trusted_opens,omitempty"`
+	// Commands are commands.shell, commands.allow and commands.timeout,
+	// for the Running commands card (ADR-0076), when this Footman has them.
+	Commands []SettingEntry `json:"commands,omitempty"`
 }
+
+// commandKeys are the settings the Running commands card shows, in order.
+var commandKeys = []string{"commands.shell", "commands.allow", "commands.timeout"}
 
 func (s *Server) permissions(w http.ResponseWriter, r *http.Request) {
 	keys, values, ok := s.loadSettings(w, r)
@@ -86,6 +92,13 @@ func (s *Server) permissions(w http.ResponseWriter, r *http.Request) {
 		if e.Path == "permissions.trusted_opens" {
 			e := e
 			v.TrustedOpens = &e
+		}
+	}
+	for _, key := range commandKeys {
+		for _, e := range settingEntries(keys, values) {
+			if e.Path == key {
+				v.Commands = append(v.Commands, e)
+			}
 		}
 	}
 	names := map[string]string{}

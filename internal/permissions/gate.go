@@ -98,11 +98,22 @@ func (g *Gate) Decide(ctx context.Context, spec plugins.ToolSpec, args json.RawM
 			reason = "untrusted content (a web page, message, file or plugin output) is in this task, and it may be trying to make me click, press or type something"
 		}
 	}
+	ask := spec.Ask
+	if ask == nil {
+		ask = &plugins.AskText{}
+	}
+	if ask.Reason != "" && !(risky && untrusted) {
+		reason = ask.Reason // a built-in tool's own reason for this call
+	}
 	if spec.AlwaysConfirm && policy == PolicyAuto {
 		// A tool nobody has approved yet (a plugin before install approval
-		// exists, ADR-0053) asks every time.
+		// exists, ADR-0053) asks every time, and so does a built-in call
+		// that must be confirmed whatever the policy (run_command,
+		// ADR-0076).
 		policy = PolicyConfirm
-		reason = "this tool comes from a plugin that has not been approved yet"
+		if ask.Reason == "" {
+			reason = "this tool comes from a plugin that has not been approved yet"
+		}
 	}
 	switch policy {
 	case PolicyAuto:
@@ -122,16 +133,28 @@ func (g *Gate) Decide(ctx context.Context, spec plugins.ToolSpec, args json.RawM
 	if spec.Drives {
 		detail = DriveDetail(spec.Name, args)
 	}
+	title := fmt.Sprintf("Allow %s (%s)?", spec.Name, level)
+	question := Question(spec.Name, args)
+	if ask.Detail != "" {
+		detail = ask.Detail
+	}
+	if ask.Title != "" {
+		title = ask.Title
+	}
+	if ask.Question != "" {
+		question = ask.Question
+	}
 	req := Request{
 		ID:     fmt.Sprintf("perm-%d", g.seq.Add(1)),
 		Kind:   KindTool,
 		Level:  level,
-		Title:  fmt.Sprintf("Allow %s (%s)?", spec.Name, level),
+		Title:  title,
 		Detail: detail,
 		Reason: reason,
 		// Voice may approve Act and Outward actions, never a Destructive
 		// one (ADR-0047).
-		Question:  Question(spec.Name, args),
+		Question:  question,
+		ClickLine: ask.ClickLine,
 		ClickOnly: level == plugins.Destructive,
 	}
 	timeout := g.Timeout

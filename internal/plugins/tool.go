@@ -105,6 +105,26 @@ type ToolSpec struct {
 	// the screen directly (ADR-0053 section 8), so the plugin host leaves it
 	// false.
 	Drives bool `json:"drives,omitempty"`
+	// Ask, when set, is what a confirmation of this call shows and says,
+	// in place of the gate's generic text. Only built-in tools that decide
+	// their spec per call (core.CallSpecer, such as run_command) set it;
+	// it never comes from a plugin.
+	Ask *AskText `json:"-"`
+}
+
+// AskText is a built-in tool's own wording for a confirmation of one call.
+// Empty fields keep the gate's generic text.
+type AskText struct {
+	// Title is the notification's title, such as "Run this command?".
+	Title string
+	// Detail is exactly what will happen, such as the command line.
+	Detail string
+	// Reason says why it asks.
+	Reason string
+	// Question is spoken when a spoken yes may answer.
+	Question string
+	// ClickLine is spoken when only a click may answer.
+	ClickLine string
 }
 
 // Validate reports whether the spec has a name and a valid permission.
@@ -138,6 +158,10 @@ type Result struct {
 	// the action log and the API's tool events carry a placeholder in its
 	// place.
 	Private bool `json:"private,omitempty"`
+	// Logged, when set, is what the action log and the API's tool events
+	// record in place of Text: for run_command the exit status, never the
+	// output (ADR-0076). Only built-in tools set it.
+	Logged string `json:"-"`
 }
 
 // Tool is one action Footman can take: a built-in tool or one exposed by a

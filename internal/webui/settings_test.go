@@ -319,3 +319,36 @@ func TestPerPluginPolicyOverrides(t *testing.T) {
 		}
 	}
 }
+
+// The Running commands card (ADR-0076) shows commands.shell, commands.allow
+// and commands.timeout with their descriptions; switching commands on needs
+// the extra confirm, like every sensitive setting.
+func TestPermissionsPageRunningCommands(t *testing.T) {
+	r := newRig(t)
+	b := r.browser()
+	b.login()
+	var v PermissionsView
+	b.get("/api/permissions", &v)
+	var paths []string
+	for _, e := range v.Commands {
+		paths = append(paths, e.Path)
+		if e.Description == "" {
+			t.Errorf("%s has no description", e.Path)
+		}
+	}
+	if strings.Join(paths, ",") != "commands.shell,commands.allow,commands.timeout" {
+		t.Fatalf("commands card = %v", paths)
+	}
+	if v.Commands[0].Value != "off" || !v.Commands[0].Sensitive || v.Commands[0].VoiceSettable {
+		t.Errorf("commands.shell = %+v", v.Commands[0])
+	}
+	if st, body := b.post("/api/settings", map[string]any{"key": "commands.shell", "value": "ask"}); st != http.StatusConflict || !strings.Contains(body, "needs_confirm") {
+		t.Errorf("switching commands on without the confirm: %d %s", st, body)
+	}
+	if st, body := b.post("/api/settings", map[string]any{"key": "commands.shell", "value": "ask", "confirm_sensitive": true}); st != http.StatusOK {
+		t.Errorf("switching commands on with the confirm: %d %s", st, body)
+	}
+	if st, _ := b.post("/api/settings", map[string]any{"key": "commands.allow", "value": []string{"uptime; rm -rf ~"}, "confirm_sensitive": true}); st == http.StatusOK {
+		t.Error("an allowed command with a shell operator was saved")
+	}
+}

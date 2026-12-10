@@ -248,3 +248,33 @@ func TestGateAlwaysConfirm(t *testing.T) {
 		}
 	}
 }
+
+// A built-in tool's own wording for one call (plugins.AskText, run_command in
+// ADR-0076) replaces the generic title, detail, question and reason, and its
+// click-only line reaches the request. Untrusted content keeps the gate's own
+// reason.
+func TestGateAskText(t *testing.T) {
+	args := json.RawMessage(`{"argv":["df","-h"]}`)
+	ask := &plugins.AskText{Title: "Run this command?", Detail: "    df -h", Reason: "commands.shell is ask", Question: "Shall I run df -h?", ClickLine: "Click it."}
+	fc := &fakeConfirmer{d: permissions.Decision{Allowed: true, How: permissions.HowVoice}}
+	g := &permissions.Gate{Confirmer: fc}
+	spec := plugins.ToolSpec{Name: "run_command", Permission: plugins.Act, AlwaysConfirm: true, Ask: ask}
+	if _, err := g.Decide(context.Background(), spec, args, false); err != nil {
+		t.Fatal(err)
+	}
+	spec.Permission = plugins.Destructive
+	if _, err := g.Decide(context.Background(), spec, args, true); err != nil {
+		t.Fatal(err)
+	}
+	got := fc.asked()
+	if len(got) != 2 {
+		t.Fatalf("asked %d times", len(got))
+	}
+	r := got[0]
+	if r.Title != ask.Title || r.Detail != ask.Detail || r.Question != ask.Question || r.Reason != ask.Reason || r.ClickLine != ask.ClickLine || r.ClickOnly {
+		t.Errorf("request = %+v", r)
+	}
+	if r := got[1]; !r.ClickOnly || !strings.Contains(r.Reason, "untrusted content") || r.Detail != ask.Detail {
+		t.Errorf("tainted request = %+v", r)
+	}
+}

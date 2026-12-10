@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/irobinson010/footman/internal/commands"
 	"github.com/irobinson010/footman/internal/platform"
 	"github.com/irobinson010/footman/internal/plugins"
 )
@@ -102,7 +103,7 @@ func (p *Pipeline) SetSystemContext(block string) {
 func (p *Pipeline) systemPrompt(web bool) (prompt string, withSystem bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	parts := []string{p.persona.System, p.system, WebRules(web), ContextRules(p.mem.turns > 0), DictationRules(p.d.Wake != nil), NotificationRules(p.nf.cfg.Enabled && p.nf.watching), ReadingRules(p.cfg.Reading.AISelection || p.cfg.Reading.AIClipboard)}
+	parts := []string{p.persona.System, p.system, WebRules(web), ContextRules(p.mem.turns > 0), DictationRules(p.d.Wake != nil), NotificationRules(p.nf.cfg.Enabled && p.nf.watching), ReadingRules(p.cfg.Reading.AISelection || p.cfg.Reading.AIClipboard), CommandRules(p.d.Commands != nil && p.cfg.Commands.Shell != "" && p.cfg.Commands.Shell != commands.ModeOff)}
 	parts = slices.DeleteFunc(parts, func(s string) bool { return s == "" })
 	return strings.Join(parts, "\n\n"), p.system != ""
 }

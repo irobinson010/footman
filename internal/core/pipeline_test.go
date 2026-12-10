@@ -330,7 +330,7 @@ func TestCommandWithToolCall(t *testing.T) {
 	for _, d := range reqs[0].Tools {
 		names = append(names, d.Name)
 	}
-	equal(t, "tools offered", names, []string{"weather", "open_url", "open_app", "quick_action", core.StartDictationTool, core.UIPressTool, "text_find", "text_select", "text_replace", "text_insert", "text_goto", core.UIClickTool, core.WindowListTool, core.WindowSwitchTool, core.WindowControlTool, core.UIScrollTool, core.FilesFindTool, core.FilesOpenTool, core.SystemStatusTool, core.StartTaskTool})
+	equal(t, "tools offered", names, []string{"weather", "open_url", "open_app", "quick_action", core.CopyTool, core.StartDictationTool, core.UIPressTool, "text_find", "text_select", "text_replace", "text_insert", "text_goto", core.UIClickTool, core.WindowListTool, core.WindowSwitchTool, core.WindowControlTool, core.UIScrollTool, core.FilesFindTool, core.FilesOpenTool, core.SystemStatusTool, core.StartTaskTool})
 	last := reqs[1].Messages[len(reqs[1].Messages)-1]
 	if last.Role != llm.ToolResult || last.ToolCallID != "c1" || last.Text != "sunny, 20C" {
 		t.Errorf("tool result message = %+v", last)
@@ -438,6 +438,8 @@ func TestFastRulesDeclareAct(t *testing.T) {
 		switch rule.Name {
 		case "forget":
 			want = plugins.Read // it only clears Footman's own memory
+		case "ip_address":
+			want = plugins.Read // it says the computer's IP address (ADR-0076)
 		case "notifications", "notifications_offer", "read_aloud", "read_ask":
 			want = plugins.Read // they read the inbox, highlighted text or the terminal aloud to the owner (ADR-0054, ADR-0070)
 		}

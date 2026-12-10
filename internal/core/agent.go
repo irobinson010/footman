@@ -59,11 +59,17 @@ func (g DefaultGate) Check(ctx context.Context, spec plugins.ToolSpec, args json
 func (DefaultGate) Decide(_ context.Context, spec plugins.ToolSpec, _ json.RawMessage, untrusted bool) (string, error) {
 	switch spec.Permission {
 	case plugins.Read:
+		if spec.AlwaysConfirm {
+			return howPolicy, fmt.Errorf("%s must be confirmed: %w", spec.Name, ErrNeedsConfirmation)
+		}
 		if spec.Drives && untrusted {
 			return howPolicy, fmt.Errorf("%s drives the screen and untrusted content is in this task: %w", spec.Name, ErrNeedsConfirmation)
 		}
 		return howAuto, nil
 	case plugins.Act:
+		if spec.AlwaysConfirm {
+			return howPolicy, fmt.Errorf("%s must be confirmed: %w", spec.Name, ErrNeedsConfirmation)
+		}
 		if untrusted {
 			return howPolicy, fmt.Errorf("%s is an act action and untrusted content is in this task: %w", spec.Name, ErrNeedsConfirmation)
 		}
@@ -72,6 +78,13 @@ func (DefaultGate) Decide(_ context.Context, spec plugins.ToolSpec, _ json.RawMe
 		return howPolicy, fmt.Errorf("%s is a %s action: %w", spec.Name, spec.Permission, ErrNeedsConfirmation)
 	}
 	return howPolicy, fmt.Errorf("%s has invalid permission %v", spec.Name, spec.Permission)
+}
+
+// CallSpecer is a built-in tool whose permission depends on the call: the
+// gate is given CallSpec's spec instead of Spec's (run_command, ADR-0076).
+// untrusted is whether untrusted content is in the task.
+type CallSpecer interface {
+	CallSpec(args json.RawMessage, untrusted bool) plugins.ToolSpec
 }
 
 // decide runs the gate and says how it decided.
@@ -178,6 +191,9 @@ func (p *Pipeline) converse(ctx context.Context, id uint64, text string) (string
 			res, how := p.runTool(ctx, tools[call.Name], call, untrusted, text)
 			untrusted, ownUntrusted = untrusted || res.Untrusted, ownUntrusted || res.Untrusted
 			shown := res.Text
+			if res.Logged != "" {
+				shown = res.Logged // run_command's output never reaches the log (ADR-0076)
+			}
 			if res.Private {
 				shown = privateNote // personal text goes to the AI, never to the log (ADR-0054)
 			}
@@ -241,7 +257,11 @@ func (p *Pipeline) runTool(ctx context.Context, t plugins.Tool, call llm.ToolCal
 	if untrusted && p.ownedOpen(t, call.Args, said) {
 		untrusted = false
 	}
-	how, err := p.decide(ctx, t.Spec(), call.Args, untrusted)
+	spec := t.Spec()
+	if cs, ok := t.(CallSpecer); ok {
+		spec = cs.CallSpec(call.Args, untrusted)
+	}
+	how, err := p.decide(ctx, spec, call.Args, untrusted)
 	if err != nil {
 		return plugins.Result{Text: "refused: " + err.Error(), IsError: true}, how
 	}
@@ -286,6 +306,12 @@ func (p *Pipeline) allTools() []plugins.Tool {
 		have[t.Spec().Name] = true
 	}
 	builtin := []plugins.Tool{openURLTool{p}, openAppTool{p}, quickActionTool{p}}
+	if p.d.Platform.Clipboard() != nil {
+		builtin = append(builtin, copyTool{p})
+	}
+	if p.commandsOn() {
+		builtin = append(builtin, runCommandTool{p})
+	}
 	if p.d.Wake != nil {
 		// A dictation session needs the always-on microphone (ADR-0045).
 		builtin = append(builtin, startDictationTool{p})

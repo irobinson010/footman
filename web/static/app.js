@@ -493,9 +493,17 @@
   async function saveSetting(key, value, sensitive, why) {
     let confirmed = false;
     if (sensitive) {
+      const body = [h('p', null, why || 'This setting affects your security or privacy.'), h('p', null, h('b', null, 'New value: '), h('code', null, JSON.stringify(value)))];
+      if (key === 'commands.shell' && value !== 'off') {
+        // ADR-0076: switching commands on gets its own warning.
+        body.unshift(h('p', { class: 'bad' }, h('b', null, 'Warning: '),
+          'this lets the AI run programs on this computer as you. Every command it wants to run is shown first with its exact command line; read it before you allow it. ',
+          value === 'allowlist' ? 'Commands on your allowed list run without asking unless something untrusted (a web page, a message, command output) is in the conversation. ' : 'Each command asks first. ',
+          'Commands that delete, install, use sudo or write files always need a click. This is not a sandbox: a command you allow can do anything you can.'));
+      }
       confirmed = await confirmDialog({
         title: 'Change ' + key + '?',
-        body: [h('p', null, why || 'This setting affects your security or privacy.'), h('p', null, h('b', null, 'New value: '), h('code', null, JSON.stringify(value)))],
+        body,
         okLabel: 'Change it', danger: true,
       });
       if (!confirmed) throw Object.assign(new Error('cancelled'), { cancelled: true });
@@ -564,9 +572,17 @@
           }))))) : null;
 
       const trusted = v.trusted_opens ? h('div', { class: 'card' }, h('h3', null, 'Trusted opens'), settingRow(v.trusted_opens, msg)) : null;
+      const cmds = v.commands && v.commands.length ? h('div', { class: 'card', id: 'running-commands' }, h('h3', null, 'Running commands'),
+        h('p', null, 'Footman can run commands on this computer for you, such as "how much disk space do I have" or "run nvidia-smi". It is off until you switch it on here; it can never be switched on by voice.'),
+        h('ul', { class: 'small' },
+          h('li', null, h('b', null, 'off'), ': the AI cannot run commands, and says how to switch them on.'),
+          h('li', null, h('b', null, 'ask'), ': every command asks first and shows the exact command line. A spoken yes is enough for a short command that only reads; anything else needs a click.'),
+          h('li', null, h('b', null, 'allowlist'), ': commands on the allowed list run without asking; the rest ask, as in ask.')),
+        h('p', { class: 'small muted' }, 'Commands run in your home folder without a shell, with no input, a time limit, and Footman\u2019s own keys removed from their environment. Their output is treated as untrusted, so whatever the AI does next asks first. Commands that delete, install, use sudo, write files or chain with a shell always need a click, whatever the list says. The allowed list takes a program and its arguments exactly ("df -h"), or ending in " *" for any further arguments ("git log *"); no ; | & > < $.'),
+        ...v.commands.map((e) => settingRow(e))) : null;
       fill(root, h('h2', null, 'Permissions'),
         h('p', { class: 'muted' }, 'Every action Footman takes has a level. For each level you choose whether it just goes ahead, asks you first, or never happens. Changing these needs an extra confirm, because they decide what happens without you.'),
-        msg, pending, ...v.levels.map(levelCard), overrides, trusted);
+        msg, pending, ...v.levels.map(levelCard), overrides, trusted, cmds);
     }
     await draw();
     // Only the waiting list changes by itself, so only it is refreshed.

@@ -102,18 +102,27 @@ func (s *Settings) Get(path string) (string, Status) {
 // asked, only on Allow (ADR-0039). Secrets are never set by voice.
 func (s *Settings) Set(path, text string) (string, Status) {
 	k, verdict, why := config.VoicePolicy(path)
-	switch verdict {
-	case config.VoiceUnknown:
-		return s.unknown(path), Invalid
-	case config.VoiceNever:
+	never := func(why string) (string, Status) {
 		return fmt.Sprintf("I won't set %s by voice because %s. Use footman config set or edit the config file.", spoken(k.Path), why), Refused
+	}
+	switch {
+	case verdict == config.VoiceUnknown:
+		return s.unknown(path), Invalid
+	case verdict == config.VoiceNever && k.Type == config.Secret:
+		return never(why)
 	}
 	v, err := config.ParseValue(path, text)
 	if err != nil {
 		return fmt.Sprintf("I can't set that: %v.", err), Invalid
 	}
 	old := s.Store.Current().Get(path)
-	if _, verdict, why = config.VoiceChange(path, old, v); verdict != config.VoiceAllowed {
+	switch _, verdict, why = config.VoiceChange(path, old, v); verdict {
+	case config.VoiceAllowed:
+	case config.VoiceNever:
+		// Never loosened by voice, even with a click (commands.*,
+		// ADR-0076); tightening was allowed above.
+		return never(why)
+	default:
 		return s.ask(k, old, v, why), Refused
 	}
 	return s.apply(path, v, "voice", "changed by voice")

@@ -8,6 +8,20 @@
   "audio.agc_max_gain_db": 24,
   "audio.prefer_echo_cancel": false,
   "coaching.enabled": false,
+  "commands.allow": [
+    "uptime",
+    "df -h",
+    "free -h",
+    "ip -brief addr",
+    "curl -s https://ifconfig.me",
+    "hostname",
+    "date",
+    "whoami",
+    "nvidia-smi",
+    "sensors"
+  ],
+  "commands.shell": "off",
+  "commands.timeout": "20s",
   "context.cloud": [
     "system"
   ],
@@ -85,6 +99,7 @@
     "Super+Space"
   ],
   "memory.enabled": false,
+  "net.public_ip_url": "https://ifconfig.me/ip",
   "notifications.announce": "sender",
   "notifications.apps": [],
   "notifications.enabled": false,

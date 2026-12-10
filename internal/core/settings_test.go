@@ -396,3 +396,38 @@ func TestDictationStopPhrasesByVoice(t *testing.T) {
 		t.Errorf("stop phrases = %v, want [finish dictation, we are done]", got)
 	}
 }
+
+// Running commands is never switched on by voice, not even with a click
+// (ADR-0076); switching it off, or to a stricter mode, works at once.
+func TestCommandsShellNeverLoosenedByVoice(t *testing.T) {
+	sr := settingsRig(t)
+	r, st := sr.rig, sr.st
+	rep := bus.Subscribe(r.bus, core.Replied, 8)
+	for _, say := range []string{"set commands shell to ask", "set commands shell to allowlist"} {
+		r.submit(core.TriggerWake, say)
+		ev := await(t, rep, func(core.Reply) bool { return true })
+		if !strings.Contains(ev.Text, "won't set") || !strings.Contains(ev.Text, "settings page") {
+			t.Errorf("%q: reply %q", say, ev.Text)
+		}
+		if got := st.cur.String("commands.shell"); got != "off" {
+			t.Errorf("%q: commands.shell = %q", say, got)
+		}
+	}
+	if n := len(sr.conf.requests()); n != 0 {
+		t.Errorf("a click was offered %d times: voice may not even ask", n)
+	}
+
+	if _, err := st.Set("commands.shell", "allowlist"); err != nil {
+		t.Fatal(err)
+	}
+	r.submit(core.TriggerWake, "set commands shell to ask")
+	await(t, rep, func(core.Reply) bool { return true })
+	if got := st.cur.String("commands.shell"); got != "ask" {
+		t.Errorf("tightening to ask by voice: commands.shell = %q", got)
+	}
+	r.submit(core.TriggerWake, "set commands shell to off")
+	await(t, rep, func(core.Reply) bool { return true })
+	if got := st.cur.String("commands.shell"); got != "off" {
+		t.Errorf("turning off by voice: commands.shell = %q", got)
+	}
+}

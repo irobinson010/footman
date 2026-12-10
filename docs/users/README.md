@@ -34,6 +34,24 @@ Highlight some text and say "Alfred, read this" (or "read the selection", "read 
 
 "Explain this", "summarize this" and "what does this error mean" send the highlighted text to the AI, but only once you allow the `selection` item in `context.cloud` or `context.local` (adding it asks for a click). Terminal text is never sent to the AI; highlight the part you want explained. Nothing it reads is logged. Details: [ADR-0070](../adr/0070-read-it-to-me.md).
 
+## Running commands
+
+"Alfred, what's my public IP and copy it" works out of the box: Footman asks `net.public_ip_url` (one HTTPS request to `https://ifconfig.me/ip` by default), says the address and puts it on your clipboard. Leave out "copy it" to just hear it; "what's my local IP" reads your network addresses without asking anyone. The assistant can also copy anything it found for you ("copy that address").
+
+Footman can run commands on this computer for you, such as "Alfred, how much disk space do I have" (`df -h`) or "Alfred, run nvidia-smi". This is **off** until you switch it on in the settings page (Permissions, Running commands) or with `footman config set commands.shell ask`. It can never be switched on by voice; "set commands shell to off" by voice switches it off at once.
+
+| `commands.shell` | What happens |
+|---|---|
+| `off` (default) | The assistant cannot run commands, and tells you how to switch them on. |
+| `ask` | Every command asks first, showing the exact command line. A spoken "yes" is enough for a short command that only reads (`df -h`, `uptime`); anything else needs a click. |
+| `allowlist` | Commands on `commands.allow` run without asking; everything else asks, as in `ask`. |
+
+The default `commands.allow` list is read-only: `uptime`, `df -h`, `free -h`, `ip -brief addr`, `curl -s https://ifconfig.me`, `hostname`, `date`, `whoami`, `nvidia-smi` and `sensors`. An entry is a program and its arguments exactly as written, or ending in ` *` for any further arguments (`git log *`); shell operators (`; | & > < $`) are not allowed.
+
+Commands run in your home folder without a shell, with no input, for at most `commands.timeout` (20 s), with Footman's own keys removed from their environment. "Alfred, stop everything" kills a running command and everything it started. Whatever a command prints is treated like a web page: the assistant reads it, but anything it does next asks you first. Commands that use `sudo`, delete, install or remove software, stop programs or services, write files, `git push`, or chain several commands with a shell always need a click, whatever your list says, and so does every command once something untrusted is in the conversation. The action log records each command line and how it ended, never its output.
+
+This is not a sandbox: a command you allow can do anything you can. Read the command line before you click Allow. Details: [ADR-0076](../adr/0076-run-commands-and-clipboard.md).
+
 ## Turning on screen control
 
 Editing the text in an app ("replace brown with red") and, later, clicking things by name need Footman to see what is in other apps. On Linux that goes through the desktop's accessibility service (AT-SPI). It is **off by default**.

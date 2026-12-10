@@ -29,6 +29,12 @@ const (
 // remote access, secrets and what the AI may see.
 var neverByVoice = []string{"permissions.", "plugins", "plugin_host.", "web.", "ai.providers.", "ai.budget.", "context.", "memory."}
 
+// neverLoosenByVoice lists key prefixes that voice may never loosen, not even
+// with a click: letting the AI run commands (ADR-0076). A played-back
+// recording must not be able to start that conversation. Tightening them by
+// voice ("turn off running commands") still works at once.
+var neverLoosenByVoice = []string{"commands."}
+
 // VoicePolicy decides whether the key at path may be changed by voice,
 // whatever the new value. Only keys the schema marks VoiceSettable, that are
 // not security-sensitive, secrets or under a never-by-voice prefix, are
@@ -42,6 +48,8 @@ func VoicePolicy(path string) (k Key, v Verdict, reason string) {
 	switch {
 	case k.Type == Secret:
 		return k, VoiceNever, "it holds a secret"
+	case neverLoosen(k.Path):
+		return k, VoiceNever, "it decides whether the AI may run commands on this computer; change it in the settings page (Permissions, Running commands) or with footman config set"
 	case k.Sensitive:
 		return k, VoiceNeedsClick, "it affects security or permissions"
 	}
@@ -63,6 +71,9 @@ func VoicePolicy(path string) (k Key, v Verdict, reason string) {
 // while one that loosens it still needs a click. Secrets stay VoiceNever.
 func VoiceChange(path string, old, new any) (k Key, v Verdict, reason string) {
 	k, v, reason = VoicePolicy(path)
+	if v == VoiceNever && neverLoosen(k.Path) && (fmt.Sprint(old) == fmt.Sprint(new) || Tightens(path, old, new)) {
+		return k, VoiceAllowed, ""
+	}
 	if v != VoiceNeedsClick {
 		return k, v, reason
 	}
@@ -82,6 +93,21 @@ func Tightens(path string, old, new any) bool {
 		return rankUp(permLevels, old, new)
 	case "ai.mode":
 		return rankUp([]string{"cloud", "local-first", "offline"}, old, new)
+	case "commands.shell":
+		return rankUp([]string{"allowlist", "ask", "off"}, old, new)
+	case "commands.allow":
+		// Fewer commands allowed, and none added, is stricter.
+		o, ok1 := asList(old)
+		n, ok2 := asList(new)
+		if !ok1 || !ok2 || len(n) >= len(o) {
+			return false
+		}
+		for _, x := range n {
+			if !slices.Contains(o, x) {
+				return false
+			}
+		}
+		return true
 	case "ai.web_search":
 		return old != false && new == false
 	case "permissions.action_log":
@@ -238,4 +264,14 @@ func coerceMsg(k Key, v any) (any, error) {
 		return nil, fmt.Errorf("%s %w", k.Path, err)
 	}
 	return out, nil
+}
+
+// neverLoosen reports whether path is under a never-loosen-by-voice prefix.
+func neverLoosen(path string) bool {
+	for _, p := range neverLoosenByVoice {
+		if strings.HasPrefix(path, p) {
+			return true
+		}
+	}
+	return false
 }
