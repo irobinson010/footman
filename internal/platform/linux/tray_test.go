@@ -572,10 +572,13 @@ func TestTrayPlatformCloseRemovesIt(t *testing.T) {
 	if err := p.Close(); err != nil {
 		t.Fatal(err)
 	}
-	var has bool
-	if err := client.BusObject().Call("org.freedesktop.DBus.NameHasOwner", 0, service).Store(&has); err != nil || has {
-		t.Errorf("after Close the name is owned: %v, %v", has, err)
-	}
+	// The bus releases the name when it sees the connection close, which
+	// can be a moment after Close returns.
+	eventually(t, "the name released after Close", func() bool {
+		var has bool
+		err := client.BusObject().Call("org.freedesktop.DBus.NameHasOwner", 0, service).Store(&has)
+		return err == nil && !has
+	})
 }
 
 func TestTrayNoSessionBus(t *testing.T) {
