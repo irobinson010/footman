@@ -920,6 +920,10 @@ func (a *app) reply(ctx context.Context, accountSaid, id, contact, text string, 
 	id = strings.TrimSpace(id)
 	if pre, raw := a.splitID(id); pre != nil {
 		arrival, id = pre, raw
+	} else if id != "" && a.multi() {
+		// With several accounts every listed id carries its account; a bare
+		// one could name a different message in the main mailbox.
+		return fail("With more than one account, message ids look like account~id. Use the id exactly as it was listed. Nothing was sent.")
 	}
 	if id == "" {
 		a.mu.Lock()

@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"regexp"
-	"slices"
 	"strings"
 	"time"
 )
@@ -45,17 +44,19 @@ func runSetup(ctx context.Context, accts []Account, det *detector, tlsCfg *tls.C
 	}
 	say("Checking your email settings for %d accounts.", len(accts))
 	var failed []string
-	for _, a := range accts {
+	bad := make([]bool, len(accts))
+	for i, a := range accts {
 		say("")
 		say("=== Account %q (%s) ===", a.Name, firstNonEmpty(a.Address, "no address"))
 		if !setupAccount(ctx, a, det, tlsCfg, out) {
+			bad[i] = true
 			failed = append(failed, a.Name)
 		}
 	}
 	say("")
 	say("Summary")
-	for _, a := range accts {
-		if slices.Contains(failed, a.Name) {
+	for i, a := range accts {
+		if bad[i] {
 			say("  %s: NOT ready", a.Name)
 		} else {
 			say("  %s: ready for reading and sending", a.Name)

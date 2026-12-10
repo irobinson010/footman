@@ -264,6 +264,11 @@ func (m *PluginManager) answers(pv *PluginPreview, req PluginRequest) (input str
 	have := map[string]bool{}
 	for _, s := range pv.Settings {
 		if s.Needs != "" && !have[s.Needs] {
+			// Filled in, but the setting it depends on (such as an extra
+			// account's name) is blank: say so rather than drop it silently.
+			if strings.TrimSpace(req.Settings[s.Key]) != "" || strings.TrimSpace(req.Secrets[s.Key]) != "" {
+				return "", nil, fmt.Errorf("%w: %s is filled in, so %s is needed too", ErrBadRequest, s.Label, settingLabel(pv.Settings, s.Needs))
+			}
 			continue
 		}
 		needed := missing[s.Key] || s.Needs != ""
@@ -533,4 +538,14 @@ func (m *PluginManager) Cancel(id string) bool {
 		j.cancel()
 	}
 	return running
+}
+
+// settingLabel is the label of the setting with this key, or the key.
+func settingLabel(settings []PluginSetting, key string) string {
+	for _, s := range settings {
+		if s.Key == key {
+			return s.Label
+		}
+	}
+	return key
 }
