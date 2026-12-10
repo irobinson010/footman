@@ -395,7 +395,9 @@ func TestCopyToClipboard(t *testing.T) {
 func TestCopyToClipboardAfterUntrustedContentAsks(t *testing.T) {
 	conf := &askRecorder{answer: false}
 	r := newRig(t, func(d *core.Deps, _ *core.Config) { d.Gate = gateFor(t, "", conf) })
-	r.plat.Clipboard().WriteText(t.Context(), "before")
+	if err := r.plat.Clipboard().WriteText(t.Context(), "before"); err != nil {
+		t.Fatal(err)
+	}
 	r.ai.SetCapabilities(searchCaps)
 	r.p.SetWebSearch(true)
 	r.ai.Queue(

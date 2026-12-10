@@ -102,7 +102,7 @@ func (g *Gate) Decide(ctx context.Context, spec plugins.ToolSpec, args json.RawM
 	if ask == nil {
 		ask = &plugins.AskText{}
 	}
-	if ask.Reason != "" && !(risky && untrusted) {
+	if ask.Reason != "" && (!risky || !untrusted) {
 		reason = ask.Reason // a built-in tool's own reason for this call
 	}
 	if spec.AlwaysConfirm && policy == PolicyAuto {

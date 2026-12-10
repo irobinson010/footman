@@ -102,7 +102,7 @@ func quote(a string) string {
 	}
 	plain := true
 	for _, r := range a {
-		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("-_./:=,+@%^", r)) {
+		if !plainRune(r) {
 			plain = false
 			break
 		}
@@ -385,15 +385,14 @@ func ReadOnly(argv []string) bool {
 		return flagsOnly("-f", "-s", "-d", "-i", "-I", "-A", "--fqdn", "--short", "--domain", "--ip-address", "--all-ip-addresses")
 	case "date":
 		for _, a := range args {
-			if a == "-s" || strings.HasPrefix(a, "--set") || !(strings.HasPrefix(a, "-") || strings.HasPrefix(a, "+")) {
+			if a == "-s" || strings.HasPrefix(a, "--set") || (!strings.HasPrefix(a, "-") && !strings.HasPrefix(a, "+")) {
 				return false
 			}
 		}
 		return true
 	case "nvidia-smi":
 		for _, a := range args {
-			if !(a == "-L" || a == "-q" || a == "--list-gpus" || a == "--query" || strings.HasPrefix(a, "--query-gpu=") ||
-				strings.HasPrefix(a, "--format=") || a == "-d" || a == "-i" || isNumber(a) || isUpperWords(a)) {
+			if !nvidiaQuery(a) {
 				return false
 			}
 		}
@@ -472,4 +471,15 @@ func isNumber(s string) bool {
 // "MEMORY,UTILIZATION".
 func isUpperWords(s string) bool {
 	return s != "" && strings.Trim(s, "ABCDEFGHIJKLMNOPQRSTUVWXYZ_,") == ""
+}
+
+// plainRune reports whether r needs no quoting in a POSIX shell.
+func plainRune(r rune) bool {
+	return r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("-_./:=,+@%^", r)
+}
+
+// nvidiaQuery reports whether a nvidia-smi argument only lists or queries.
+func nvidiaQuery(a string) bool {
+	return a == "-L" || a == "-q" || a == "--list-gpus" || a == "--query" || strings.HasPrefix(a, "--query-gpu=") ||
+		strings.HasPrefix(a, "--format=") || a == "-d" || a == "-i" || isNumber(a) || isUpperWords(a)
 }
