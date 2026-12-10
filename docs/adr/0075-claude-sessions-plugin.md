@@ -1,6 +1,6 @@
 # 0075. Claude sessions plugin: local Claude Code sessions by voice, and background plugins
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-10
 - Implements: a first-party plugin over the plugin host (0053), approved as 0058 says
 - Amends: 0053 section 5 (lazy start and idle stop: a plugin may now ask to run in the background)
