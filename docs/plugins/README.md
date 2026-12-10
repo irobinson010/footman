@@ -41,6 +41,7 @@ footman = ">=0.1"
 [run]
 command = ["./bin/mail-plugin"]     # a path inside the folder, or a program on PATH
 idle_timeout = "5m"
+# background = true                 # start with Footman and keep running (approved plugins only, ADR-0075)
 
 [permissions]                       # shown to the user before they approve
 network = ["imap.example.com"]

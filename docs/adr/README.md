@@ -78,3 +78,4 @@ Each significant decision is recorded here, numbered and never deleted. A change
 | [0072](0072-local-settings-page.md) | The local settings page: loopback only, one-time link, and the daemon's own API behind it | Accepted |
 | [0073](0073-named-opens-and-the-stop-notice.md) | What the owner names is theirs to open, and a stop says the microphone is off | Accepted |
 | [0074](0074-email-multiple-accounts.md) | Email: several accounts, as numbered slots | Accepted |
+| [0075](0075-claude-sessions-plugin.md) | Claude sessions plugin: local Claude Code sessions by voice, and background plugins | Accepted |

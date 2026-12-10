@@ -1,0 +1,22 @@
+{
+ "pid": 1004,
+ "sessionId": "aaaaaaaa-1111-4111-8111-000000000004",
+ "cwd": "/home/sam/projects/notes",
+ "startedAt": 1764996400000,
+ "procStart": "12345",
+ "version": "9.9.9",
+ "kind": "interactive",
+ "entrypoint": "cli",
+ "messagingSocketPath": "/nonexistent/claude-test.sock",
+ "name": "notes",
+ "nameSource": "user",
+ "updatedAt": 1765000000000,
+ "status": "pondering",
+ "statusUpdatedAt": 1765000000000,
+ "futureField": {
+  "x": [
+   1,
+   2
+  ]
+ }
+}

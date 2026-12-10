@@ -1,0 +1,2 @@
+# The built plugin (go build -o plugins/claude-sessions/bin/claude-sessions-plugin ./plugins/claude-sessions).
+/bin/

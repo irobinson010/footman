@@ -1,0 +1,95 @@
+# The Claude sessions plugin (ADR-0075): ask by voice about the Claude Code
+# sessions running on this computer, and hear when one needs you. Install it
+# with:
+#   footman plugin install claude-sessions
+# See README.md.
+
+[plugin]
+id = "claude-sessions"
+name = "Claude sessions"
+version = "0.1.0"
+description = "Hear how your Claude Code sessions are doing, and when one is waiting for you or has finished"
+license = "Apache-2.0"
+footman = ">=0.1"
+
+[run]
+command = ["./bin/claude-sessions-plugin"]
+# Started when Footman starts and kept running, so it can tell you when a
+# session needs you (ADR-0075). It looks at Claude Code's sessions folder
+# every few seconds: a folder listing and a few small files.
+background = true
+platforms = ["linux", "darwin"]
+
+[permissions]
+# Nothing is sent anywhere by the plugin itself. Summaries, which are off
+# unless you turn them on, run your own Claude Code program, which talks to
+# Anthropic with your own login (ADR-0075, section 6).
+network = []
+sandbox = "auto"
+
+[permissions.filesystem]
+# Claude Code's own folder (or the one set in claude_dir), only read: the
+# list of running sessions and the end of each session's transcript. The
+# plugin never writes there, and never opens the *.key files or the
+# messaging socket kept beside the session list.
+read = ["~/.claude"]
+
+# Each is passed to the plugin as FOOTMAN_CONFIG_<KEY>. None is needed.
+[config.alerts]
+type = "string"
+default = "on"
+description = "What to tell you: on (a session is waiting for you, or finished a turn that ran at least finished_after), waiting, finished, or off"
+
+[config.finished_after]
+type = "string"
+default = "1m"
+description = "Only announce a finished turn that ran at least this long, such as 1m or 5m"
+
+[config.summaries]
+type = "string"
+default = "off"
+description = "off, or claude-cli to let \"what has the demo session been up to\" summarize with your own Claude Code. This sends part of the session's transcript to Anthropic through your Claude Code login"
+
+[config.claude_cli]
+type = "string"
+default = "claude"
+description = "The Claude Code program summaries run, if it is not on Footman's PATH (optional)"
+
+[config.summary_model]
+type = "string"
+default = "haiku"
+description = "The model summaries ask for (optional)"
+
+[config.claude_dir]
+type = "string"
+description = "Claude Code's folder, only if it is not ~/.claude (optional)"
+
+# Everything is a read. The answers are made from templates; no AI is used
+# except by summarize, and only when summaries are on.
+[[tools]]
+name = "list_sessions"
+permission = "read"
+phrases = [
+  "how are my claude sessions",
+  "how are my claude sessions doing",
+  "what are my claude sessions doing",
+  "check my claude sessions",
+]
+
+[[tools]]
+name = "session_status"
+permission = "read"
+phrases = [
+  "what is the {name} session doing",
+  "how is the {name} session doing",
+  "what is the {name} claude session doing",
+]
+
+[[tools]]
+name = "summarize"
+permission = "read"
+phrases = [
+  "what has the {name} session been up to",
+  "what has the {name} session been doing",
+  "summarize the {name} session",
+]

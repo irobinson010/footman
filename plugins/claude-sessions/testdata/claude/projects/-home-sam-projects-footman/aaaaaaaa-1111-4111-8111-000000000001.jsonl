@@ -1,0 +1,11 @@
+{"type": "ai-title", "aiTitle": "Plugin host work", "sessionId": "x"}
+{"type": "user", "message": {"role": "user", "content": "Add a background mode to the plugin host."}, "timestamp": "2025-12-06T05:00:00Z", "cwd": "/x", "gitBranch": "feature-x", "isSidechain": false, "isMeta": false}
+{"type": "assistant", "message": {"id": "m1", "role": "assistant", "content": [{"type": "text", "text": "Looking at the host."}]}, "gitBranch": "feature-x", "isSidechain": false, "timestamp": "2025-12-06T05:01:00Z"}
+{"type": "assistant", "message": {"id": "m1", "role": "assistant", "content": [{"type": "tool_use", "id": "t1", "name": "Read", "input": {"file_path": "/home/sam/projects/footman/host.go"}}]}, "gitBranch": "feature-x", "isSidechain": false, "timestamp": "2025-12-06T05:01:00Z"}
+{"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t1", "content": "package host ... huge"}]}, "isSidechain": false, "gitBranch": "feature-x"}
+{"type": "attachment", "attachment": {"type": "whatever"}, "sessionId": "x"}
+{"type": "assistant", "message": {"id": "s1", "role": "assistant", "content": [{"type": "text", "text": "Sidechain chatter that should never be read."}]}, "gitBranch": "main", "isSidechain": true, "timestamp": "2025-12-06T05:01:00Z"}
+{"type": "some-new-type", "payload": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}
+{"type": "assistant", "message": {"id": "m2", "role": "assistant", "content": [{"type": "text", "text": "I added **background** mode to `host.go`:\n\n```go\nfunc keepRunning() {}\n```\n\nThe tests pass."}]}, "gitBranch": "feature-x", "isSidechain": false, "timestamp": "2025-12-06T05:01:00Z"}
+{"type": "pr-link", "prNumber": 42, "prUrl": "https://example.com/pr/42"}
+{"type": "last-prompt", "lastPrompt": "Add a background mode"}

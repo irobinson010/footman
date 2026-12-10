@@ -184,6 +184,9 @@ func permissionLines(man *manifest.Manifest) []string {
 	if p.Events {
 		l = append(l, "Can listen to what Footman is doing")
 	}
+	if man.Run.Background {
+		l = append(l, "Keeps running in the background while Footman runs")
+	}
 	return l
 }
 

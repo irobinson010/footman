@@ -575,3 +575,36 @@ func (w *lineWriter) line(b []byte) {
 		w.emit(s)
 	}
 }
+
+// keepRunning holds a background plugin's process up ([run].background,
+// ADR-0075): it starts the plugin, counts itself as a call in flight so the
+// idle timer never runs, and starts it again after a crash once the backoff
+// has passed. It ends when the plugin is closed. A plugin switched off for
+// crashing stays off until Reenable, which this notices on its next look.
+func (p *Plugin) keepRunning() {
+	for p.ctx.Err() == nil {
+		pr, err := p.acquire(p.ctx)
+		if err != nil {
+			if errors.Is(err, ErrClosed) || p.ctx.Err() != nil {
+				return
+			}
+			p.mu.Lock()
+			wait := max(time.Until(p.retryAt), p.h.cfg.BackoffBase)
+			p.mu.Unlock()
+			if errors.Is(err, ErrDisabled) {
+				wait = p.h.cfg.BackoffMax
+			}
+			select {
+			case <-p.ctx.Done():
+				return
+			case <-time.After(wait):
+			}
+			continue
+		}
+		select {
+		case <-pr.exited:
+		case <-p.ctx.Done():
+		}
+		p.release(pr)
+	}
+}

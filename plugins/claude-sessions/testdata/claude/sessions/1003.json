@@ -1,0 +1,22 @@
+{
+ "pid": 1003,
+ "sessionId": "aaaaaaaa-1111-4111-8111-000000000003",
+ "cwd": "/home/sam/projects/demo",
+ "startedAt": 1764996400000,
+ "procStart": "12345",
+ "version": "9.9.9",
+ "kind": "interactive",
+ "entrypoint": "cli",
+ "messagingSocketPath": "/nonexistent/claude-test.sock",
+ "name": "",
+ "nameSource": "",
+ "updatedAt": 1765000060000,
+ "status": "idle",
+ "statusUpdatedAt": 1765000060000,
+ "futureField": {
+  "x": [
+   1,
+   2
+  ]
+ }
+}

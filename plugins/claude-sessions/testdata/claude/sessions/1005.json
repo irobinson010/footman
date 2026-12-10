@@ -1,0 +1,22 @@
+{
+ "pid": 1005,
+ "sessionId": "aaaaaaaa-1111-4111-8111-000000000005",
+ "cwd": "/home/sam/projects/report",
+ "startedAt": 1764996400000,
+ "procStart": "12345",
+ "version": "9.9.9",
+ "kind": "interactive",
+ "entrypoint": "cli",
+ "messagingSocketPath": "/nonexistent/claude-test.sock",
+ "name": "Kate report",
+ "nameSource": "user",
+ "updatedAt": 1765000200000,
+ "status": "busy",
+ "statusUpdatedAt": 1765000200000,
+ "futureField": {
+  "x": [
+   1,
+   2
+  ]
+ }
+}

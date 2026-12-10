@@ -78,6 +78,12 @@ type Run struct {
 	IdleTimeout Duration `toml:"idle_timeout"`
 	// Platforms limits the operating systems (GOOS names); empty means all.
 	Platforms []string `toml:"platforms"`
+	// Background starts the plugin when Footman loads it and keeps it
+	// running (restarted after a crash, never stopped for being idle), so it
+	// can watch something and announce it with footman/notify. The host
+	// honours it only for an approved plugin (ADR-0075); IdleTimeout does
+	// not apply while it holds.
+	Background bool `toml:"background"`
 }
 
 // Permissions are what the plugin asks for. The host does not grant or

@@ -100,7 +100,7 @@ func TestToolPhrasesNeverShadowBuiltIns(t *testing.T) {
 // messages").
 func TestFirstPartyPluginPhrasesRegister(t *testing.T) {
 	builtin := append([]core.FastRule{core.SettingsRule(nil)}, core.DefaultFastRules(nil)...)
-	for _, id := range []string{"signal", "email"} {
+	for _, id := range []string{"signal", "email", "claude-sessions"} {
 		man, _, err := manifest.Load("../../plugins/" + id)
 		if err != nil {
 			t.Fatal(err)
@@ -108,7 +108,7 @@ func TestFirstPartyPluginPhrasesRegister(t *testing.T) {
 		var tools []plugins.Tool
 		n := 0
 		for _, mt := range man.Tools {
-			schema := `{"type":"object","properties":{"contact":{"type":"string"},"from":{"type":"string"}}}`
+			schema := `{"type":"object","properties":{"contact":{"type":"string"},"from":{"type":"string"},"name":{"type":"string"}}}`
 			tools = append(tools, newPhraseTool(id+"__"+mt.Name, mt.Permission, true, schema, "", mt.Phrases...))
 			n += len(mt.Phrases)
 		}

@@ -57,6 +57,9 @@ func Describe(man *manifest.Manifest, goos, goarch string) []string {
 	if man.Permissions.Events {
 		add("  - It can listen to what Footman is doing.")
 	}
+	if man.Run.Background {
+		add("  - It keeps running in the background while Footman runs, so it can tell you when something happens.")
+	}
 	for _, r := range man.Requires {
 		what := r.Name
 		if r.Description != "" {

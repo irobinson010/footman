@@ -218,6 +218,16 @@ func (h *Host) Load(ctx context.Context) error {
 		h.plugins = append(h.plugins, p)
 		h.mu.Unlock()
 		h.logf("plugin %s %s loaded (%d tools)", id, p.man.Plugin.Version, len(p.tools))
+		// A background plugin (ADR-0075) starts now and keeps running, but
+		// only once the owner approved it: an unapproved plugin is started
+		// by a call, like any other.
+		switch {
+		case p.man.Run.Background && p.approved:
+			h.logf("plugin %s runs in the background", id)
+			go p.keepRunning()
+		case p.man.Run.Background:
+			h.logf("plugin %s asks to run in the background, but it is not approved, so it starts on its first call", id)
+		}
 	}
 	return errors.Join(errs...)
 }

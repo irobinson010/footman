@@ -537,6 +537,10 @@ Annotations are hints from the plugin, so they can only be trusted as far as the
 - Names come from recent mail headers. Sending to a name needs a person the owner has already written to; a person who has only written in must be confirmed by address, so a faked sender name cannot receive a message. Message text is cut, trimmed of quotes and signatures, and always framed as untrusted.
 - Setup and the privacy model are in `plugins/email/README.md`.
 
+### Built: the Claude sessions plugin (ADR-0075)
+- `plugins/claude-sessions/`: reads Claude Code's own folder (`~/.claude/sessions/*.json` and the end of each transcript), never writes it. Tools `list_sessions`, `session_status` and `summarize` (all Read); the first two are templates with no AI. Summaries are opt-in and run the owner's own `claude -p` (their subscription), with no tools.
+- `[run] background = true` (approved plugins only) starts a plugin with Footman and keeps it running; this plugin uses it to announce "waiting for you" and "finished" through `footman/notify`, debounced.
+
 ### Decided
 - **Install by URL** to start. A community plugin index repo comes later.
 - **Event access** is allowed, but only with the explicit `events` permission approved at install.

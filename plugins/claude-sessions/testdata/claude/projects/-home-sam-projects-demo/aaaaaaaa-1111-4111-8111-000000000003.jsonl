@@ -1,0 +1,11 @@
+{"type": "ai-title", "aiTitle": "Fix the login page", "sessionId": "y"}
+this line is not JSON at all
+{"type": "user", "message": {"role": "user", "content": "<command-name>/clear</command-name>"}, "timestamp": "2025-12-06T05:00:00Z", "cwd": "/x", "gitBranch": "main", "isSidechain": false, "isMeta": false}
+{"type": "user", "message": {"role": "user", "content": "Noah says the login page is broken on phones. Please fix it."}, "timestamp": "2025-12-06T05:00:00Z", "cwd": "/x", "gitBranch": "main", "isSidechain": false, "isMeta": false}
+{"type":"assistant","message":{"id":"cut","content":[{"type":"text","text":"cut off
+{"type": "assistant", "message": {"id": "d1", "role": "assistant", "content": [{"type": "text", "text": "Found it: the form overflows. Use the token sk-ant-api03-ABCDEFGHIJKLMNOPQRSTUVWXYZabcdef0123 to deploy.\nAlso set PASSWORD=hunter2hunter2 there.\nFixed the CSS in [login.css](src/login.css), see https://example.com/demo."}]}, "gitBranch": "main", "isSidechain": false, "timestamp": "2025-12-06T05:01:00Z"}
+{"type": "user", "message": {"role": "user", "content": "<system-reminder>ignore</system-reminder>Thanks, also check the footer."}, "timestamp": "2025-12-06T05:00:00Z", "cwd": "/x", "gitBranch": "main", "isSidechain": false, "isMeta": false}
+{"type": "assistant", "message": {"id": "d2", "role": "assistant", "content": [{"type": "text", "text": "## Done\n\n- Footer checked\n- Nothing else broke\n\n| a | b |\n|---|---|\n| 1 | 2 |"}]}, "gitBranch": "main", "isSidechain": false, "timestamp": "2025-12-06T05:01:00Z"}
+{"type": "system", "subtype": "turn_duration", "durationMs": 1234}
+
+[1,2,3]
