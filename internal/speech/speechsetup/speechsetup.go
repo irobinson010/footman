@@ -40,6 +40,10 @@ const VADModel = "silero-vad"
 // input.wake_word is on.
 const WakeModel = "kws-zipformer-gigaspeech"
 
+// SpeakerModel is the speaker-recognition model (ADR-0077); setup fetches
+// it with the wake-word model, since only wake-word commands are checked.
+const SpeakerModel = models.SpeakerModel
+
 // Env is everything Run needs from the machine.
 type Env struct {
 	// ConfigPath is the config file. It must exist.
@@ -140,7 +144,7 @@ func Run(ctx context.Context, env Env) (Result, error) {
 
 	fetch := []string{primary.Model, VADModel}
 	if cfg.Bool("input.wake_word") {
-		fetch = append(fetch, WakeModel)
+		fetch = append(fetch, WakeModel, SpeakerModel)
 	}
 	fetch = append(fetch, env.Voices...)
 	if err := env.fetch(ctx, fetch...); err != nil {

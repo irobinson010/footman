@@ -87,6 +87,7 @@ How the walking skeleton (S0-05, `internal/bus`, `internal/core`, `internal/dict
 - **Short-term memory (ADR-0052).** The AI keeps the last six exchanges (`ai.context.turns`) for ten minutes after the last one (`ai.context.ttl`) across wake-word commands, in memory only, so "open those links" works after an answer. The newest exchange is sent whole; older ones shrink to the words plus a note of the pages they used (titles and addresses), so the cost stays bounded; the cached prefix (system prompt and tools) is unchanged. Untrusted content in a remembered exchange keeps the next request tainted (ADR-0047), so opening pages needs a confirmation, and `open_url` takes up to five pages under one confirmation. "Forget that", "start over" or "new topic", a persona switch and the break-glass stop clear it. This is the layer under the opt-in long-term memory of §18.
 - **Notification inbox (ADR-0054).** Opt-in (`notifications.enabled`). On Linux the daemon becomes a bus monitor for `org.freedesktop.Notifications.Notify` calls only and keeps the last 50 notifications other apps post for 12 hours, in memory. Teams is "Teams" whether it came through a browser, an installed web app or a desktop client. "Read my notifications", "what did I miss", "read my Teams messages", "read the last one again" and "clear my notifications" are fast-path commands with no AI (newest first, five at most, then "and N more"). New ones are announced (`notifications.announce`: off, chime, sender, full) when Footman is idle, never during dictation or a command, and not in quiet mode, quiet hours or Do Not Disturb; the announcement ends in "Read it?" so the follow-up window (ADR-0047) takes "read it" with no wake word. The text is untrusted and private: the AI sees it only through the `list_notifications` read tool (which taints the turn), and the action log and logs hold counts and a placeholder, never the text.
 - **Commands and the clipboard (ADR-0076).** `copy_to_clipboard` (Act) puts text on the clipboard. "What's my public IP" is a fast-path rule: one HTTPS GET to `net.public_ip_url` (5 s), answered only if the reply is a bare IP address, copied too when the owner says "copy" or "clipboard"; "what's my local IP" reads the interfaces. `run_command` is offered only when `commands.shell` is `ask` or `allowlist` (default `off`, never switched on by voice). Commands run without a shell (argv; `shell` only for pipelines), with no stdin, in the home folder, with Footman's secrets removed from the environment, a timeout, and their process group killed on timeout or the break-glass stop. Output (16 KB, tail kept) is untrusted. The confirmation shows the exact command line; a spoken yes may approve only a short read-only command in an untainted turn; the never-auto-run list, shell lines and any command after untrusted content need a click. The action log records the command line and exit status, never the output.
+- **Who is speaking (ADR-0077).** With the owner's voice enrolled and `speaker.mode` not off, each wake-word and follow-up turn's audio is embedded (`speech.SpeakerEmbedder`, sherpa-onnx TitaNet-small, loaded on first use) in a goroutine started with the transcription, and scored against the owner's profile. An unknown voice in `owner-only` mode is dropped before its transcript is published; otherwise the voice rides in the turn's context and `Pipeline.decide` applies the speaker policy before the permission gate. `pipeline.speaker` reports who, the score and the action for each checked turn; the journal logs one line. Enrollment taps the VAD's segments (`Pipeline.TapSegments`), so it uses the same microphone path with no wake word and no transcription.
 - **Break-glass first.** The stop phrase is checked right after transcription and before routing, even while another utterance is being handled. Every other utterance is refused as busy until the pipeline is idle again.
 - **Long tasks.** The AI hands a long task to the worker by calling a built-in `start_task` tool. Footman replies at once, the pipeline goes back to idle, and the job reports progress on the bus.
 - **Interim permission gate.** Until confirmations exist, read and act tools run, and destructive and outward tools are refused, with the refusal shown to the AI.
@@ -744,6 +745,12 @@ timeout = "20s"
 [net]
 public_ip_url = "https://ifconfig.me/ip"   # "what's my public IP": must answer with a bare IP address
 
+[speaker]                        # speaker recognition (ADR-0077); tighten by voice, loosen by click
+mode = "off"                     # off | limit (unknown voices may only read) | owner-only (unknown voices ignored); enrolling sets limit
+threshold = 0.6                  # cosine similarity to count as the owner (0.2 to 0.95)
+guest_minutes = 60               # how long a guest allowed by click stays allowed (in memory only)
+adapt = true                     # slowly fold confident owner commands into the profile
+
 [jobs]
 max_concurrent = 2
 worker = "claude-code"           # builtin | claude-code | codex
@@ -775,11 +782,13 @@ token = "keychain:plugin.troupe.token"
 | Other local processes and users | Another program or user calling the local API. |
 | Network attackers | Once remote or phone access is enabled. |
 
-### Who is speaking (speaker recognition)
-- **Setup enrolls the owner's voice** with a short sample, using an on-device speaker-recognition model (sherpa-onnx speaker embeddings).
-- **An unknown voice gets asked about:** "Should I allow this person?" Someone must **physically click yes** on screen; a voice "yes" doesn't count.
-- An allowed guest gets a limited permission level for a limited time (see open questions).
-- Until speaker recognition ships, every voice is treated as the owner, and the click-to-confirm rules below are the safety net.
+### Who is speaking (speaker recognition, ADR-0077)
+- **The owner enrolls by reading six short sentences** (`footman voice enroll`, the settings page's Your voice card, or setup right after the microphone check). An on-device sherpa-onnx speaker-embedding model (NeMo TitaNet-small, `titanet-small-en`) turns each reading into an embedding; only their normalized average and the count are stored (`<data>/voice/owner.json`, 0600), never audio. Enrolling again replaces it; `footman voice forget` deletes it.
+- **Each wake-word or follow-up command is scored** by cosine similarity against the owner's embedding, from the audio already cut for speech-to-text and alongside the transcription, so it adds no latency (about 16 ms of CPU per second of speech). At or above `speaker.threshold` (0.6) it is the owner; below it, an allowed guest or unknown. Under a second of audio is **unverified**: not blocked, never adapted from. Push-to-talk and local API text are the owner at the keyboard and are not checked.
+- **`speaker.mode`**: `off` (default until enrolled; enrolling sets `limit`), `limit` (an unknown voice may only read: questions, time, weather, reading aloud; act, outward, destructive and security-sensitive requests, including settings changes, `run_command` and worker tasks, are refused with a short spoken line), `owner-only` (an unknown voice is ignored, without a reply). Stop, cancel, quiet and the break-glass stop work for any voice. The policy is applied before the permission gate, so it covers fast-path rules and AI tools alike. An unknown voice also gets a fresh AI conversation, so the owner's short-term memory is not read to it; its spoken answer to a pending confirmation does not count.
+- **An unknown voice gets asked about:** when one is refused, the owner is asked "Allow this voice as a guest?" by a click-only confirmation (notification, settings page, `footman confirm`); a voice "yes" doesn't count. See Guests.
+- **Slow adaptation** (`speaker.adapt`, on): owner commands of at least 2 s scoring 0.15 above the threshold update an adaptation vector, which never weighs more than 30% against the enrolled centroid (the profile stays within cosine 0.9 of what was enrolled).
+- **Not a security boundary:** a recording or clone of the owner's voice passes, and a similar voice may. The click-to-confirm rules below stay exactly as they are.
 
 ### Confirmations
 | Action | How it's confirmed |
@@ -788,7 +797,7 @@ token = "keychain:plugin.troupe.token"
 | Act | Per config (default: none). |
 | Destructive or outward | Voice "yes" or a click (per config). |
 | Running a command (`run_command`, ADR-0076) | Per call: an allow-listed command in an untainted task follows the act policy; a short read-only command may be answered by voice; anything else, a shell line, the never-auto-run list (sudo, rm, package managers, writing files, …) and every command after untrusted content need a click. The confirmation shows the exact command line. It is not a sandbox: the confirmation is the boundary. |
-| **Security-sensitive changes**: loosening permissions, what the AI may see, enabling remote access, granting plugin permissions, allowing a new speaker | **A physical click only.** Voice never counts, because voice can be spoofed or played back. Tightening security takes effect immediately by voice. |
+| **Security-sensitive changes**: loosening permissions, what the AI may see, enabling remote access, granting plugin permissions, allowing a new speaker (a guest), loosening `speaker.*` | **A physical click only.** Voice never counts, because voice can be spoofed or played back. Tightening security takes effect immediately by voice ("set speaker mode to owner only"). |
 
 A click is a desktop notification action or a web UI button (later, a paired phone).
 
@@ -807,16 +816,16 @@ Anything that enters the AI's context from outside (web pages, messages, emails,
 
 ### Secrets and privacy
 - API keys live in the OS keychain, are never sent to the AI, and are redacted from logs, transcripts, and the action log.
-- Wake-word and speaker detection run on the device. **Audio is not stored by default.** A tray icon always shows whether the mic is off, listening for the wake word, or recording.
+- Wake-word and speaker detection run on the device. **Audio is not stored by default.** Speaker recognition stores only the owner's averaged embedding; guests' embeddings stay in memory, and no embedding is logged or published. A tray icon always shows whether the mic is off, listening for the wake word, or recording.
 
 ### Action log
-Append-only. Each entry records: **who** (recognized speaker), **what** (tool and arguments, with secrets redacted), **result**, **how it was confirmed**, and **why** (the request that led to it).
+Append-only. Each entry records: **who** (the recognized speaker: `owner`, `guest`, `unknown` or `unverified` with speaker recognition on, `owner` without it, `api` for local API text; a guest allowed by click is an entry of its own), **what** (tool and arguments, with secrets redacted), **result**, **how it was confirmed**, and **why** (the request that led to it).
 
 ### Break-glass stop (ADR-0017)
 "Alfred, stop everything" or "Alfred, cancel everything" (**wake word required**, so saying "stop everything" to someone on a call does nothing). It is handled first, ahead of everything else, so it always works instantly. A hotkey and the tray icon do the same without the wake word. All three cancel every job, stop speech, and mute the mic. Footman then says the mic is off and how to turn it back on (the dictation key, or `footman listen on`; ADR-0073).
 
-### Guests
-Once the owner clicks to allow a guest, the guest can do read-level and harmless actions (questions, weather, music, opening a page). Anything that changes, deletes, or sends still needs the owner's click. The permission lasts until the end of the day. The owner can save a guest as a named regular ("always allow").
+### Guests (ADR-0077)
+Once the owner clicks to allow a guest, the guest's voice (the embedding of the refused utterance) is kept **in memory only** for `speaker.guest_minutes` (60 by default; a restart ends it too), and the guest can do read and act requests (questions, weather, music, opening a page). Outward, destructive and security-sensitive requests (settings, commands, worker tasks, unapproved plugin tools) are refused. One offer is open at a time; none is made in `owner-only` mode. "End guest access" on the settings page or `footman voice guests end` ends it at once. Later: saving a guest as a named regular ("always allow"), per-guest levels.
 
 ### Updates
 Releases are signed (checksums plus a signature). Footman *notifies* you about updates and installs one only when asked ("Alfred, update yourself"). It never updates silently.
@@ -843,6 +852,7 @@ Method groups (sketch):
 | `plugins.*` / `personas.*` | `list`, `install`, `remove`, `enable` |
 | `history.*` / `memory.*` | `list`, `search`, `delete` |
 | `system.*` | `system.stop_everything`, `system.update` |
+| `voice.*` | `voice.status`, `voice.enroll.start`/`next`/`finish`/`cancel`, `voice.forget`, `voice.guests.end` (ADR-0077) |
 
 ## 31. TTS bake-off plan
 

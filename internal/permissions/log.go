@@ -3,6 +3,7 @@ package permissions
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"sync"
 	"time"
@@ -19,6 +20,9 @@ const (
 	ActionTool     = "tool"
 	ActionFastPath = "fast_path"
 	ActionSetting  = "setting"
+	// ActionGuest records a voice allowed as a guest, or guest access
+	// ended (ADR-0077).
+	ActionGuest = "guest"
 )
 
 // maxField caps the length of the args and result recorded per entry.
@@ -49,8 +53,9 @@ type Log struct {
 
 // turnInfo is what the log remembers about a turn.
 type turnInfo struct {
-	spoken bool   // a transcript was published: the owner spoke
-	text   string // the routed request text
+	spoken  bool   // a transcript was published: someone spoke
+	text    string // the routed request text
+	speaker string // whose voice it was, when it was checked (ADR-0077)
 }
 
 // Watch subscribes to b at once and records actions in the background until
@@ -90,10 +95,16 @@ func (l *Log) handle(turns map[uint64]*turnInfo, data any) {
 		return t
 	}
 	actor := func(id uint64) string {
-		if t := turns[id]; t != nil && !t.spoken && t.text != "" {
+		t := turns[id]
+		if t != nil && !t.spoken && t.text != "" {
 			// Routed without being transcribed: text from a socket
 			// client (say.text).
 			return core.ActorAPI
+		}
+		if t != nil && t.speaker != "" {
+			// The voice recognized: owner, guest, unknown or
+			// unverified (ADR-0077).
+			return t.speaker
 		}
 		return core.ActorOwner
 	}
@@ -104,6 +115,19 @@ func (l *Log) handle(turns map[uint64]*turnInfo, data any) {
 		return ""
 	}
 	switch d := data.(type) {
+	case core.SpeakerCheck:
+		if d.Turn != 0 {
+			turn(d.Turn).speaker = d.Speaker
+		}
+	case core.GuestChange:
+		args, res := "until "+d.Until.Local().Format("15:04"), "allowed"
+		if !d.Allowed {
+			args, res = fmt.Sprintf("%d guests", d.Ended), "ended"
+		}
+		l.append(store.ActionEntry{
+			Actor: core.ActorOwner, Action: ActionGuest, Tool: "speaker.guest",
+			Args: args, Result: res, Confirmation: d.How, Reason: "a voice the owner let in, or sent away",
+		})
 	case core.Transcript:
 		turn(d.Turn).spoken = true
 	case core.Routed:

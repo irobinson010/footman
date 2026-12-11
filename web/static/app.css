@@ -156,3 +156,4 @@ dialog .actions { display: flex; flex-wrap: wrap; gap: .5rem; justify-content: f
 .status-line { min-height: 1.2em; font-size: .9rem; }
 canvas.qr { image-rendering: pixelated; width: 100%; max-width: 20rem; height: auto; background: #fff; border: 1px solid var(--line); border-radius: 6px; display: block; margin: .5rem 0; }
 .hash { overflow-wrap: anywhere; }
+.big { font-size: 1.3rem; line-height: 1.4; margin: .6em 0; }

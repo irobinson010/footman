@@ -21,6 +21,7 @@ import (
 	"github.com/irobinson010/footman/internal/llm"
 	"github.com/irobinson010/footman/internal/platform"
 	"github.com/irobinson010/footman/internal/plugins"
+	speakerid "github.com/irobinson010/footman/internal/speaker"
 	"github.com/irobinson010/footman/internal/speech"
 )
 
@@ -66,6 +67,13 @@ type Deps struct {
 	// Commands runs run_command's commands (ADR-0076). Nil means the AI is
 	// never offered run_command, whatever commands.shell says.
 	Commands commands.Runner
+	// Speaker recognizes the owner's voice (ADR-0077). Nil means every
+	// voice is the owner's, as does a recognizer without a profile or with
+	// speaker.mode off.
+	Speaker *speakerid.Recognizer
+	// Guests asks the owner, by click only, to let a refused voice in as a
+	// guest. Nil means no guest is ever offered.
+	Guests GuestConfirmer
 }
 
 // Config is the pipeline's behaviour. The zero value is usable.
@@ -325,6 +333,12 @@ type Pipeline struct {
 	nf         notifyState // the notification inbox and its announcements (notify.go)
 
 	settingsOpen SettingsOpener // opens the settings page (settingsui.go)
+
+	// tap, while a voice enrollment runs, takes every segment instead of
+	// the pipeline (TapSegments, ADR-0077).
+	tap chan speech.Segment
+	// guestAsking is true while the owner is asked to allow a guest.
+	guestAsking bool
 }
 
 // New builds a pipeline in the Idle state.
@@ -559,6 +573,14 @@ func (p *Pipeline) claimSegment(seg speech.Segment) (c claim, ok bool) {
 	// (ADR-0045): a running session takes every segment, and a segment no
 	// one claimed while a wake-word command is being handled is kept for the
 	// session that command may start.
+	if t := p.tap; t != nil {
+		// A voice enrollment reads every segment (ADR-0077).
+		select {
+		case t <- seg:
+		default:
+		}
+		return claim{}, false
+	}
 	if s := p.sess; s != nil {
 		s.push(seg)
 		return claim{}, false
@@ -784,6 +806,8 @@ func (p *Pipeline) handleSegment(ctx context.Context, c claim, ended time.Time) 
 func (p *Pipeline) transcribeAndHandle(ctx context.Context, id uint64, c claim, ended time.Time) {
 	p.setState(id, Transcribing)
 	start := time.Now()
+	// Who is speaking is worked out alongside the transcript (ADR-0077).
+	voice := p.startVoiceCheck(ctx, c.trig, c.seg.Audio)
 	t, err := p.d.STT.Transcribe(ctx, c.seg.Audio)
 	if err != nil {
 		_ = p.fail(id, fmt.Errorf("transcribe: %w", err))
@@ -817,12 +841,19 @@ func (p *Pipeline) transcribeAndHandle(ctx context.Context, id uint64, c claim, 
 		}
 		text = rest
 	}
-	p.handleTranscript(ctx, id, c, t, text, took, ended)
+	p.handleTranscript(ctx, id, c, t, text, took, ended, voice)
 }
 
 // handleTranscript handles the transcript t of claim c for turn id; text is
-// what follows the wake word when it was checked.
-func (p *Pipeline) handleTranscript(ctx context.Context, id uint64, c claim, t speech.Transcript, text string, took time.Duration, ended time.Time) {
+// what follows the wake word when it was checked. voice is the check of the
+// speaker's voice started with the transcription: an unknown voice in
+// owner-only mode is ignored here, before its words are published, and the
+// rest carry the voice in the context for the speaker policy (ADR-0077).
+func (p *Pipeline) handleTranscript(ctx context.Context, id uint64, c claim, t speech.Transcript, text string, took time.Duration, ended time.Time, voice voiceWait) {
+	ctx, ok := p.checkVoice(ctx, id, voice, text)
+	if !ok {
+		return
+	}
 	bus.Publish(p.d.Bus, Transcribed, Transcript{Turn: id, Trigger: c.trig, Text: t.Text, Audio: c.seg.Audio.Duration(), Took: took})
 	if p.cfg.Router.BreakGlass(c.trig, text) {
 		p.stop(StopVoice)
@@ -856,6 +887,12 @@ func (p *Pipeline) handle(ctx context.Context, id uint64, u Utterance) error {
 	out := Outcome{Turn: id, Trigger: u.Trigger, Route: r.Kind}
 	switch r.Kind {
 	case RouteDictation:
+		if verr := p.voiceAllows(ctx, plugins.Act, false); verr != nil {
+			// Typing is acting: not for a voice that may not (ADR-0077).
+			out.Handler = "speaker"
+			err = p.sayOnly(ctx, id, voiceRefusal(verr))
+			break
+		}
 		err = p.dictate(ctx, id, r.Text, u.Ended)
 	case RouteCommand:
 		out.Handler, err = p.command(ctx, id, r.Text, u.Ended)
@@ -1029,6 +1066,9 @@ func (p *Pipeline) act(ctx context.Context, id uint64, text string) (reply, hand
 			bus.Publish(p.d.Bus, FastPathDone, FastPathRan{Turn: id, Rule: rule.Name, Err: "refused: " + err.Error(), Confirmation: how})
 			if cerr := ctx.Err(); cerr != nil {
 				return "", rule.Name, cerr
+			}
+			if errors.Is(err, ErrUnknownVoice) || errors.Is(err, ErrGuestVoice) {
+				return voiceRefusal(err), rule.Name, nil
 			}
 			return "I can't do that: " + err.Error() + ".", rule.Name, nil
 		}

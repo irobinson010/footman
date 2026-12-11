@@ -580,14 +580,109 @@
           h('li', null, h('b', null, 'allowlist'), ': commands on the allowed list run without asking; the rest ask, as in ask.')),
         h('p', { class: 'small muted' }, 'Commands run in your home folder without a shell, with no input, a time limit, and Footman\u2019s own keys removed from their environment. Their output is treated as untrusted, so whatever the AI does next asks first. Commands that delete, install, use sudo, write files or chain with a shell always need a click, whatever the list says. The allowed list takes a program and its arguments exactly ("df -h"), or ending in " *" for any further arguments ("git log *"); no ; | & > < $.'),
         ...v.commands.map((e) => settingRow(e))) : null;
+      const voice = v.voice ? voiceCard(v.voice, msg, () => draw().catch((e) => fill(root, errorCard(e)))) : null;
       fill(root, h('h2', null, 'Permissions'),
         h('p', { class: 'muted' }, 'Every action Footman takes has a level. For each level you choose whether it just goes ahead, asks you first, or never happens. Changing these needs an extra confirm, because they decide what happens without you.'),
-        msg, pending, ...v.levels.map(levelCard), overrides, trusted, cmds);
+        msg, pending, ...v.levels.map(levelCard), voice, overrides, trusted, cmds);
     }
     await draw();
     // Only the waiting list changes by itself, so only it is refreshed.
     const t = setInterval(() => pollPending().catch(() => {}), 3000);
     return () => clearInterval(t);
+  }
+
+  // voiceCard is the Your voice card (ADR-0077): teach Footman the owner's
+  // voice by reading sentences, forget it, end guest access, and the
+  // speaker.* settings. redraw reloads the page after a change.
+  function voiceCard(v, msg, redraw) {
+    const st = v.status;
+    const say = (text, kind) => { msg.className = 'status-line ' + (kind || ''); msg.textContent = text; };
+    const area = h('div', { class: 'setting', id: 'voice-enroll', 'aria-live': 'polite' });
+    const lines = [];
+    if (!st) {
+      lines.push(h('p', { class: 'muted' }, 'Footman did not say whether it knows your voice.'));
+    } else if (!st.available) {
+      lines.push(h('p', { class: 'warn' }, 'Speaker recognition is not available: its model is not downloaded. Run ', h('code', null, 'footman models fetch titanet-small-en'), ' and restart Footman.'));
+    } else {
+      if (st.enrolled) {
+        let text = 'Footman knows your voice (' + st.readings + ' readings' + (st.enrolled_at ? ', ' + fmtTime(st.enrolled_at) : '') + ')';
+        if (st.adapted) text += ', adapted from ' + st.adapted + ' of your commands';
+        lines.push(h('p', null, text + '. Mode in effect: ', h('b', null, st.mode), '.'));
+      } else if (st.mismatch) {
+        lines.push(h('p', { class: 'warn' }, 'Your voice was learned with another model (' + st.mismatch + '). Teach it again to use it.'));
+      } else {
+        lines.push(h('p', null, 'Footman does not know your voice yet, so every voice is treated as yours.'));
+      }
+      if (st.last) {
+        lines.push(h('p', { class: 'small muted' }, 'Last voice heard: ' + st.last + (st.last !== 'unverified' ? ' (score ' + Number(st.last_score).toFixed(2) + ', threshold ' + Number(st.threshold).toFixed(2) + ')' : ' (too short to tell)') + (st.last_at ? ', ' + fmtTime(st.last_at) : '') + '.'));
+      }
+      if (st.guests && st.guests.length) {
+        lines.push(h('div', { class: 'row' },
+          h('p', { class: 'grow' }, st.guests.length + (st.guests.length === 1 ? ' guest' : ' guests') + ' allowed, until ' + fmtTime(st.guests[st.guests.length - 1]) + '.'),
+          h('button', { type: 'button', onclick: async () => {
+            try { await api('POST', '/api/voice/guests-end'); say('Guest access ended.', 'good'); redraw(); } catch (e) { say(e.message, 'bad'); }
+          } }, 'End guest access')));
+      }
+      const teach = h('button', { type: 'button', class: 'primary', onclick: () => enroll() }, st.enrolled ? 'Teach it again' : 'Teach Footman your voice');
+      const forget = st.enrolled ? h('button', { type: 'button', class: 'danger', onclick: async () => {
+        const ok = await confirmDialog({ title: 'Forget your voice?', body: [h('p', null, 'Footman deletes what it learned about your voice. Until you teach it again, every voice is treated as yours, whatever the speaker mode says.')], okLabel: 'Forget it', danger: true });
+        if (!ok) return;
+        try { await api('POST', '/api/voice/forget'); say('Your voice is forgotten.', 'good'); redraw(); } catch (e) { say(e.message, 'bad'); }
+      } }, 'Forget my voice') : null;
+      lines.push(h('div', { class: 'row' }, teach, forget));
+    }
+
+    // enroll shows the sentences one at a time and listens for each.
+    async function enroll() {
+      let s;
+      try { s = await api('POST', '/api/voice/enroll-start'); } catch (e) { say(e.message, 'bad'); return; }
+      let cancelled = false;
+      const sentence = h('p', { class: 'big' });
+      const progress = h('p', { class: 'small muted' });
+      const note = h('p', { class: 'status-line', role: 'status' });
+      const stop = h('button', { type: 'button', onclick: async () => {
+        cancelled = true;
+        try { await api('POST', '/api/voice/enroll-cancel', { session: s.session }); } catch (_) { /* gone already */ }
+        fill(area); say('Cancelled; your voice was not changed.');
+      } }, 'Cancel');
+      fill(area, h('p', null, 'Read each sentence aloud when it appears, in your normal voice, from where you usually speak. Only a summary of your voice (a list of numbers, never a recording) is kept on this computer.'), progress, sentence, note, stop);
+      let next = 0, misses = 0;
+      for (;;) {
+        progress.textContent = 'Sentence ' + (next + 1) + ' of ' + s.needed;
+        sentence.textContent = '\u201c' + s.sentences[next] + '\u201d';
+        let step;
+        try { step = await api('POST', '/api/voice/enroll-next', { session: s.session }); } catch (e) {
+          if (!cancelled) { fill(area); say(e.message, 'bad'); }
+          return;
+        }
+        if (cancelled) return;
+        if (!step.heard) {
+          if (++misses >= 3) {
+            try { await api('POST', '/api/voice/enroll-cancel', { session: s.session }); } catch (_) { /* gone already */ }
+            fill(area); say('No speech heard. Check the microphone (footman mic check) and try again.', 'bad');
+            return;
+          }
+          note.className = 'status-line warn'; note.textContent = 'I didn\u2019t hear anything. Please read it aloud.';
+          continue;
+        }
+        misses = 0;
+        if (step.accepted) { note.className = 'status-line good'; note.textContent = 'Got it (' + step.seconds.toFixed(1) + ' s).'; } else { note.className = 'status-line warn'; note.textContent = step.problem; }
+        if (step.done) break;
+        next = step.next;
+      }
+      try {
+        const f = await api('POST', '/api/voice/enroll-finish', { session: s.session });
+        fill(area);
+        say('Done: Footman knows your voice.' + (f.mode_set ? ' Speaker mode is now limit: a voice it does not know can only ask questions.' : ''), 'good');
+        redraw();
+      } catch (e) { fill(area); say(e.message, 'bad'); }
+    }
+
+    return h('div', { class: 'card', id: 'your-voice' }, h('h3', null, 'Your voice'),
+      h('p', null, 'Footman can learn your voice and limit what other voices can do. A voice it does not know can only ask questions and have things read (limit), or is ignored (owner-only). Stop, cancel and quiet work for every voice. When it refuses someone, you can let them in as a guest for a while with a click, never by voice.'),
+      ...lines, area,
+      h('p', { class: 'small muted' }, 'This is not a defense against recordings or voice clones: a recording of you sounds like you. Confirmations by click still apply to everything that needs them. Push-to-talk keys are never checked.'),
+      ...v.settings.map((e) => settingRow(e)));
   }
 
   // ---------- Settings (generated from the schema) ----------
