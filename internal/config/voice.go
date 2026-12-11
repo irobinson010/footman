@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Verdict says whether a key may be changed by voice.
@@ -35,6 +36,12 @@ var neverByVoice = []string{"permissions.", "plugins", "plugin_host.", "web.", "
 // voice ("turn off running commands") still works at once.
 var neverLoosenByVoice = []string{"commands."}
 
+// neverChangeByVoice lists keys that are never changed by voice in either
+// direction, not even with a click: where "what's my public IP" sends its
+// request (ADR-0076). No value of it is safer than another, so it is changed
+// only in the settings page or with footman config set.
+var neverChangeByVoice = []string{"net.public_ip_url"}
+
 // VoicePolicy decides whether the key at path may be changed by voice,
 // whatever the new value. Only keys the schema marks VoiceSettable, that are
 // not security-sensitive, secrets or under a never-by-voice prefix, are
@@ -48,6 +55,8 @@ func VoicePolicy(path string) (k Key, v Verdict, reason string) {
 	switch {
 	case k.Type == Secret:
 		return k, VoiceNever, "it holds a secret"
+	case slices.Contains(neverChangeByVoice, k.Path):
+		return k, VoiceNever, "it decides where Footman sends a request; change it in the settings page or with footman config set"
 	case neverLoosen(k.Path):
 		return k, VoiceNever, "it decides whether the AI may run commands on this computer; change it in the settings page (Permissions, Running commands) or with footman config set"
 	case k.Sensitive:
@@ -95,6 +104,16 @@ func Tightens(path string, old, new any) bool {
 		return rankUp([]string{"cloud", "local-first", "offline"}, old, new)
 	case "commands.shell":
 		return rankUp([]string{"allowlist", "ask", "off"}, old, new)
+	case "commands.timeout":
+		// A shorter time limit is stricter.
+		o, ok1 := old.(string)
+		n, ok2 := new.(string)
+		if !ok1 || !ok2 {
+			return false
+		}
+		od, err1 := time.ParseDuration(o)
+		nd, err2 := time.ParseDuration(n)
+		return err1 == nil && err2 == nil && nd > 0 && nd < od
 	case "commands.allow":
 		// Fewer commands allowed, and none added, is stricter.
 		o, ok1 := asList(old)

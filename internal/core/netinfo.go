@@ -59,6 +59,11 @@ func (p *Pipeline) netCfg() NetConfig {
 	if c.Client == nil {
 		c.Client = &http.Client{Timeout: PublicIPTimeout}
 	}
+	// Never follow a redirect: it could lead to plain http or another
+	// host. A redirect is a non-200 answer, so a failure.
+	client := *c.Client
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	c.Client = &client
 	if c.LocalAddrs == nil {
 		c.LocalAddrs = net.InterfaceAddrs
 	}
@@ -221,8 +226,8 @@ func (p *Pipeline) answerIP(ctx context.Context, kind ipKind, copy bool) (string
 var ErrNotAnIP = errors.New("the service answered with something that isn't an IP address")
 
 // PublicIP asks net.public_ip_url for this computer's public address: one
-// GET, PublicIPTimeout at most, and the answer must be a bare IPv4 or IPv6
-// address (surrounding white space aside).
+// GET, PublicIPTimeout at most, no redirects, and the answer must be a bare
+// IPv4 or IPv6 address (surrounding white space aside).
 func (p *Pipeline) PublicIP(ctx context.Context) (string, error) {
 	c := p.netCfg()
 	ctx, cancel := context.WithTimeout(ctx, PublicIPTimeout)
@@ -241,7 +246,9 @@ func (p *Pipeline) PublicIP(ctx context.Context) (string, error) {
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("the service answered with an error (%s)", resp.Status)
+		// The status code only: the server's own status text is not
+		// spoken.
+		return "", fmt.Errorf("the service answered with an error (code %d)", resp.StatusCode)
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxIPAnswer+1))
 	if err != nil {

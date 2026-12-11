@@ -47,7 +47,14 @@ func TestVoiceChangeTightenLoosen(t *testing.T) {
 		{"commands.allow", list("uptime"), list("uptime", "rm *"), VoiceNever},
 		{"commands.allow", list("uptime"), list("df -h"), VoiceNever},
 		{"commands.timeout", "20s", "10m", VoiceNever},
-		{"net.public_ip_url", "https://ifconfig.me/ip", "https://example.com/ip", VoiceNeedsClick},
+		{"commands.timeout", "20s", "10s", VoiceAllowed},
+		{"commands.timeout", "1m", "30s", VoiceAllowed},
+		{"commands.timeout", "20s", "20s", VoiceAllowed},
+		{"commands.timeout", "20s", "0s", VoiceNever},
+		{"commands.timeout", "20s", "soon", VoiceNever},
+		// net.public_ip_url: never by voice, not even with a click.
+		{"net.public_ip_url", "https://ifconfig.me/ip", "https://example.com/ip", VoiceNever},
+		{"net.public_ip_url", "https://ifconfig.me/ip", "https://ifconfig.me/ip", VoiceNever},
 		// ai.web_search: off tightens by voice, on needs a click.
 		{"ai.web_search", true, false, VoiceAllowed},
 		{"ai.web_search", false, true, VoiceNeedsClick},

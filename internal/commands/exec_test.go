@@ -175,3 +175,26 @@ func TestExecStopKillsTheProcessGroup(t *testing.T) {
 	}
 	waitGone(t, pid)
 }
+
+func TestExecCleanExitKillsTheProcessGroup(t *testing.T) {
+	need(t, "sh", "sleep")
+	// The background sleep lets go of the output, so the shell exits 0 at
+	// once and Run does not wait for it: it must still be killed.
+	r := req(t, commands.Command{Shell: "sleep 60 >/dev/null 2>&1 & echo $!"})
+	start := time.Now()
+	res, err := commands.Exec{}.Run(context.Background(), r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.ExitCode != 0 || res.TimedOut || res.Stopped {
+		t.Errorf("result %+v", res)
+	}
+	if took := time.Since(start); took > time.Second {
+		t.Errorf("took %v: Run should not wait for the child", took)
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(res.Output))
+	if err != nil {
+		t.Fatalf("no PID printed: %q", res.Output)
+	}
+	waitGone(t, pid)
+}

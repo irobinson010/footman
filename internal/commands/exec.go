@@ -99,6 +99,10 @@ func (Exec) Run(ctx context.Context, r Request) (Result, error) {
 	ownGroup(cmd)
 	start := time.Now()
 	err := cmd.Run()
+	// Whatever happened, nothing the command started outlives it: a
+	// background child that let go of the output (sleep 600 >/dev/null &)
+	// is still in the group after a clean exit.
+	killGroup(cmd)
 	res := Result{Took: time.Since(start), ExitCode: -1}
 	res.Output, res.Truncated = out.String()
 	if cmd.ProcessState != nil {
@@ -114,9 +118,8 @@ func (Exec) Run(ctx context.Context, r Request) (Result, error) {
 	case errors.Is(err, exec.ErrNotFound):
 		return res, fmt.Errorf("%s: %w", argv[0], ErrNotFound)
 	case errors.Is(err, exec.ErrWaitDelay):
-		// It exited, but something it started still held the output:
-		// that goes too.
-		killGroup(cmd)
+		// It exited, but something it started still held the output
+		// (killed above).
 		return res, nil
 	case err == nil:
 		return res, nil

@@ -178,7 +178,12 @@ func (t runCommandTool) Run(ctx context.Context, args json.RawMessage) (plugins.
 	}
 	dir := cfg.Dir
 	if dir == "" {
-		dir, _ = os.UserHomeDir()
+		home, err := os.UserHomeDir()
+		if err != nil || home == "" {
+			// Never fall back to the daemon's own working directory.
+			return plugins.Result{Text: "the command could not run: the home folder is unknown", IsError: true}, nil
+		}
+		dir = home
 	}
 	env := cfg.Env
 	if env == nil {

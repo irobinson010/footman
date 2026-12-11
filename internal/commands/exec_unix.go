@@ -17,9 +17,10 @@ func ownGroup(cmd *exec.Cmd) {
 	}
 }
 
-// killGroup kills what is left of the command's process group.
+// killGroup kills what is left of the command's process group. An error
+// (ESRCH: nothing is left) is ignored.
 func killGroup(cmd *exec.Cmd) {
-	if cmd.Process != nil {
+	if cmd.Process != nil && cmd.Process.Pid > 0 {
 		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 	}
 }
