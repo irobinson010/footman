@@ -549,7 +549,7 @@ func psShow(args []string) bool {
 			}
 		default:
 			// BSD options, without the "e" letter.
-			if strings.Trim(a, "auxwfjlvrcThSmHx") != "" {
+			if strings.Trim(a, "auxwfjlvrcThSmH") != "" {
 				return false
 			}
 		}
