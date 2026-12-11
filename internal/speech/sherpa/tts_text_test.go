@@ -93,7 +93,7 @@ func TestSplitSentencesFirstPieceWithoutComma(t *testing.T) {
 	}{
 		{"Paris and the Seine are lovely in the spring.", 4},      // only 2 words before "and"
 		{"It is lovely and it is warm.", 4},                       // fewer than first+2 words before "and"
-		{"The capital of France is Paris and so.", 4},          // fewer than three words after the cut
+		{"The capital of France is Paris and so.", 4},             // fewer than three words after the cut
 		{"The capital of France is Paris and it sits there.", -1}, // cutting is off
 	} {
 		if got := splitSentences(tc.text, tc.first, 25); len(got) != 1 {

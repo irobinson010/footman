@@ -156,7 +156,7 @@ func TestEditKeepsCommentsAndOrder(t *testing.T) {
 		{"jobs.code_edits.show_diff", false},       // missing key inside missing inline-less table
 		{"coaching.enabled", true},                 // missing table appended
 		{"plugins.troupe.enabled", false},          // plugin key
-		{"user.name", "Alex"},                       // existing, quoted
+		{"user.name", "Alex"},                      // existing, quoted
 		{"ai.providers.claude.api_key", "keychain:claude"},
 	}
 	for _, e := range edits {
