@@ -33,7 +33,7 @@ func TestNormalizeText(t *testing.T) {
 		{"Rock & roll.", "Rock and roll."},
 		{"See https://www.example.com/a/b?c=1 now.", "See example dot com now."},
 		{"Mail alex@example.org.", "Mail alex at example dot org."},
-		{"An RTX4080.", "An RTX four thousand and eighty."},
+		{"An RTX5080.", "An RTX five thousand and eighty."},
 		{"Version 2.0.3.", "Version two point zero point three."},
 		{"Half: 1/2, a quarter: 1/4, 2/3.", "Half: one half, a quarter: one quarter, two thirds."},
 		{"Room #4, No. 7.", "Room number four, number seven."},

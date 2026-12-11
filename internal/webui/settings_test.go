@@ -94,7 +94,7 @@ func TestSettingsRoundTrip(t *testing.T) {
 		key   string
 		value any
 	}{
-		{"user.name", "Ian"},
+		{"user.name", "Kate"},
 		{"replies.notify", false},
 		{"notifications.keep", 80},
 		{"audio.agc_max_gain_db", 12.5},
@@ -121,7 +121,7 @@ func TestSettingsRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the file no longer loads: %v", err)
 	}
-	if cfg.Int("notifications.keep") != 80 || cfg.String("user.name") != "Ian" || cfg.Bool("replies.notify") {
+	if cfg.Int("notifications.keep") != 80 || cfg.String("user.name") != "Kate" || cfg.Bool("replies.notify") {
 		t.Error("the values did not reach the file")
 	}
 }
@@ -193,7 +193,7 @@ func TestRestartKeysAreTracked(t *testing.T) {
 		Reload        string   `json:"reload"`
 		RestartNeeded []string `json:"restart_needed"`
 	}
-	st, body := b.post("/api/settings", map[string]any{"key": "user.name", "value": "Ian"})
+	st, body := b.post("/api/settings", map[string]any{"key": "user.name", "value": "Kate"})
 	if st != http.StatusOK || json.Unmarshal([]byte(body), &res) != nil || res.Reload != "live" || len(res.RestartNeeded) != 0 {
 		t.Errorf("a live key: %d %s", st, body)
 	}

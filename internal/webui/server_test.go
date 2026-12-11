@@ -32,7 +32,7 @@ var routesNeedingASession = []struct {
 	{"POST", "/api/permissions/override", map[string]any{"plugin": "mail", "level": "act", "policy": "deny", "confirm_sensitive": true}},
 	{"POST", "/api/confirm", map[string]any{"id": "1", "allow": true}},
 	{"GET", "/api/settings", nil},
-	{"POST", "/api/settings", map[string]any{"key": "user.name", "value": "Ian"}},
+	{"POST", "/api/settings", map[string]any{"key": "user.name", "value": "Kate"}},
 	{"GET", "/api/plugins", nil},
 	{"GET", "/api/plugins/mail/preview", nil},
 	{"POST", "/api/plugins/mail/install", map[string]any{"confirm": true}},
