@@ -1,0 +1,459 @@
+package core_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/irobinson010/footman/internal/audio"
+	"github.com/irobinson010/footman/internal/bus"
+	"github.com/irobinson010/footman/internal/core"
+	"github.com/irobinson010/footman/internal/llm"
+	lfake "github.com/irobinson010/footman/internal/llm/fake"
+	"github.com/irobinson010/footman/internal/plugins"
+	tfake "github.com/irobinson010/footman/internal/plugins/fake"
+	"github.com/irobinson010/footman/internal/registry"
+	"github.com/irobinson010/footman/internal/speaker"
+	sfake "github.com/irobinson010/footman/internal/speech/fake"
+)
+
+// The voices in these tests (the fake embedder tells them apart by level):
+// Kate is the owner, Noah is someone else.
+const (
+	kateVoice = 0.3
+	noahVoice = 0.5
+)
+
+// framesPerSecond is how many 20 ms frames make a second.
+const framesPerSecond = 50
+
+// sayAs queues n frames of speech in the voice at level, then a silent
+// frame that ends the segment.
+func (r *rig) sayAs(level float32, n int) {
+	const size = 320
+	frames := make([]audio.Frame, 0, n+1)
+	for i := range n + 1 {
+		s := make([]float32, size)
+		if i < n {
+			for j := range s {
+				s[j] = level
+			}
+		}
+		frames = append(frames, audio.Frame{Format: audio.Speech, Samples: s, Offset: audio.Speech.Duration(i * size)})
+	}
+	r.speaker().QueueCapture(frames...)
+}
+
+// wakeAs runs one wake-word turn of about 1.5 s said in the voice at level,
+// transcribed as text.
+func (r *rig) wakeAs(level float32, text string) {
+	r.t.Helper()
+	r.wake.Schedule(0)
+	r.sayAs(level, 3*framesPerSecond/2)
+	r.transcript(text)
+	r.run()
+}
+
+// guestAsker records guest requests and answers them as the test says.
+type guestAsker struct {
+	mu    sync.Mutex
+	asked []core.GuestRequest
+	done  []func(bool, string)
+}
+
+func (g *guestAsker) AskGuest(r core.GuestRequest, done func(bool, string)) (string, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.asked = append(g.asked, r)
+	g.done = append(g.done, done)
+	return "1", nil
+}
+
+func (g *guestAsker) requests() []core.GuestRequest {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return append([]core.GuestRequest(nil), g.asked...)
+}
+
+func (g *guestAsker) answer(i int, allowed bool, how string) {
+	g.mu.Lock()
+	done := g.done[i]
+	g.mu.Unlock()
+	done(allowed, how)
+}
+
+// allowAll lets every call through, so that what refuses a call in these
+// tests is the speaker policy, not the permission gate.
+type allowAll struct{}
+
+func (allowAll) Check(context.Context, plugins.ToolSpec, json.RawMessage, bool) error { return nil }
+
+// voiceRig is a rig with Kate enrolled as the owner and speaker.mode set.
+type voiceRig struct {
+	*rig
+	rec    *speaker.Recognizer
+	emb    *sfake.SpeakerEmbedder
+	guests *guestAsker
+	checks *bus.Subscription[core.SpeakerCheck]
+	// base is how many clips enrolling embedded.
+	base int
+}
+
+// embedded is how many clips were embedded since the rig was made.
+func (v *voiceRig) embedded() int { return v.emb.Calls() - v.base }
+
+func newVoiceRig(t *testing.T, mode speaker.Mode, edit func(*core.Deps, *core.Config)) *voiceRig {
+	t.Helper()
+	emb := sfake.NewSpeakerEmbedder()
+	rec := &speaker.Recognizer{Embedder: emb, Path: speaker.ProfilePath(t.TempDir()), Model: "fake"}
+	rec.Configure(speaker.Settings{Mode: mode, Threshold: 0.5, GuestFor: time.Hour})
+	en := rec.Enroll()
+	for range speaker.Sentences {
+		if rd, err := en.Add(context.Background(), sfake.Voice(kateVoice, 3*time.Second)); err != nil || !rd.Accepted {
+			t.Fatal(rd, err)
+		}
+	}
+	if _, err := en.Finish(); err != nil {
+		t.Fatal(err)
+	}
+	g := &guestAsker{}
+	r := newRig(t, func(d *core.Deps, c *core.Config) {
+		d.Speaker, d.Guests, d.Gate = rec, g, allowAll{}
+		if edit != nil {
+			edit(d, c)
+		}
+	})
+	return &voiceRig{rig: r, rec: rec, emb: emb, guests: g, checks: bus.Subscribe(r.bus, core.SpeakerChecked, 64), base: emb.Calls()}
+}
+
+// lastCheck returns the last SpeakerCheck published so far.
+func (v *voiceRig) lastCheck() (core.SpeakerCheck, bool) {
+	var last core.SpeakerCheck
+	ok := false
+	for {
+		select {
+		case ev := <-v.checks.C():
+			last, ok = ev.Data, true
+		default:
+			return last, ok
+		}
+	}
+}
+
+// Every mode and voice against a tool at every level, called by the AI.
+func TestSpeakerPolicyForEveryLevel(t *testing.T) {
+	levels := []string{"read", "act", "outward", "destructive"}
+	for _, c := range []struct {
+		mode   speaker.Mode
+		voice  float32
+		guest  bool
+		runs   [4]bool // read, act, outward, destructive
+		silent bool    // ignored: no AI, no reply
+	}{
+		{mode: speaker.ModeLimit, voice: kateVoice, runs: [4]bool{true, true, true, true}},
+		{mode: speaker.ModeLimit, voice: noahVoice, runs: [4]bool{true, false, false, false}},
+		{mode: speaker.ModeLimit, voice: noahVoice, guest: true, runs: [4]bool{true, true, false, false}},
+		{mode: speaker.ModeOwnerOnly, voice: kateVoice, runs: [4]bool{true, true, true, true}},
+		{mode: speaker.ModeOwnerOnly, voice: noahVoice, silent: true},
+		{mode: speaker.ModeOwnerOnly, voice: noahVoice, guest: true, runs: [4]bool{true, true, false, false}},
+		{mode: speaker.ModeOff, voice: noahVoice, runs: [4]bool{true, true, true, true}},
+	} {
+		for i, level := range levels {
+			name := string(c.mode) + "/" + level
+			var tool *tfake.Tool
+			v := newVoiceRig(t, c.mode, func(d *core.Deps, _ *core.Config) {
+				tool = must(tfake.New(registry.Map{"name": "thing_" + level, "permission": level}))
+				d.Tools = append(d.Tools, tool)
+			})
+			if c.guest {
+				if _, err := v.rec.AllowGuest(v.rec.Identify(context.Background(), sfake.Voice(c.voice, 3*time.Second)).Voice); err != nil {
+					t.Fatal(err)
+				}
+			}
+			v.ai.Queue(
+				lfake.Reply{ToolCalls: []llm.ToolCall{{ID: "c1", Name: "thing_" + level, Args: json.RawMessage(`{}`)}}},
+				lfake.Reply{Text: "Done."},
+			)
+			tool.Queue(plugins.Result{Text: "ok"})
+			v.wakeAs(c.voice, "do the "+level+" thing")
+			if ran := len(tool.Calls()) == 1; ran != c.runs[i] {
+				t.Errorf("%s, voice %v, guest %v: ran %v, want %v", name, c.voice, c.guest, ran, c.runs[i])
+			}
+			if c.silent {
+				if len(v.ai.Requests()) != 0 || len(spoken(v.tts)) != 0 {
+					t.Errorf("%s: an ignored voice got an answer: AI %d, spoken %v", name, len(v.ai.Requests()), spoken(v.tts))
+				}
+			}
+			chk, ok := v.lastCheck()
+			switch {
+			case c.mode == speaker.ModeOff:
+				if ok {
+					t.Errorf("%s: a voice was checked with speaker.mode off: %+v", name, chk)
+				}
+				if v.embedded() != 0 {
+					t.Errorf("%s: embedded %d clips with speaker.mode off", name, v.embedded())
+				}
+			case !ok:
+				t.Errorf("%s: no SpeakerCheck", name)
+			case c.silent && chk.Action != core.VoiceIgnored:
+				t.Errorf("%s: check %+v, want ignored", name, chk)
+			}
+		}
+	}
+}
+
+// A refused fast-path command gets a short spoken line, and the owner is
+// offered to let the voice in as a guest, once while the offer is open.
+func TestUnknownVoiceIsRefusedWithALine(t *testing.T) {
+	v := newVoiceRig(t, speaker.ModeLimit, nil)
+	v.wakeAs(noahVoice, "open youtube")
+	if urls := v.launcher().URLs(); len(urls) != 0 {
+		t.Errorf("an unknown voice opened %v", urls)
+	}
+	if s := spoken(v.tts); len(s) != 1 || !strings.Contains(s[0], "don't know your voice") {
+		t.Errorf("spoken = %v", s)
+	}
+	chk, _ := v.lastCheck()
+	if chk.Speaker != "unknown" || chk.Action != core.VoiceLimited || chk.Score > 0.1 || chk.Audio < time.Second {
+		t.Errorf("check = %+v", chk)
+	}
+	if g := v.guests.requests(); len(g) != 1 || g[0].Request != "open youtube" || g[0].For != time.Hour {
+		t.Fatalf("guest requests = %+v", g)
+	}
+	v.wakeAs(noahVoice, "open github")
+	if g := v.guests.requests(); len(g) != 1 {
+		t.Errorf("a second offer while the first is open: %+v", g)
+	}
+	// Typing what an unknown voice dictates is acting too.
+	v.wakeAs(noahVoice, "dictate hello")
+	if typed := v.input().Typed(); len(typed) != 0 {
+		t.Errorf("typed %v for an unknown voice", typed)
+	}
+	// The owner is not limited.
+	v.wakeAs(kateVoice, "open youtube")
+	equal(t, "opened", v.launcher().URLs(), []string{"https://www.youtube.com"})
+}
+
+// The owner allows a guest with a click: the same voice may then act.
+// Refusing, or a spoken answer, lets nobody in.
+func TestGuestIsAllowedOnlyByAClick(t *testing.T) {
+	v := newVoiceRig(t, speaker.ModeLimit, nil)
+	v.wakeAs(noahVoice, "open youtube")
+	if len(v.guests.requests()) != 1 {
+		t.Fatal("no guest offer")
+	}
+	// The broker answers a spoken yes to a click-only request with a
+	// refusal (permissions.TestAskGuestIsClickOnly); here the owner denies.
+	v.guests.answer(0, false, "click")
+	v.wakeAs(noahVoice, "open youtube")
+	if urls := v.launcher().URLs(); len(urls) != 0 {
+		t.Fatalf("opened %v after the owner said no", urls)
+	}
+	if len(v.rec.Guests()) != 0 {
+		t.Fatal("a guest was allowed without a yes")
+	}
+	// A new offer, which the owner clicks Allow on.
+	if g := v.guests.requests(); len(g) != 2 {
+		t.Fatalf("guest requests = %d, want a new offer after the first ended", len(g))
+	}
+	changes := bus.Subscribe(v.bus, core.GuestChanged, 4)
+	v.guests.answer(1, true, "click")
+	if ev := await(t, changes, func(core.GuestChange) bool { return true }); !ev.Allowed || ev.How != "click" {
+		t.Errorf("GuestChange = %+v", ev)
+	}
+	v.wakeAs(noahVoice, "open youtube")
+	equal(t, "opened", v.launcher().URLs(), []string{"https://www.youtube.com"})
+	if chk, _ := v.lastCheck(); chk.Speaker != "guest" || chk.Action != core.VoiceAllowed {
+		t.Errorf("check = %+v", chk)
+	}
+	if n := v.p.EndGuests(); n != 1 {
+		t.Errorf("EndGuests = %d", n)
+	}
+	v.wakeAs(noahVoice, "open github")
+	if urls := v.launcher().URLs(); len(urls) != 1 {
+		t.Errorf("opened %v after guest access ended", urls)
+	}
+}
+
+// Guests may not change settings, run commands or start worker tasks.
+func TestGuestsCannotDoSensitiveThings(t *testing.T) {
+	for _, name := range []string{"set_setting", core.RunCommandTool} {
+		var tool *tfake.Tool
+		v := newVoiceRig(t, speaker.ModeLimit, func(d *core.Deps, _ *core.Config) {
+			tool = must(tfake.New(registry.Map{"name": name, "permission": "act"}))
+			d.Tools = append(d.Tools, tool)
+		})
+		if _, err := v.rec.AllowGuest(v.rec.Identify(context.Background(), sfake.Voice(noahVoice, 3*time.Second)).Voice); err != nil {
+			t.Fatal(err)
+		}
+		v.ai.Queue(lfake.Reply{ToolCalls: []llm.ToolCall{{ID: "c1", Name: name, Args: json.RawMessage(`{}`)}}}, lfake.Reply{Text: "I can't."})
+		v.wakeAs(noahVoice, "change something")
+		if len(tool.Calls()) != 0 {
+			t.Errorf("a guest ran %s", name)
+		}
+		msgs := v.ai.Requests()[1].Messages
+		if res := msgs[len(msgs)-1]; !res.IsError || !strings.Contains(res.Text, "guest") {
+			t.Errorf("%s: tool result = %+v", name, res)
+		}
+	}
+	v := newVoiceRig(t, speaker.ModeLimit, nil)
+	if _, err := v.rec.AllowGuest(v.rec.Identify(context.Background(), sfake.Voice(noahVoice, 3*time.Second)).Voice); err != nil {
+		t.Fatal(err)
+	}
+	v.ai.Queue(lfake.Reply{ToolCalls: []llm.ToolCall{{ID: "t1", Name: core.StartTaskTool, Args: json.RawMessage(`{"prompt":"refactor everything"}`)}}}, lfake.Reply{Text: "I can't."})
+	v.wakeAs(noahVoice, "refactor my project")
+	if len(v.p.Jobs()) != 0 || len(v.worker.Jobs()) != 0 {
+		t.Error("a guest started a worker task")
+	}
+}
+
+// Stop, pause and cancel work for any voice, in every mode.
+func TestStopWorksForAnyVoice(t *testing.T) {
+	for _, mode := range []speaker.Mode{speaker.ModeLimit, speaker.ModeOwnerOnly} {
+		for _, text := range []string{"stop", "pause the music"} {
+			v := newVoiceRig(t, mode, nil)
+			fast := bus.Subscribe(v.bus, core.FastPathDone, 4)
+			v.wakeAs(noahVoice, text)
+			ev := await(t, fast, func(core.FastPathRan) bool { return true })
+			if ev.Rule != "media" || ev.Err != "" {
+				t.Errorf("%s, %q: %+v", mode, text, ev)
+			}
+			if chk, _ := v.lastCheck(); chk.Speaker != "unknown" || chk.Action != core.VoiceAllowed {
+				t.Errorf("%s, %q: check %+v", mode, text, chk)
+			}
+		}
+		// The break-glass stop works for any voice. After a stop the
+		// microphone loop stays up, muted, so it runs until cancelled.
+		v := newVoiceRig(t, mode, nil)
+		stops := bus.Subscribe(v.bus, core.StopDone, 4)
+		v.wake.Schedule(0)
+		v.sayAs(noahVoice, 3*framesPerSecond/2)
+		v.transcript("stop everything")
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan struct{})
+		go func() { defer close(done); _ = v.p.Run(ctx) }()
+		await(t, stops, func(core.Stopped) bool { return true })
+		cancel()
+		<-done
+		if !v.p.Muted() {
+			t.Errorf("%s: stop everything from an unknown voice did not stop", mode)
+		}
+	}
+}
+
+// Speech too short to check is not blocked, even in owner-only mode, and is
+// recorded as unverified.
+func TestShortUtteranceIsNotBlocked(t *testing.T) {
+	v := newVoiceRig(t, speaker.ModeOwnerOnly, nil)
+	v.wake.Schedule(0)
+	v.sayAs(noahVoice, framesPerSecond/2)
+	v.transcript("open youtube")
+	v.run()
+	equal(t, "opened", v.launcher().URLs(), []string{"https://www.youtube.com"})
+	if chk, _ := v.lastCheck(); chk.Speaker != "unverified" || chk.Action != core.VoiceAllowed {
+		t.Errorf("check = %+v", chk)
+	}
+	if v.embedded() != 0 {
+		t.Error("a short utterance was embedded")
+	}
+}
+
+// An ignored voice's words are not published (so not kept in history), and
+// the owner's still are.
+func TestIgnoredVoiceIsNotTranscribedOnTheBus(t *testing.T) {
+	v := newVoiceRig(t, speaker.ModeOwnerOnly, nil)
+	trans := bus.Subscribe(v.bus, core.Transcribed, 8)
+	v.wakeAs(noahVoice, "open youtube")
+	v.wakeAs(kateVoice, "open github")
+	ev := await(t, trans, func(core.Transcript) bool { return true })
+	if ev.Text != "open github" {
+		t.Errorf("first transcript published = %q, want the owner's", ev.Text)
+	}
+	equal(t, "opened", v.launcher().URLs(), []string{"https://github.com"})
+}
+
+// Push-to-talk and text from the local API are the owner at the keyboard:
+// they are never checked.
+func TestKeyboardTurnsAreNotChecked(t *testing.T) {
+	v := newVoiceRig(t, speaker.ModeOwnerOnly, nil)
+	v.submit(core.TriggerCommand, "open youtube")
+	equal(t, "opened", v.launcher().URLs(), []string{"https://www.youtube.com"})
+	if _, ok := v.lastCheck(); ok || v.embedded() != 0 {
+		t.Error("a typed command was checked")
+	}
+}
+
+// An unknown voice gets a conversation of its own: the owner's recent
+// requests are not given to the AI for it, nor is its own remembered.
+func TestUnknownVoiceDoesNotSeeTheOwnersConversation(t *testing.T) {
+	v := newVoiceRig(t, speaker.ModeLimit, func(_ *core.Deps, c *core.Config) { c.ContextTurns = 6 })
+	v.ai.Queue(lfake.Reply{Text: "Your appointment with Sam Lee is at three."}, lfake.Reply{Text: "It is noon."}, lfake.Reply{Text: "Yes."})
+	v.wakeAs(kateVoice, "when is my appointment")
+	v.wakeAs(noahVoice, "what did she just ask you")
+	v.wakeAs(kateVoice, "thanks, anything else")
+	reqs := v.ai.Requests()
+	if len(reqs) != 3 {
+		t.Fatalf("AI asked %d times", len(reqs))
+	}
+	if n := len(reqs[1].Messages); n != 1 {
+		t.Errorf("the unknown voice's request carried %d messages: %+v", n, reqs[1].Messages)
+	}
+	for _, m := range reqs[2].Messages {
+		if strings.Contains(m.Text, "what did she just ask") {
+			t.Error("the unknown voice's request was remembered into the owner's conversation")
+		}
+	}
+	if n := len(reqs[2].Messages); n != 3 {
+		t.Errorf("the owner's next request carried %d messages, want the owner's last exchange and the new request", n)
+	}
+}
+
+// The enrollment tap takes every segment, with no wake word, and nothing is
+// transcribed or handled meanwhile.
+func TestTapSegmentsForEnrollment(t *testing.T) {
+	v := newVoiceRig(t, speaker.ModeOff, nil)
+	if _, _, err := v.p.TapSegments(); !errors.Is(err, core.ErrNoMicrophone) {
+		t.Fatalf("TapSegments before the microphone runs = %v", err)
+	}
+	v.speaker().Live()
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); _ = v.p.Run(ctx) }()
+	t.Cleanup(func() { cancel(); <-done })
+	deadline := time.Now().Add(guard)
+	for v.p.Mic().State != core.MicOn {
+		if time.Now().After(deadline) {
+			t.Fatal("the microphone never came on")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	segs, stop, err := v.p.TapSegments()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := v.p.TapSegments(); !errors.Is(err, core.ErrTapped) {
+		t.Errorf("second tap = %v", err)
+	}
+	v.sayAs(kateVoice, 2*framesPerSecond)
+	select {
+	case seg := <-segs:
+		if d := seg.Audio.Duration(); d < 2*time.Second {
+			t.Errorf("segment of %v", d)
+		}
+	case <-time.After(guard):
+		t.Fatal("no segment")
+	}
+	stop()
+	if len(v.stt.Inputs()) != 0 {
+		t.Error("enrollment speech was transcribed")
+	}
+	if _, stop2, err := v.p.TapSegments(); err != nil {
+		t.Errorf("tap after stop = %v", err)
+	} else {
+		stop2()
+	}
+}

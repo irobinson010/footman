@@ -6,6 +6,8 @@
 //     into utterances.
 //   - "sherpa" in speech.WakeWords: keyword spotting for the wake words and
 //     the break-glass stop phrase.
+//   - "sherpa-speaker" in speech.SpeakerEmbedders: speaker embeddings for
+//     speaker recognition (ADR-0077), NeMo TitaNet-small by default.
 //
 // They share one wrapper around the official sherpa-onnx Go module, which
 // ships prebuilt onnxruntime and sherpa-onnx libraries (CPU) for Linux,
@@ -26,6 +28,8 @@ const (
 	SileroName = "silero"
 	// KWSName is the keyword-spotting wake-word engine's name.
 	KWSName = "sherpa"
+	// SpeakerName is the speaker-embedding extractor's name.
+	SpeakerName = "sherpa-speaker"
 )
 
 // Common are the options every sherpa engine takes.
@@ -163,6 +167,26 @@ func (o KWSOptions) withDefaults() KWSOptions {
 	}
 	if o.Threshold <= 0 {
 		o.Threshold = DefaultThreshold
+	}
+	o.Common = o.Common.withDefaults(1)
+	return o
+}
+
+// DefaultSpeakerModel is the speaker-embedding model's catalog ID
+// (ADR-0077).
+const DefaultSpeakerModel = "titanet-small-en"
+
+// SpeakerOptions configure the speaker-embedding extractor.
+type SpeakerOptions struct {
+	Common
+	// Model is a model catalog ID or a path to the .onnx file. Default
+	// titanet-small-en.
+	Model string `json:"model"`
+}
+
+func (o SpeakerOptions) withDefaults() SpeakerOptions {
+	if o.Model == "" {
+		o.Model = DefaultSpeakerModel
 	}
 	o.Common = o.Common.withDefaults(1)
 	return o

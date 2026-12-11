@@ -145,8 +145,43 @@ type ToolRan struct {
 	Drives bool `json:"-"`
 }
 
-// Actors recorded in the action log (design §29): the owner until speaker
-// recognition ships, and local API clients.
+// SpeakerCheck is published for each spoken turn whose voice was checked
+// (ADR-0077). It never carries audio or an embedding.
+type SpeakerCheck struct {
+	// Turn is the turn, or 0 for a spoken answer to a confirmation.
+	Turn uint64
+	// Speaker is who the voice was: "owner", "guest", "unknown" or
+	// "unverified" (too short to check).
+	Speaker string
+	// Score is the cosine similarity against the owner (or the guest
+	// matched); 0 when unverified.
+	Score float64
+	// Audio is how long the checked audio was.
+	Audio time.Duration
+	// Action is what was done: VoiceAllowed, VoiceLimited or VoiceIgnored.
+	Action string
+	// Answer is true for a spoken answer to a confirmation.
+	Answer bool `json:",omitempty"`
+	// Err is why speech long enough to check could not be checked (the
+	// model would not load, say); the voice is then unverified.
+	Err string `json:",omitempty"`
+}
+
+// GuestChange is published when the owner allows a voice as a guest (with a
+// click) or ends guest access (ADR-0077).
+type GuestChange struct {
+	// Allowed is true for a new guest, until Until.
+	Allowed bool
+	Until   time.Time
+	// Ended is how many guests' access was ended.
+	Ended int
+	// How is how the owner decided ("click").
+	How string
+}
+
+// Actors recorded in the action log (design §29): the owner (or, with
+// speaker recognition, the voice recognized, ADR-0077), and local API
+// clients.
 const (
 	ActorOwner = "owner"
 	ActorAPI   = "api"
@@ -336,6 +371,10 @@ var (
 	SettingChanged = bus.NewTopic[SettingChange]("settings.changed")
 	// JobUpdated carries progress of background jobs.
 	JobUpdated = bus.NewTopic[JobEvent]("jobs.update")
+	// SpeakerChecked reports whose voice a spoken turn was (ADR-0077).
+	SpeakerChecked = bus.NewTopic[SpeakerCheck]("pipeline.speaker")
+	// GuestChanged reports a guest allowed or guest access ended.
+	GuestChanged = bus.NewTopic[GuestChange]("speaker.guest")
 	// InboxChanged reports a notification arriving in the inbox
 	// (ADR-0054), with counts only: never the text.
 	InboxChanged = bus.NewTopic[InboxChange]("notifications.inbox")

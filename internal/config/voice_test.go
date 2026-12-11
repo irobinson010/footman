@@ -52,6 +52,22 @@ func TestVoiceChangeTightenLoosen(t *testing.T) {
 		{"commands.timeout", "20s", "20s", VoiceAllowed},
 		{"commands.timeout", "20s", "0s", VoiceNever},
 		{"commands.timeout", "20s", "soon", VoiceNever},
+		// speaker.*: tightening by voice, loosening needs a click
+		// (ADR-0077), like permissions.*.
+		{"speaker.mode", "off", "limit", VoiceAllowed},
+		{"speaker.mode", "limit", "owner-only", VoiceAllowed},
+		{"speaker.mode", "off", "owner-only", VoiceAllowed},
+		{"speaker.mode", "owner-only", "limit", VoiceNeedsClick},
+		{"speaker.mode", "limit", "off", VoiceNeedsClick},
+		{"speaker.mode", "limit", "limit", VoiceAllowed},
+		{"speaker.mode", "limit", "anyone", VoiceNeedsClick},
+		{"speaker.threshold", 0.5, 0.6, VoiceAllowed},
+		{"speaker.threshold", 0.5, 0.4, VoiceNeedsClick},
+		{"speaker.threshold", 0.5, 0.5, VoiceAllowed},
+		{"speaker.guest_minutes", int64(60), int64(30), VoiceAllowed},
+		{"speaker.guest_minutes", int64(60), int64(120), VoiceNeedsClick},
+		{"speaker.adapt", true, false, VoiceAllowed},
+		{"speaker.adapt", false, true, VoiceNeedsClick},
 		// net.public_ip_url: never by voice, not even with a click.
 		{"net.public_ip_url", "https://ifconfig.me/ip", "https://example.com/ip", VoiceNever},
 		{"net.public_ip_url", "https://ifconfig.me/ip", "https://ifconfig.me/ip", VoiceNever},
@@ -178,6 +194,14 @@ func TestCommandsSettingsValidate(t *testing.T) {
 	}
 	if d := Defaults(); d.String("commands.shell") != "off" || d.String("net.public_ip_url") != "https://ifconfig.me/ip" || d.String("commands.timeout") != "20s" {
 		t.Error("defaults changed")
+	}
+	for _, path := range []string{"speaker.mode", "speaker.threshold", "speaker.guest_minutes", "speaker.adapt"} {
+		if k, _ := Lookup(path); !k.VoiceSettable || !k.Sensitive {
+			t.Errorf("%s: voice settable %v, sensitive %v", path, k.VoiceSettable, k.Sensitive)
+		}
+	}
+	if d := Defaults(); d.String("speaker.mode") != "off" || d.Float("speaker.threshold") != 0.6 || d.Int("speaker.guest_minutes") != 60 || !d.Bool("speaker.adapt") {
+		t.Error("speaker defaults changed")
 	}
 	k, _ := Lookup("commands.shell")
 	if k.VoiceSettable || !k.Sensitive {

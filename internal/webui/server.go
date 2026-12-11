@@ -198,6 +198,7 @@ func (s *Server) routes() http.Handler {
 	authed("GET /api/permissions", s.permissions)
 	authed("POST /api/permissions/override", s.permissionOverride)
 	authed("POST /api/confirm", s.confirm)
+	authed("POST /api/voice/{action}", s.voiceAction)
 	authed("GET /api/settings", s.settingsGet)
 	authed("POST /api/settings", s.settingsSet)
 	authed("GET /api/plugins", s.pluginsList)

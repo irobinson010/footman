@@ -270,6 +270,12 @@ func (p *Pipeline) handleBusySegment(ctx context.Context, c claim) {
 	if c.trig != TriggerWake && (c.trig != TriggerFollowUp || !pending) {
 		return
 	}
+	var voice voiceWait = noVoiceCheck
+	if pending {
+		// An answer from a voice that is not the owner's does not count
+		// (ADR-0077); the stop below works for any voice.
+		voice = p.startVoiceCheck(ctx, c.trig, c.seg.Audio)
+	}
 	t, err := p.d.STT.Transcribe(ctx, c.seg.Audio)
 	text, ok := t.Text, err == nil
 	if ok && c.verify {
@@ -282,7 +288,7 @@ func (p *Pipeline) handleBusySegment(ctx context.Context, c claim) {
 		p.stop(StopVoice)
 		return
 	}
-	if pending {
+	if pending && p.answerVoiceOK(voice) {
 		p.voiceAnswer(id, c.trig, text)
 	}
 }

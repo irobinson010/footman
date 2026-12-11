@@ -1,0 +1,313 @@
+package speaker
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/irobinson010/footman/internal/speech"
+)
+
+// Voice is the voice of one scored utterance. It carries the embedding so
+// the owner can allow it as a guest, but keeps it unexported: nothing
+// outside this package can log, publish or store it.
+type Voice struct{ emb []float32 }
+
+// Empty reports whether v holds no voice.
+func (v Voice) Empty() bool { return len(v.emb) == 0 }
+
+// Check is the result of scoring one utterance.
+type Check struct {
+	Who Who
+	// Score is the best cosine similarity found: against the owner, or
+	// against the matching guest. 0 for Unverified.
+	Score float64
+	// Audio is how long the scored audio was.
+	Audio time.Duration
+	// Voice is the utterance's voice, for AllowGuest. Empty for
+	// Unverified.
+	Voice Voice
+	// Adapted is true when the utterance was folded into the profile.
+	Adapted bool
+	// Err is why an utterance long enough to score was not scored.
+	Err error
+}
+
+// Recognizer scores utterances against the owner's profile and the allowed
+// guests (ADR-0077). Set Embedder, Path and Model, then call Load. It is
+// safe for concurrent use.
+type Recognizer struct {
+	// Embedder computes the embeddings. Required.
+	Embedder speech.SpeakerEmbedder
+	// Path is the profile file (ProfilePath).
+	Path string
+	// Model is the catalog ID of the embedder's model; a profile made with
+	// another model is not used.
+	Model string
+	// Now is the clock (default time.Now).
+	Now func() time.Time
+	// Logf reports failures to save the adapted profile. May be nil.
+	Logf func(format string, args ...any)
+	// Live, if set, returns the current speaker.* settings on every use, so
+	// a config change applies at once; Configure is then ignored.
+	Live func() Settings
+
+	mu       sync.Mutex
+	set      Settings
+	prof     *Profile
+	mismatch string // the model of a profile that was not used
+	guests   []guest
+	last     Check
+	lastAt   time.Time
+}
+
+type guest struct {
+	emb   []float32
+	until time.Time
+}
+
+func (r *Recognizer) now() time.Time {
+	if r.Now != nil {
+		return r.Now()
+	}
+	return time.Now()
+}
+
+// Load reads the profile from Path. A missing file means not enrolled. A
+// profile made with another model is kept on disk but not used.
+func (r *Recognizer) Load() error {
+	p, err := LoadProfile(r.Path)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.prof, r.mismatch = nil, ""
+	if err != nil {
+		return err
+	}
+	if p != nil && p.Model != r.Model {
+		r.mismatch = p.Model
+		return fmt.Errorf("the voice profile was made with %s, not %s: enroll again with footman voice enroll", p.Model, r.Model)
+	}
+	r.prof = p
+	return nil
+}
+
+// Configure applies the speaker.* settings.
+func (r *Recognizer) Configure(s Settings) {
+	r.mu.Lock()
+	r.set = s.withDefaults()
+	r.mu.Unlock()
+}
+
+// Settings returns the settings in use.
+func (r *Recognizer) Settings() Settings {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.settingsLocked()
+}
+
+func (r *Recognizer) settingsLocked() Settings {
+	if r.Live != nil {
+		return r.Live().withDefaults()
+	}
+	return r.set.withDefaults()
+}
+
+// Enrolled reports whether there is a usable profile.
+func (r *Recognizer) Enrolled() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.prof != nil
+}
+
+// Mode is the mode in effect: the setting, or ModeOff without a profile.
+func (r *Recognizer) Mode() Mode {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.prof == nil {
+		return ModeOff
+	}
+	return r.settingsLocked().Mode
+}
+
+func (r *Recognizer) setProfile(p *Profile) error {
+	if err := SaveProfile(r.Path, p); err != nil {
+		return fmt.Errorf("save voice profile: %w", err)
+	}
+	r.mu.Lock()
+	r.prof, r.mismatch = p, ""
+	r.mu.Unlock()
+	return nil
+}
+
+// Forget deletes the profile and reports whether there was one. Guests stay
+// until they expire, but without a profile no voice is checked.
+func (r *Recognizer) Forget() (bool, error) {
+	ok, err := RemoveProfile(r.Path)
+	if err != nil {
+		return false, err
+	}
+	r.mu.Lock()
+	had := r.prof != nil || r.mismatch != ""
+	r.prof, r.mismatch = nil, ""
+	r.last, r.lastAt = Check{}, time.Time{}
+	r.mu.Unlock()
+	return ok || had, nil
+}
+
+// Identify scores the voice in a. Audio shorter than MinSpeech, or that the
+// embedder fails on, is Unverified. A confident owner utterance is folded
+// into the profile when speaker.adapt is on. Without a profile it returns
+// Unverified without embedding anything.
+func (r *Recognizer) Identify(ctx context.Context, a speech.Audio) Check {
+	c := Check{Who: Unverified, Audio: a.Duration()}
+	r.mu.Lock()
+	enrolled := r.prof != nil
+	r.mu.Unlock()
+	if !enrolled || c.Audio < MinSpeech {
+		return r.remember(c)
+	}
+	emb, err := r.Embedder.Embed(ctx, a)
+	if err == nil && normalized(emb) == nil {
+		err = errors.New("empty embedding")
+	}
+	if err != nil {
+		c.Err = err
+		return r.remember(c)
+	}
+	c.Voice = Voice{emb: emb}
+	now := r.now()
+	r.mu.Lock()
+	p, s := r.prof, r.settingsLocked()
+	if p == nil { // forgotten meanwhile
+		r.mu.Unlock()
+		return r.remember(Check{Who: Unverified, Audio: c.Audio})
+	}
+	c.Score = Cosine(emb, p.current())
+	var save *Profile
+	switch {
+	case c.Score >= s.Threshold:
+		c.Who = Owner
+		if s.Adapt && c.Audio >= AdaptMinSpeech && c.Score >= s.Threshold+AdaptMargin {
+			np := *p
+			np.Adapted = slices.Clone(p.Adapted)
+			np.adapt(emb)
+			r.prof, save, c.Adapted = &np, &np, true
+		}
+	default:
+		c.Who = Unknown
+		r.pruneLocked(now)
+		best := -1.0
+		for _, g := range r.guests {
+			if sc := Cosine(emb, g.emb); sc > best {
+				best = sc
+			}
+		}
+		if best >= s.Threshold {
+			c.Who, c.Score = Guest, best
+		}
+	}
+	r.mu.Unlock()
+	if save != nil {
+		if err := SaveProfile(r.Path, save); err != nil && r.Logf != nil {
+			r.Logf("voice: could not save the adapted profile: %v", err)
+		}
+	}
+	return r.remember(c)
+}
+
+func (r *Recognizer) remember(c Check) Check {
+	r.mu.Lock()
+	r.last, r.lastAt = c, r.now()
+	r.mu.Unlock()
+	return c
+}
+
+// Last returns the last check and when it was made (zero if none).
+func (r *Recognizer) Last() (Check, time.Time) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	c := r.last
+	c.Voice = Voice{}
+	return c, r.lastAt
+}
+
+// AllowGuest lets the voice v in as a guest for speaker.guest_minutes, kept
+// in memory only, and returns until when. The caller must have had a
+// physical click from the owner: this is never done on a spoken yes.
+func (r *Recognizer) AllowGuest(v Voice) (time.Time, error) {
+	if normalized(v.emb) == nil {
+		return time.Time{}, errors.New("no voice to allow")
+	}
+	now := r.now()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.pruneLocked(now)
+	until := now.Add(r.settingsLocked().GuestFor)
+	r.guests = append(r.guests, guest{emb: slices.Clone(v.emb), until: until})
+	return until, nil
+}
+
+// Guests returns when each allowed guest's access ends, soonest first.
+func (r *Recognizer) Guests() []time.Time {
+	now := r.now()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.pruneLocked(now)
+	out := make([]time.Time, len(r.guests))
+	for i, g := range r.guests {
+		out[i] = g.until
+	}
+	slices.SortFunc(out, func(a, b time.Time) int { return a.Compare(b) })
+	return out
+}
+
+// EndGuests ends every guest's access at once and says how many there were.
+func (r *Recognizer) EndGuests() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	n := len(r.guests)
+	r.guests = nil
+	return n
+}
+
+func (r *Recognizer) pruneLocked(now time.Time) {
+	r.guests = slices.DeleteFunc(r.guests, func(g guest) bool { return !now.Before(g.until) })
+}
+
+// Status is a summary for status.get and the settings page. It holds no
+// embedding.
+type Status struct {
+	Enrolled bool      `json:"enrolled"`
+	Model    string    `json:"model,omitempty"`
+	Readings int       `json:"readings,omitempty"`
+	At       time.Time `json:"enrolled_at,omitzero"`
+	// Adapted is how many utterances adaptation has folded in.
+	Adapted int `json:"adapted,omitempty"`
+	// Mismatch names the model of a profile that is not used because it
+	// was made with another model.
+	Mismatch string `json:"mismatch,omitempty"`
+	// Mode is the mode in effect (off without a profile).
+	Mode Mode `json:"mode"`
+	// Guests are when each allowed guest's access ends.
+	Guests []time.Time `json:"guests"`
+	// Last is the last voice checked, its score and when.
+	Last      Who       `json:"last,omitempty"`
+	LastScore float64   `json:"last_score,omitempty"`
+	LastAt    time.Time `json:"last_at,omitzero"`
+}
+
+// Status reports the recognizer's state.
+func (r *Recognizer) Status() Status {
+	guests := r.Guests()
+	mode := r.Mode()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	st := Status{Mode: mode, Guests: guests, Mismatch: r.mismatch, Last: r.last.Who, LastScore: r.last.Score, LastAt: r.lastAt}
+	if p := r.prof; p != nil {
+		st.Enrolled, st.Model, st.Readings, st.At, st.Adapted = true, p.Model, p.Count, p.Enrolled, p.AdaptCount
+	}
+	return st
+}

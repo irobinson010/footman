@@ -36,6 +36,7 @@ import (
 	"github.com/irobinson010/footman/internal/plugins/host"
 	plugininstall "github.com/irobinson010/footman/internal/plugins/install"
 	"github.com/irobinson010/footman/internal/registry"
+	"github.com/irobinson010/footman/internal/speaker"
 	"github.com/irobinson010/footman/internal/speech"
 	"github.com/irobinson010/footman/internal/speech/accel"
 	"github.com/irobinson010/footman/internal/speech/sherpa"
@@ -170,6 +171,19 @@ func runDaemon(ctx context.Context, o daemonOptions, logw io.Writer) (err error)
 	// the RemoteDesktop portal session and the hotkeys' portal connection).
 	defer closeIfCloser(deps.Platform)
 	defer closeIfCloser(deps.Wake)
+	if deps.Speaker != nil {
+		defer closeIfCloser(deps.Speaker.Embedder)
+		// The settings are read live, so a change applies at once.
+		deps.Speaker.Live = func() speaker.Settings { return speakerSettings(cfgFile.Current()) }
+		deps.Speaker.Logf = logf
+		if err := deps.Speaker.Load(); err != nil {
+			logf("voice profile not used: %v", err)
+		}
+		// The voice profile is Footman's to remove (ADR-0023).
+		if err := install.RecordIn(o.dataDir, install.Entry{Kind: install.KindTree, Group: install.GroupData, Path: filepath.Dir(deps.Speaker.Path)}); err != nil {
+			logf("could not record the voice folder in the install receipt: %v", err)
+		}
+	}
 	logSpeech(logf, o.dataDir, deps.STT, deps.VAD, deps.Wake)
 	// Speech models unload when idle and load again on use
 	// (speech.unload_after, ADR-0028).
@@ -197,6 +211,9 @@ func runDaemon(ctx context.Context, o daemonOptions, logw io.Writer) (err error)
 	defer broker.Close()
 	gate := &permissions.Gate{Config: cfgFile.Current, Confirmer: broker}
 	deps.Gate = gate
+	// A voice refused by speaker recognition can be let in as a guest, by
+	// a click only (ADR-0077).
+	deps.Guests = broker
 	// "open <file> and write" searches the home folder (ADR-0045).
 	if home, err := os.UserHomeDir(); err == nil && deps.Finder == nil {
 		deps.Finder = filefind.New(home)
@@ -371,6 +388,14 @@ func runDaemon(ctx context.Context, o daemonOptions, logw io.Writer) (err error)
 			logf("%s", line)
 		}
 	})
+	// Whose voice each checked turn was (ADR-0077): who and the score.
+	voices := bus.Subscribe(b, core.SpeakerChecked, 64)
+	defer voices.Close()
+	bg.Go(func() {
+		for ev := range voices.C() {
+			logf("%s", speakerLine(ev.Data))
+		}
+	})
 	failures := bus.Subscribe(b, core.Failed, 64)
 	defer failures.Close()
 	bg.Go(func() {
@@ -524,6 +549,9 @@ func runDaemon(ctx context.Context, o daemonOptions, logw io.Writer) (err error)
 	if web != nil {
 		apiDeps.UI = web
 	}
+	if deps.Speaker != nil {
+		apiDeps.Voice = deps.Speaker
+	}
 	api.Register(srv, apiDeps)
 	l, err := api.Listen(o.socket)
 	if err != nil {
@@ -652,6 +680,12 @@ func wire(cfg *config.Config, o daemonOptions, wakeWords []string, logf func(str
 	} else {
 		impl["wake"] = ""
 	}
+	// Speaker recognition (ADR-0077): optional; its model loads on first
+	// use.
+	var why string
+	if d.Speaker, impl["speaker"], why = newRecognizer(name(defaultSpeaker), dirs, o.dataDir, devFakes); d.Speaker == nil {
+		logf("speaker recognition unavailable: %s", why)
+	}
 	// Text-to-speech is built after wiring, for the persona's engine (see
 	// ttsEngines); it is optional, as replies can be shown instead.
 	rl.tts = func(engine string, v speech.Voice) (speech.TTS, string, error) {
@@ -707,7 +741,7 @@ func pick[T any](reg *registry.Registry[T], want string, opts registry.Config, d
 
 func fakedAreas(impl map[string]string) []string {
 	var out []string
-	for _, a := range []string{"platform", "stt", "vad", "wake", "tts", "llm", "worker"} {
+	for _, a := range []string{"platform", "stt", "vad", "wake", "tts", "llm", "worker", "speaker"} {
 		if impl[a] == fakeName {
 			out = append(out, a)
 		}

@@ -137,6 +137,16 @@ type TTS interface {
 	Speak(ctx context.Context, text string, v Voice) (AudioStream, error)
 }
 
+// SpeakerEmbedder turns speech into a speaker embedding: a fixed-length
+// vector that points the same way for the same voice, whatever is said
+// (ADR-0077). Two embeddings are compared by cosine similarity. It is a
+// description of a voice, not of the words, and is never logged.
+type SpeakerEmbedder interface {
+	// Embed returns the embedding of the voice in a. Every call returns a
+	// vector of the same length for a given model.
+	Embed(ctx context.Context, a Audio) ([]float32, error)
+}
+
 // Registries of speech engines, keyed by the engine name used in config
 // (for example `[speech] stt = { engine = "whispercpp" }`).
 var (
@@ -148,4 +158,6 @@ var (
 	STTs = registry.New[STT]("stt")
 	// TTSs holds text-to-speech engines.
 	TTSs = registry.New[TTS]("tts")
+	// SpeakerEmbedders holds speaker-embedding extractors (ADR-0077).
+	SpeakerEmbedders = registry.New[SpeakerEmbedder]("speaker embedder")
 )

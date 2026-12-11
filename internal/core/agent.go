@@ -89,6 +89,11 @@ type CallSpecer interface {
 
 // decide runs the gate and says how it decided.
 func (p *Pipeline) decide(ctx context.Context, spec plugins.ToolSpec, args json.RawMessage, untrusted bool) (string, error) {
+	// Who is speaking comes first: a voice that may not ask for this is
+	// refused before anyone is asked to confirm it (ADR-0077).
+	if err := p.voiceAllows(ctx, spec.Permission, voiceSensitive(spec)); err != nil {
+		return howPolicy, err
+	}
 	if d, ok := p.d.Gate.(Decider); ok {
 		return d.Decide(ctx, spec, args, untrusted)
 	}
@@ -131,8 +136,14 @@ func (p *Pipeline) converse(ctx context.Context, id uint64, text string) (string
 	// untrusted content taints this one: open_url on a page from an earlier
 	// search needs a confirmation (ADR-0047).
 	msgs, untrusted, memGen, remembering := p.recall()
+	if stranger(ctx) {
+		// A voice that is not the owner's gets a conversation of its own:
+		// the owner's recent requests are neither shown to it nor added to
+		// (ADR-0077).
+		msgs, untrusted, remembering = nil, false, false
+	}
 	histLen := len(msgs)
-	if followUp, _ := ctx.Value(followUpKey{}).(bool); followUp && !remembering {
+	if followUp, _ := ctx.Value(followUpKey{}).(bool); followUp && !remembering && !stranger(ctx) {
 		// The answer to a question the AI just asked: the same
 		// conversation, and the same untrusted content, if any (ADR-0047).
 		if c := p.takeConvo(); c != nil {
@@ -175,7 +186,7 @@ func (p *Pipeline) converse(ctx context.Context, id uint64, text string) (string
 				if strings.TrimSpace(r.Message.Text) != "" {
 					p.remember(memGen, msgs[histLen:], ownUntrusted)
 				}
-			} else if endsWithQuestion(r.Message.Text) {
+			} else if endsWithQuestion(r.Message.Text) && !stranger(ctx) {
 				p.stashConvo(msgs, untrusted) // the answer continues this conversation
 			}
 			return r.Message.Text, nil
@@ -185,6 +196,13 @@ func (p *Pipeline) converse(ctx context.Context, id uint64, text string) (string
 		}
 		for _, call := range r.Message.ToolCalls {
 			if call.Name == StartTaskTool && p.d.Worker != nil {
+				if err := p.voiceAllows(ctx, plugins.Act, true); err != nil {
+					// Handing work to a worker is not for a voice that
+					// is not the owner's (ADR-0077).
+					bus.Publish(p.d.Bus, ToolCalled, ToolRan{Turn: id, Name: call.Name, Args: call.Args, Result: "refused: " + err.Error(), IsError: true, Confirmation: howPolicy})
+					msgs = append(msgs, llm.Message{Role: llm.ToolResult, ToolCallID: call.ID, Text: "refused: " + err.Error(), IsError: true})
+					continue
+				}
 				return p.startTask(id, call, untrusted)
 			}
 			p.setState(id, RunningTool)

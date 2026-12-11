@@ -325,8 +325,8 @@ func (p *Pipeline) listen(ctx context.Context, turns *sync.WaitGroup) (ended boo
 				p.stop(StopVoice)
 				continue
 			}
-			if p.dictating() {
-				continue // a dictation session needs no wake word (ADR-0045)
+			if p.dictating() || p.tapped() {
+				continue // a dictation session needs no wake word (ADR-0045), nor does an enrollment (ADR-0077)
 			}
 			bus.Publish(p.d.Bus, WakeHeard, Wake{Keyword: w.Keyword, At: w.At})
 			p.arm(TriggerWake, w.At, true)
