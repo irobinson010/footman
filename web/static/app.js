@@ -227,16 +227,68 @@
 
   // ---------- theme ----------
 
-  function applyTheme(t) {
-    if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-theme', t);
-    else document.documentElement.removeAttribute('data-theme');
+  // THEMES are the colour themes in app.css. "system" sets no data-theme,
+  // so the page follows the system's light or dark mode.
+  const THEMES = [
+    ['system', 'Match system'],
+    ['daylight', 'Daylight'],
+    ['midnight', 'Midnight'],
+    ['ember', 'Ember'],
+    ['purple-fog', 'Purple Fog'],
+    ['meadow', 'Meadow'],
+  ];
+  // OLD_THEMES maps what earlier versions stored to today's names.
+  const OLD_THEMES = { light: 'daylight', dark: 'midnight' };
+
+  function savedTheme() {
+    let t = null;
+    try { t = localStorage.getItem('footman-theme'); } catch (_) { /* storage off */ }
+    t = OLD_THEMES[t] || t;
+    return THEMES.some(([id]) => id === t) ? t : 'system';
   }
-  try { applyTheme(localStorage.getItem('footman-theme')); } catch (_) { /* storage off */ }
-  document.getElementById('theme').addEventListener('click', () => {
-    const dark = getComputedStyle(document.body).colorScheme.includes('dark') || document.documentElement.getAttribute('data-theme') === 'dark';
-    const next = dark ? 'light' : 'dark';
-    applyTheme(next);
-    try { localStorage.setItem('footman-theme', next); } catch (_) { /* storage off */ }
+  function applyTheme(t) {
+    if (t === 'system') document.documentElement.removeAttribute('data-theme');
+    else document.documentElement.setAttribute('data-theme', t);
+  }
+  applyTheme(savedTheme());
+
+  const themeBtn = document.getElementById('theme');
+  const themeMenu = document.getElementById('themes');
+  function themeOptions() {
+    const current = savedTheme();
+    return THEMES.map(([id, name]) => h('button', {
+      type: 'button', role: 'menuitemradio', 'aria-checked': id === current ? 'true' : 'false',
+      onclick: () => {
+        applyTheme(id);
+        try { localStorage.setItem('footman-theme', id); } catch (_) { /* storage off */ }
+        closeThemes(true);
+      },
+    }, h('span', { class: 'swatch sw-' + id, 'aria-hidden': 'true' }, h('i'), h('i'), h('i')),
+    h('span', { class: 'name' }, name), h('span', { class: 'tick', 'aria-hidden': 'true' }, '\u2713')));
+  }
+  function openThemes() {
+    fill(themeMenu, themeOptions());
+    themeMenu.hidden = false;
+    themeBtn.setAttribute('aria-expanded', 'true');
+    const on = themeMenu.querySelector('[aria-checked="true"]');
+    if (on) on.focus();
+  }
+  function closeThemes(focusButton) {
+    if (themeMenu.hidden) return;
+    themeMenu.hidden = true;
+    themeBtn.setAttribute('aria-expanded', 'false');
+    if (focusButton) themeBtn.focus();
+  }
+  themeBtn.addEventListener('click', () => (themeMenu.hidden ? openThemes() : closeThemes(false)));
+  themeMenu.addEventListener('keydown', (ev) => {
+    const items = [...themeMenu.querySelectorAll('button')];
+    const i = items.indexOf(document.activeElement);
+    if (ev.key === 'Escape') { ev.preventDefault(); closeThemes(true); }
+    else if (ev.key === 'ArrowDown') { ev.preventDefault(); items[(i + 1) % items.length].focus(); }
+    else if (ev.key === 'ArrowUp') { ev.preventDefault(); items[(i - 1 + items.length) % items.length].focus(); }
+  });
+  document.addEventListener('click', (ev) => {
+    if (!themeMenu.hidden && !ev.target.closest('.theme-pick')) closeThemes(false);
   });
 
   // ---------- Status ----------
