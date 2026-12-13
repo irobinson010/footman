@@ -25,6 +25,9 @@ type fileStore struct {
 
 func (f *fileStore) Current() *config.Config { return f.cur }
 func (f *fileStore) Set(k string, v any) (*config.Config, error) {
+	if f.cur != nil {
+		k = f.cur.Target(k) // into the profile in force (ADR-0085)
+	}
 	if err := config.SetFile(f.path, k, v); err != nil {
 		return nil, err
 	}

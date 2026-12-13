@@ -268,3 +268,113 @@ func TestStrangerCannotSwitchProfiles(t *testing.T) {
 		t.Error("the owner could not switch")
 	}
 }
+
+// A switch allowed after a click is judged again when the click comes: a
+// profile edited meanwhile to let the AI run commands is not switched to,
+// since voice may never make that change, even with a click (ADR-0076).
+func TestProfileClickRejudgesTheSwitch(t *testing.T) {
+	sr := profilesRig(t)
+	rep := bus.Subscribe(sr.bus, core.Replied, 8)
+	sr.submit(core.TriggerWake, "relaxed mode")
+	if got := lastReply(t, rep); !strings.Contains(got, "Click Allow") {
+		t.Fatalf("reply %q", got)
+	}
+	if err := config.SetFile(sr.st.path, "profiles.relaxed.commands.shell", "allowlist"); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.Load(sr.st.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sr.st.cur = cfg
+	sr.conf.answer(t, 0, true, "click")
+	if told := <-sr.told; !strings.Contains(told, "didn't switch") || !strings.Contains(told, "commands shell") {
+		t.Errorf("told %q", told)
+	}
+	if sr.st.cur.ActiveProfile() != "" || sr.st.cur.String("commands.shell") != "off" {
+		t.Errorf("switched: active=%q shell=%s", sr.st.cur.ActiveProfile(), sr.st.cur.String("commands.shell"))
+	}
+}
+
+// A setting changed by voice while a profile is in force is judged against
+// the value in force, the profile's, and is written into the profile.
+func TestVoiceSettingInProfileJudgedAgainstProfile(t *testing.T) {
+	sr := profilesRig(t)
+	if _, err := sr.st.Set(config.ActiveProfileKey, "work"); err != nil {
+		t.Fatal(err)
+	}
+	// The file's own value is confirm; work mode's is deny. Confirm is
+	// looser than what is in force, so it needs a click.
+	if reply, st := sr.s.Set("permissions.act", "confirm"); st != core.Refused || !strings.Contains(reply, "Click Allow") {
+		t.Fatalf("%q %v", reply, st)
+	}
+	sr.conf.answer(t, 0, true, "click")
+	<-sr.told
+	if got := sr.st.cur.Profile("work")["permissions.act"]; got != "confirm" {
+		t.Errorf("work mode's permissions.act = %v", got)
+	}
+	// Tightening goes into the profile too, at once.
+	if _, st := sr.s.Set("permissions.act", "deny"); st != core.Changed {
+		t.Fatal("tightening refused")
+	}
+	if got := sr.st.cur.Profile("work")["permissions.act"]; got != "deny" {
+		t.Errorf("work mode's permissions.act = %v", got)
+	}
+	cfg, err := sr.st.cur.WithProfile("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := cfg.String("permissions.act"); got != "confirm" {
+		t.Errorf("the file's own permissions.act = %s", got)
+	}
+}
+
+// Verbs that begin other commands need "mode" or "profile" before a bare
+// name counts as a profile, and leaving one by its bare name works only
+// while it is on.
+func TestProfileBareNamesDoNotShadowOtherCommands(t *testing.T) {
+	for _, c := range []struct {
+		say, active string
+		local       bool
+		want        string
+	}{
+		{"start work", "", false, ""},
+		{"use gaming", "", false, ""},
+		{"go to work", "", false, ""},
+		{"enable gaming", "", false, ""},
+		{"gaming on", "", false, ""},
+		{"work off", "work", false, "work"},
+		{"quit gaming", "", false, ""},
+		{"start work mode", "", true, "work"},
+		{"activate gaming", "", true, "gaming"},
+		{"leave deep work", "deep-work", true, ""},
+	} {
+		t.Run(c.say, func(t *testing.T) {
+			sr := profilesRig(t)
+			if c.active != "" {
+				if _, err := sr.st.Set(config.ActiveProfileKey, c.active); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if !c.local {
+				sr.ai.Queue(lfake.Reply{Text: "Sorry, I can't."})
+			}
+			sr.submit(core.TriggerWake, c.say)
+			if got := sr.st.cur.ActiveProfile(); got != c.want {
+				t.Errorf("active = %q, want %q", got, c.want)
+			}
+			if local := len(sr.ai.Requests()) == 0; local != c.local {
+				t.Errorf("handled locally = %v", local)
+			}
+		})
+	}
+}
+
+// A profile called default is what "default settings" means.
+func TestProfileCalledDefault(t *testing.T) {
+	sr := settingsRigFor(t, "version = 1\n\n[profiles.default]\nreplies.speak = \"never\"\n")
+	sr.submit(core.TriggerWake, "default settings")
+	if got := sr.st.cur.ActiveProfile(); got != "default" {
+		t.Errorf("active = %q", got)
+	}
+}

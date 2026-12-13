@@ -54,13 +54,20 @@ The decision names the first change that decided it, so the reply and the confir
 
 The AI reaches profiles only through `set_setting` with `profiles.active`, which is judged the same way, and it cannot answer the click.
 
+A switch is judged against the config as it is when it is made, and judged again when a click allows it: if the profile was edited in the meantime so that the switch would now do something voice may never do, the click does not make it.
+
+**Editing a profile.** What a profile holds is judged when it comes into force, not when it is written, since only then does it change anything. So:
+- A setting of a profile that is not in force may be added or changed freely by whoever may edit the file (the settings page, whose sensitive rows still ask first, the local API, a hand edit). Adding `permissions.act = "auto"` to an idle "relaxed" profile loosens nothing; switching to it later is judged against the settings in force then, and needs a click.
+- A setting of the key that the profile in force holds is a change of the value in force and is judged as one: by voice, "set permissions act to confirm" in a work mode that has `deny` needs a click, even though the file's own value is `confirm`. The change is written into the profile (§1).
+- Voice and the AI cannot edit profiles at all: `profiles.<name>.<key>` is not a setting `set_setting` or the settings rule knows.
+
 ### 3. Live, restart, and saying which
 A switch is one edit, `profiles.active`, through the comment-preserving editor. The config watcher picks it up and applies every live setting exactly as it does after a hand edit, so a profile needs no apply code of its own. Settings marked `restart` in the schema take effect at the next start; the reply names them ("Gaming mode is on. Input dictate key takes effect after Footman restarts."), the local API returns them (`restart`), and the settings page adds them to its restart banner. Every changed setting is published as its own `settings.changed` event, so the action log shows what a switch did, key by key.
 
 ### 4. Voice phrases, without the AI
 A fast-path rule (`profiles`), after the settings rule:
 
-- "work mode", "switch to gaming mode", "go into gaming mode", "use my work profile", "activate the home profile", "turn on deep work mode", "gaming mode on", and "switch to work" when a profile is called that;
+- "work mode", "switch to gaming mode", "go into gaming mode", "use my work profile", "activate the home profile", "turn on deep work mode", "gaming mode on", and "switch to work" when a profile is called that. A bare name, without "mode" or "profile", counts only after "switch to", "switch into", "change to", "go into", "put me in" or "activate", since "start", "use", "go to", "enable" and "<name> on" begin other commands ("start dictation", "use Klaus", "go to Konsole") that a profile of that name must not swallow; "leave work" by the bare name works only while work mode is on;
 - "back to normal", "normal mode", "default settings", and "turn off / leave / exit work mode", "work mode off" when work mode is on;
 - "what profile is on", "which mode am I in", "what profiles do I have".
 

@@ -48,7 +48,7 @@ func (s *Settings) SwitchProfile(name string) (string, Status) {
 	target := profileTarget(name)
 	switch verdict {
 	case config.VoiceAllowed:
-		return s.switchTo(name, "voice", "switched by voice")
+		return s.switchTo(name, "voice", "switched by voice", config.VoiceAllowed)
 	case config.VoiceNever:
 		return fmt.Sprintf("I won't switch to %s by voice because it would change %s, and %s. Switch on the Settings page instead.",
 			target, spoken(key), why), Refused
@@ -63,7 +63,10 @@ func (s *Settings) SwitchProfile(name string) (string, Status) {
 			var text string
 			switch {
 			case allowed:
-				text, _ = s.switchTo(name, how, "switched by voice, confirmed by click")
+				// Judged again: the profile may have been edited since
+				// the click was asked for, and a click never lets voice
+				// make a change it may never make (ADR-0076).
+				text, _ = s.switchTo(name, how, "switched by voice, confirmed by click", config.VoiceNeedsClick)
 			case how == "timeout":
 				text = fmt.Sprintf("Nobody confirmed the switch to %s in time, so I left things as they were.", target)
 			default:
@@ -81,14 +84,22 @@ func (s *Settings) SwitchProfile(name string) (string, Status) {
 }
 
 // switchTo makes name the profile in force and says what changed: the
-// settings that take effect only after a restart are named.
-func (s *Settings) switchTo(name, how, reason string) (string, Status) {
+// settings that take effect only after a restart are named. The switch is
+// judged again against the config as it is now, and is not made when its
+// verdict is stricter than allowed (VoiceAllowed for a switch by voice
+// alone, VoiceNeedsClick after a click): the file may have changed since
+// the switch was judged, by a hand edit or on the settings page.
+func (s *Settings) switchTo(name, how, reason string, allowed config.Verdict) (string, Status) {
 	cfg := s.Store.Current()
 	to, err := cfg.WithProfile(name)
 	if err != nil {
 		return fmt.Sprintf("I couldn't switch: %v.", err), Invalid
 	}
 	changes := config.ProfileChanges(cfg, to)
+	if v, key, why := config.SwitchVerdict(changes); v > allowed {
+		return fmt.Sprintf("I didn't switch to %s because it would now change %s, and %s. Switch on the Settings page instead.",
+			profileTarget(name), spoken(key), why), Refused
+	}
 	old := cfg.ActiveProfile()
 	if _, err := s.Store.Set(config.ActiveProfileKey, name); err != nil {
 		return fmt.Sprintf("I couldn't switch to %s: %v.", profileTarget(name), err), Invalid
@@ -215,6 +226,13 @@ var (
 		{"switch", "to"}, {"switch", "into"}, {"change", "to"}, {"go", "to"}, {"go", "into"}, {"put", "me", "in"},
 		{"turn", "on"}, {"switch", "on"}, {"enter"}, {"start"}, {"use"}, {"activate"}, {"enable"},
 	}
+	// profileOnBare are the words after which a profile's bare name, with
+	// no "mode" or "profile" after it, switches to it ("switch to work").
+	// Other verbs ("start", "use", "go to", "enable") need "mode" or
+	// "profile", since they begin other commands too.
+	profileOnBare = [][]string{
+		{"switch", "to"}, {"switch", "into"}, {"change", "to"}, {"go", "into"}, {"put", "me", "in"}, {"activate"},
+	}
 	// profileOff are the words before a profile's name that leave it.
 	profileOff = [][]string{
 		{"turn", "off"}, {"switch", "off"}, {"leave"}, {"exit"}, {"end"}, {"quit"}, {"disable"},
@@ -271,21 +289,27 @@ func ProfileRule(s *Settings) FastRule {
 		}
 		if slices.Contains(profileNormal, whole) {
 			name := ""
-			if cfg.HasProfile(normalProfile) {
-				name = normalProfile
+			for _, w := range []string{normalProfile, "default"} {
+				// A profile may be called normal or default; then
+				// "back to normal" or "default settings" is that one.
+				if slices.Contains(words, w) && cfg.HasProfile(w) {
+					name = w
+				}
 			}
 			return run(func() string { r, _ := s.SwitchProfile(name); return r })
 		}
 
 		// "<verb> [the|my] <name> [mode|profile]" and "<name> mode [on|off]".
-		off, verb, rest := false, false, words
+		off, verb, bare, onOff, rest := false, false, false, false, words
 		if n := len(rest); n > 1 && (rest[n-1] == "on" || rest[n-1] == "off") {
-			off, verb, rest = rest[n-1] == "off", true, rest[:n-1]
+			off, verb, onOff, rest = rest[n-1] == "off", true, true, rest[:n-1]
 			rest, _ = stripPrefix(rest, [][]string{{"turn"}, {"switch"}})
 		} else if r, ok := stripPrefix(rest, profileOn); ok {
+			_, bare = stripPrefix(words, profileOnBare)
 			verb, rest = true, r
 		} else if r, ok := stripPrefix(rest, profileOff); ok {
 			off, verb, rest = true, true, r
+			bare = cfg.ActiveProfile() == strings.Join(dropWords(rest, "the", "my"), "-")
 		}
 		rest = dropWords(rest, "the", "my")
 		suffix := false
@@ -295,9 +319,14 @@ func ProfileRule(s *Settings) FastRule {
 		if !verb && !suffix {
 			return nil, false
 		}
-		if !suffix && len(rest) > 0 && !cfg.HasProfile(strings.Join(rest, "-")) {
-			// "switch to work" names a profile only when one is called that;
-			// "switch to normal" without "mode" is left to other rules.
+		if !suffix && (onOff || !bare || !cfg.HasProfile(strings.Join(rest, "-"))) {
+			// A name without "mode" or "profile" is a profile only after
+			// "switch to" and the like, and only when one is called that,
+			// so "start dictation", "use Klaus", "go to Konsole" or "music
+			// off" reach their own rules even with a profile of that
+			// name. Leaving one by its bare name ("leave work") works
+			// only while it is on. "Switch to normal" without "mode" is
+			// left to other rules.
 			return nil, false
 		}
 		name, ok := spokenProfile(cfg, rest)
