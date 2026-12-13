@@ -31,6 +31,8 @@ type Request struct {
 const (
 	KindTool    = "tool"
 	KindSetting = "setting"
+	// KindGuest asks to let a voice in as a guest (ADR-0077).
+	KindGuest = "guest"
 )
 
 // Decision is the answer to a Request. How records how it was reached, for

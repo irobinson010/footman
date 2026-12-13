@@ -233,6 +233,41 @@ func TestActorFromTranscript(t *testing.T) {
 	}
 }
 
+// With speaker recognition, the actor is the voice recognized for the turn
+// (ADR-0077), and a guest allowed by a click is recorded too. No score,
+// audio or embedding is.
+func TestActorIsTheRecognizedSpeaker(t *testing.T) {
+	r := newRig(t, "", nil)
+	for turn, who := range map[uint64]string{8: "unknown", 9: "guest", 10: "owner", 11: "unverified"} {
+		bus.Publish(r.bus, core.SpeakerChecked, core.SpeakerCheck{Turn: turn, Speaker: who, Score: 0.123456, Audio: 2 * time.Second, Action: core.VoiceAllowed})
+		bus.Publish(r.bus, core.Transcribed, core.Transcript{Turn: turn, Trigger: core.TriggerWake, Text: "footman open github"})
+		bus.Publish(r.bus, core.RouteChosen, core.Routed{Turn: turn, Route: core.Route{Kind: core.RouteCommand, Text: "open github"}})
+		bus.Publish(r.bus, core.FastPathDone, core.FastPathRan{Turn: turn, Rule: "open", Reply: "Opening github.", Confirmation: permissions.HowAuto})
+	}
+	until := time.Date(2026, 3, 1, 13, 0, 0, 0, time.Local)
+	bus.Publish(r.bus, core.GuestChanged, core.GuestChange{Allowed: true, Until: until, How: permissions.HowClick})
+	got := map[string]bool{}
+	var guest store.ActionEntry
+	for _, e := range r.entries() {
+		if e.Action == permissions.ActionGuest {
+			guest = e
+			continue
+		}
+		got[e.Actor] = true
+		if strings.Contains(e.Args+e.Result+e.Reason, "0.12") {
+			t.Errorf("a score reached the log: %+v", e)
+		}
+	}
+	for _, who := range []string{"unknown", "guest", "owner", "unverified"} {
+		if !got[who] {
+			t.Errorf("no entry with actor %q: %v", who, got)
+		}
+	}
+	if guest.Tool != "speaker.guest" || guest.Args != "until 13:00" || guest.Result != "allowed" || guest.Confirmation != permissions.HowClick || guest.Actor != core.ActorOwner {
+		t.Errorf("guest entry = %+v", guest)
+	}
+}
+
 // permissions.action_log = false records nothing.
 func TestActionLogOff(t *testing.T) {
 	r := newRig(t, "[permissions]\naction_log = false\n", nil)

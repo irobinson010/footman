@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/irobinson010/footman/internal/registry"
+	"github.com/irobinson010/footman/internal/speech/models"
 )
 
 func TestParakeetOptions(t *testing.T) {
@@ -34,5 +35,23 @@ func TestSileroOptions(t *testing.T) {
 	}
 	if sileroWindow != 512 {
 		t.Error("Silero VAD takes 512-sample windows at 16 kHz")
+	}
+}
+
+func TestSpeakerOptions(t *testing.T) {
+	// The daemon passes the models folder and the model (ADR-0077).
+	var o SpeakerOptions
+	if err := (registry.Map{"models_dir": "/m", "model": "titanet-small-en"}).Decode(&o); err != nil {
+		t.Fatal(err)
+	}
+	if o.ModelsDir != "/m" || o.Model != "titanet-small-en" {
+		t.Errorf("decoded %+v", o)
+	}
+	d := SpeakerOptions{}.withDefaults()
+	if d.Model != DefaultSpeakerModel || d.Provider != "cpu" || d.Threads != 1 {
+		t.Errorf("defaults %+v", d)
+	}
+	if DefaultSpeakerModel != models.SpeakerModel {
+		t.Errorf("the engine's default %s is not the catalog's %s", DefaultSpeakerModel, models.SpeakerModel)
 	}
 }

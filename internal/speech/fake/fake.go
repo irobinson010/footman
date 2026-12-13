@@ -28,6 +28,7 @@ func init() {
 	speech.WakeWords.Register(Name, func(cfg registry.Config) (speech.WakeWord, error) { return NewWakeWord(cfg) })
 	speech.STTs.Register(Name, func(cfg registry.Config) (speech.STT, error) { return NewSTT(cfg) })
 	speech.TTSs.Register(Name, func(cfg registry.Config) (speech.TTS, error) { return NewTTS(cfg) })
+	speech.SpeakerEmbedders.Register(Name, func(registry.Config) (speech.SpeakerEmbedder, error) { return NewSpeakerEmbedder(), nil })
 }
 
 // VAD is an energy-threshold voice activity detector: a frame whose peak
@@ -315,3 +316,79 @@ func (t *TTS) Speak(ctx context.Context, text string, v speech.Voice) (speech.Au
 	}
 	return audio.NewClipStream(audio.Clip{Format: f, Samples: samples}, t.FrameSize), nil
 }
+
+// SpeakerDim is the length of the fake speaker embeddings.
+const SpeakerDim = 16
+
+// SpeakerEmbedder tells voices apart by loudness: the "voice" of a clip is
+// its peak level rounded to a tenth (0.1 to 1.0), and each voice embeds as
+// its own unit vector, at right angles to every other voice's. A test speaks
+// as Kate with a clip at level 0.3 and as Noah with one at 0.5. Set gives a
+// voice a vector of the test's choosing, for scores in between. It records
+// how many clips it embedded.
+type SpeakerEmbedder struct {
+	mu     sync.Mutex
+	voices map[int][]float32
+	calls  int
+	err    error
+}
+
+// NewSpeakerEmbedder returns a fake embedder with no voices set.
+func NewSpeakerEmbedder() *SpeakerEmbedder {
+	return &SpeakerEmbedder{voices: map[int][]float32{}}
+}
+
+// Voice returns a clip of d of the voice at level (0.1 to 1.0), for tests.
+func Voice(level float32, d time.Duration) speech.Audio {
+	s := make([]float32, audio.Speech.Samples(d))
+	for i := range s {
+		s[i] = level
+	}
+	return speech.Audio{Format: audio.Speech, Samples: s}
+}
+
+// Set makes the voice at level embed as v.
+func (e *SpeakerEmbedder) Set(level float32, v []float32) {
+	e.mu.Lock()
+	e.voices[voiceOf(level)] = append([]float32(nil), v...)
+	e.mu.Unlock()
+}
+
+// Fail makes every later Embed fail with err (nil to stop).
+func (e *SpeakerEmbedder) Fail(err error) {
+	e.mu.Lock()
+	e.err = err
+	e.mu.Unlock()
+}
+
+// Calls returns how many clips were embedded.
+func (e *SpeakerEmbedder) Calls() int {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.calls
+}
+
+// Embed implements speech.SpeakerEmbedder.
+func (e *SpeakerEmbedder) Embed(ctx context.Context, a speech.Audio) ([]float32, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.calls++
+	if e.err != nil {
+		return nil, e.err
+	}
+	if len(a.Samples) == 0 {
+		return nil, errors.New("fake speaker embedder: no audio")
+	}
+	v := voiceOf(peak(a.Samples))
+	if set, ok := e.voices[v]; ok {
+		return append([]float32(nil), set...), nil
+	}
+	out := make([]float32, SpeakerDim)
+	out[v%SpeakerDim] = 1
+	return out, nil
+}
+
+func voiceOf(level float32) int { return int(math.Round(float64(level) * 10)) }
