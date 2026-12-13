@@ -98,12 +98,17 @@ func (p *Pipeline) SetSystemContext(block string) {
 
 // systemPrompt is the persona's prompt followed by the system block, if on,
 // and the rules for web answers (ADR-0044): how to use web search when web is
-// true, or that there is no web access. Nothing in it changes between
-// requests (unless config does), so providers can cache it.
-func (p *Pipeline) systemPrompt(web bool) (prompt string, withSystem bool) {
+// true, how to use a plugin's search tool when toolWeb is (ADR-0078), or that
+// there is no web access. Nothing in it changes between requests (unless
+// config or the plugins do), so providers can cache it.
+func (p *Pipeline) systemPrompt(web, toolWeb bool) (prompt string, withSystem bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	parts := []string{p.persona.System, p.system, WebRules(web), ContextRules(p.mem.turns > 0), DictationRules(p.d.Wake != nil), NotificationRules(p.nf.cfg.Enabled && p.nf.watching), ReadingRules(p.cfg.Reading.AISelection || p.cfg.Reading.AIClipboard), CommandRules(p.d.Commands != nil && p.cfg.Commands.Shell != "" && p.cfg.Commands.Shell != commands.ModeOff)}
+	webRules := WebRules(web)
+	if !web && toolWeb {
+		webRules = ToolWebRules()
+	}
+	parts := []string{p.persona.System, p.system, webRules, ContextRules(p.mem.turns > 0), DictationRules(p.d.Wake != nil), NotificationRules(p.nf.cfg.Enabled && p.nf.watching), ReadingRules(p.cfg.Reading.AISelection || p.cfg.Reading.AIClipboard), CommandRules(p.d.Commands != nil && p.cfg.Commands.Shell != "" && p.cfg.Commands.Shell != commands.ModeOff)}
 	parts = slices.DeleteFunc(parts, func(s string) bool { return s == "" })
 	return strings.Join(parts, "\n\n"), p.system != ""
 }

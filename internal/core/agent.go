@@ -115,18 +115,25 @@ var startTaskDef = llm.ToolDef{
 // converse runs the AI with tools until it replies, hands off a long task, or
 // runs out of rounds.
 func (p *Pipeline) converse(ctx context.Context, id uint64, text string) (string, error) {
+	web, webHow := p.webSearching(ctx)
 	tools := map[string]plugins.Tool{}
 	var defs []llm.ToolDef
+	toolWeb := false // a plugin's web search tool is offered (ADR-0078)
 	for _, t := range p.allTools() {
 		s := t.Spec()
+		if s.WebSearch {
+			if web {
+				continue // the provider searches itself: one way to search, not two
+			}
+			toolWeb = true
+		}
 		tools[s.Name] = t
 		defs = append(defs, llm.ToolDef{Name: s.Name, Description: s.Description, Schema: s.Schema})
 	}
 	if p.d.Worker != nil {
 		defs = append(defs, startTaskDef)
 	}
-	web, webHow := p.webSearching(ctx)
-	system, withSystem := p.systemPrompt(web)
+	system, withSystem := p.systemPrompt(web, toolWeb)
 	// The recent exchanges come first (ADR-0052), then this request. Their
 	// untrusted content taints this one: open_url on a page from an earlier
 	// search needs a confirmation (ADR-0047).
