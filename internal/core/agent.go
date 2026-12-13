@@ -91,7 +91,7 @@ type CallSpecer interface {
 func (p *Pipeline) decide(ctx context.Context, spec plugins.ToolSpec, args json.RawMessage, untrusted bool) (string, error) {
 	// Who is speaking comes first: a voice that may not ask for this is
 	// refused before anyone is asked to confirm it (ADR-0077).
-	if err := p.voiceAllows(ctx, spec.Permission, voiceSensitive(spec)); err != nil {
+	if err := p.voiceAllows(ctx, voiceLevel(spec, untrusted), voiceSensitive(spec)); err != nil {
 		return howPolicy, err
 	}
 	if d, ok := p.d.Gate.(Decider); ok {
