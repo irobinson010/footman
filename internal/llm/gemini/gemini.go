@@ -105,7 +105,10 @@ func New(o Options) *Provider {
 		o.Timeout = defaultTimeout
 	}
 	if o.HTTPClient == nil {
-		o.HTTPClient = &http.Client{}
+		// A redirect would carry the key header (Go strips only
+		// Authorization) to whatever host the redirect names, so none is
+		// followed; the 3xx then surfaces as an error.
+		o.HTTPClient = &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	}
 	return &Provider{o: o}
 }
@@ -156,7 +159,7 @@ func (p *Provider) Chat(ctx context.Context, req llm.Request) (llm.Stream, error
 	}
 	sc := bufio.NewScanner(rc)
 	sc.Buffer(make([]byte, 0, 64<<10), maxLine)
-	return &stream{body: rc, sc: sc, cancel: cancel, onAuth: p.dropKey}, nil
+	return &stream{body: rc, sc: sc, cancel: cancel, key: key}, nil
 }
 
 // apiKey returns the API key, from memory when it was resolved less than
@@ -242,7 +245,7 @@ func (p *Provider) once(ctx context.Context, endpoint, key string, body []byte) 
 	if resp.StatusCode/100 != 2 {
 		defer cancel()
 		defer func() { _ = resp.Body.Close() }()
-		return nil, readError(resp)
+		return nil, readError(resp, key)
 	}
 	return &cancelBody{ReadCloser: resp.Body, cancel: cancel}, nil
 }
@@ -267,6 +270,14 @@ func redact(err error, key string) error {
 	return err
 }
 
+// scrub replaces the key in s, in case the API echoed it.
+func scrub(s, key string) string {
+	if key != "" {
+		s = strings.ReplaceAll(s, key, "[key]")
+	}
+	return s
+}
+
 // httpError is an error response from the API.
 type httpError struct {
 	status     int
@@ -282,7 +293,7 @@ func (e *httpError) Error() string {
 	return s
 }
 
-func readError(resp *http.Response) error {
+func readError(resp *http.Response, key string) error {
 	b, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBody))
 	var e struct {
 		Error struct {
@@ -294,7 +305,7 @@ func readError(resp *http.Response) error {
 	}
 	he := &httpError{status: resp.StatusCode}
 	if json.Unmarshal(b, &e) == nil {
-		he.msg = oneLine(e.Error.Message, 300)
+		he.msg = scrub(oneLine(e.Error.Message, 300), key)
 		for _, d := range e.Error.Details {
 			if d.Reason == "API_KEY_INVALID" {
 				he.invalidKey = true
@@ -421,9 +432,13 @@ func contents(in []llm.Message) ([]content, error) {
 			if len(m.Raw) > 0 {
 				// The reply as the API sent it, with the thought
 				// signatures that bind a function call to its reasoning.
-				if err := json.Unmarshal(m.Raw, &parts); err != nil {
-					return nil, fmt.Errorf("gemini: assistant message: %w", err)
+				if err := json.Unmarshal(m.Raw, &parts); err != nil || !usable(parts) {
+					// Not this provider's own form (history kept from
+					// another provider): use the plain text and calls.
+					parts = nil
 				}
+			}
+			if len(parts) > 0 {
 				for _, pt := range parts {
 					if pt.FunctionCall != nil && pt.FunctionCall.ID != "" {
 						names[pt.FunctionCall.ID] = pt.FunctionCall.Name
@@ -438,7 +453,7 @@ func contents(in []llm.Message) ([]content, error) {
 				}
 				for _, c := range m.ToolCalls {
 					args := c.Args
-					if len(args) == 0 {
+					if len(args) == 0 || string(bytes.TrimSpace(args)) == "null" {
 						args = json.RawMessage("{}")
 					} else if !json.Valid(args) {
 						return nil, fmt.Errorf("gemini: tool call %s: bad args", c.Name)
@@ -469,6 +484,17 @@ func contents(in []llm.Message) ([]content, error) {
 	}
 	flush()
 	return out, nil
+}
+
+// usable reports whether parts look like this provider's own replay: some
+// part carries text, a call or a signature.
+func usable(parts []part) bool {
+	for _, p := range parts {
+		if p.Text != "" || p.FunctionCall != nil || p.ThoughtSignature != "" {
+			return true
+		}
+	}
+	return false
 }
 
 // --- response ---
@@ -507,7 +533,7 @@ type stream struct {
 	body   io.ReadCloser
 	sc     *bufio.Scanner
 	cancel context.CancelFunc
-	onAuth func()
+	key    string // for redacting error text
 
 	pending []llm.Event
 	done    bool
@@ -550,7 +576,8 @@ func (s *stream) Recv() (llm.Event, error) {
 			continue
 		}
 		if err := s.handle(data); err != nil {
-			return llm.Event{}, err
+			s.err = err
+			continue
 		}
 	}
 }
@@ -584,7 +611,7 @@ func (s *stream) handle(data []byte) error {
 		return fmt.Errorf("gemini: bad stream data: %w", err)
 	}
 	if c.Error != nil {
-		return fmt.Errorf("gemini: %s", oneLine(c.Error.Message, 300))
+		return fmt.Errorf("gemini: %s", scrub(oneLine(c.Error.Message, 300), s.key))
 	}
 	if c.PromptFeedback != nil && c.PromptFeedback.BlockReason != "" {
 		return fmt.Errorf("gemini: the request was blocked (%s)", c.PromptFeedback.BlockReason)
@@ -610,9 +637,10 @@ func (s *stream) handle(data []byte) error {
 				fc.ID = "call_" + strconv.Itoa(s.calls)
 			}
 			args := fc.Args
-			if len(args) == 0 {
+			if len(args) == 0 || string(bytes.TrimSpace(args)) == "null" {
 				args = json.RawMessage("{}")
 			}
+			fc.Args = args
 			pt.FunctionCall = &fc
 			s.keep(pt)
 			s.pending = append(s.pending, llm.Event{Kind: llm.ToolCallEvent, ToolCall: llm.ToolCall{ID: fc.ID, Name: fc.Name, Args: args}})

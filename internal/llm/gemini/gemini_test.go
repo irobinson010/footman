@@ -526,3 +526,84 @@ func TestCapabilities(t *testing.T) {
 		}
 	}
 }
+
+func TestRedirectIsNotFollowed(t *testing.T) {
+	var hits int
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits++
+	}))
+	t.Cleanup(target.Close)
+	redir := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, target.URL, http.StatusTemporaryRedirect)
+	}))
+	t.Cleanup(redir.Close)
+	p := gemini.New(gemini.Options{
+		APIKey:  func(context.Context) (string, error) { return testKey, nil },
+		BaseURL: redir.URL,
+	})
+	_, err := p.Chat(context.Background(), llm.Request{Messages: []llm.Message{user("x")}})
+	if err == nil {
+		t.Fatal("a redirect was accepted")
+	}
+	if hits != 0 {
+		t.Errorf("the redirect target was contacted %d times, with the key header", hits)
+	}
+}
+
+func TestEchoedKeyIsScrubbed(t *testing.T) {
+	f := newFakeAPI(t, reply{status: 400, body: `{"error":{"message":"bad key ` + testKey + ` here"}}`})
+	p := newProvider(f, "")
+	_, err := p.Chat(context.Background(), llm.Request{Messages: []llm.Message{user("x")}})
+	if err == nil || strings.Contains(err.Error(), testKey) {
+		t.Fatalf("err = %v", err)
+	}
+	f = newFakeAPI(t, ok(`{"error":{"message":"oops `+testKey+`"}}`))
+	p = newProvider(f, "")
+	_, err = chat(t, p, llm.Request{Messages: []llm.Message{user("x")}})
+	if err == nil || strings.Contains(err.Error(), testKey) {
+		t.Fatalf("stream err = %v", err)
+	}
+}
+
+func TestStreamErrorIsSticky(t *testing.T) {
+	f := newFakeAPI(t, ok(`{"error":{"message":"boom"}}`, `{"candidates":[{"content":{"parts":[{"text":"late"}]},"finishReason":"STOP"}]}`))
+	s, err := newProvider(f, "").Chat(context.Background(), llm.Request{Messages: []llm.Message{user("x")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s.Close() }()
+	for range 3 {
+		if _, err := s.Recv(); err == nil || !strings.Contains(err.Error(), "boom") {
+			t.Fatalf("Recv err = %v, want boom every time", err)
+		}
+	}
+}
+
+func TestNullArgsAndForeignRaw(t *testing.T) {
+	f := newFakeAPI(t,
+		ok(`{"candidates":[{"content":{"parts":[{"functionCall":{"name":"f","args":null},"thoughtSignature":"sig"}]},"finishReason":"STOP"}]}`),
+		ok(`{"candidates":[{"content":{"parts":[{"text":"ok"}]},"finishReason":"STOP"}]}`),
+	)
+	p := newProvider(f, "")
+	r, err := chat(t, p, llm.Request{Messages: []llm.Message{user("x")}, Tools: []llm.ToolDef{{Name: "f"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(r.Message.ToolCalls) != 1 || string(r.Message.ToolCalls[0].Args) != "{}" {
+		t.Fatalf("calls = %+v", r.Message.ToolCalls)
+	}
+	if !strings.Contains(string(r.Message.Raw), `"args":{}`) {
+		t.Errorf("raw replay keeps null args: %s", r.Message.Raw)
+	}
+	// History kept from another provider: its Raw is not Gemini parts.
+	foreign := llm.Message{Role: llm.Assistant, Text: "hello", Raw: json.RawMessage(`[{"type":"text","text":"hello"}]`)}
+	if _, err := chat(t, p, llm.Request{Messages: []llm.Message{user("x"), foreign, user("y")}}); err != nil {
+		t.Fatal(err)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	b, _ := json.Marshal(f.bodies[1])
+	if !strings.Contains(string(b), `"model"`) || strings.Contains(string(b), `"parts":[{}]`) {
+		t.Errorf("foreign Raw sent as empty parts: %s", b)
+	}
+}
