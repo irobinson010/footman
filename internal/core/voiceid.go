@@ -201,7 +201,7 @@ func (p *Pipeline) checkVoice(ctx context.Context, id uint64, trig Trigger, wait
 
 // sensitiveTools are built-in tools and rules that change security or hand
 // work on: no guest or unknown voice may use them (ADR-0077).
-var sensitiveTools = []string{RunCommandTool, StartTaskTool, "settings", "set_setting", "persona"}
+var sensitiveTools = []string{RunCommandTool, StartTaskTool, "settings", "set_setting", "persona", ProfilesRule}
 
 // voiceSensitive reports whether a call is security-sensitive for the
 // speaker policy: a built-in sensitive tool, or one that always asks (an

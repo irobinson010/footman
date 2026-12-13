@@ -25,8 +25,9 @@ type SettingEntry struct {
 }
 
 // hiddenSettings are schema keys the form does not offer: the config format
-// version is the program's to change.
-var hiddenSettings = []string{"version"}
+// version is the program's to change, and the profile in force is switched
+// in the Profiles card, which checks what the switch loosens (ADR-0085).
+var hiddenSettings = []string{"version", config.ActiveProfileKey}
 
 // settingEntries builds the form's rows from the schema and the values.
 func settingEntries(keys []config.Key, values map[string]any) []SettingEntry {
@@ -103,6 +104,17 @@ func (s *Server) settingsSet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	k, ok := config.Lookup(req.Key)
+	if _, inner, profile := config.ProfileKey(req.Key); profile {
+		// A profile's setting (ADR-0085) is checked as the setting it
+		// overlays: a sensitive one asks first, as it would loosen when
+		// the profile is in force.
+		pk, err := config.ProfileSetting(inner)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, inner+": "+err.Error())
+			return
+		}
+		k, ok = pk, true
+	}
 	if !ok {
 		writeError(w, http.StatusNotFound, "unknown setting "+req.Key)
 		return

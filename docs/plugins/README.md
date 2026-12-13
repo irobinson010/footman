@@ -127,6 +127,32 @@ An interactive command the plugin owns, for things Footman cannot know how to do
 ### Building
 If the plugin folder has Go source, `install` builds it with `go build` into the path in `[run].command`. Plugins in other languages ship the program (or use a bare command such as `uvx`). See ADR-0056 for how released builds will carry plugins that are already built.
 
+## Writing a plugin in Python
+
+`sdk/python` is a small helper over the official MCP Python SDK (the `mcp` package). It announces the Footman extensions in the handshake, reads the `FOOTMAN_CONFIG_*` settings, registers tools at a permission level and checks them against `footman.toml`, wraps `footman/confirm`, `footman/notify` and `footman/events.subscribe`, gives the plugin a `setup` entry point, and ships a fake host for tests:
+
+```python
+from footman_plugin import Context, Plugin
+
+plugin = Plugin("hello-py", version="0.1.0")
+
+@plugin.tool("outward")
+async def send_card(to: str, ctx: Context) -> str:
+    if not await plugin.host(ctx).confirm(f"Send a card to {to}?"):
+        return "Not sent."
+    return f"Card sent to {to}."
+
+if __name__ == "__main__":
+    plugin.run()          # `plugin.run(["setup"])` runs the @plugin.setup function
+```
+
+```sh
+pip install ./sdk/python
+footman plugin install ./sdk/python/examples/hello
+```
+
+The helper needs Python 3.10 or newer and `mcp` 2.3 or newer. A plain MCP server in Python does not need it. See [sdk/python/README.md](../../sdk/python/README.md) for the whole API and for how to test a plugin offline.
+
 ## Permissions: what asks and what does not
 
 When you install a plugin you see what each of its tools can do and say yes once (ADR-0056). From then on, as long as the plugin's `footman.toml` and program are the ones you approved, Footman trusts its tools to the level they declare:
@@ -206,4 +232,4 @@ The owner chooses with `plugin_host.sandbox` (`auto`, `always`, `never`) and `pl
 
 - Lifecycle: lazy start, idle shutdown, and crash restart
 - Per-host network filtering for sandboxed plugins
-- Examples and the SDKs: `sdk/go`, and a Python helper later on
+- The Go SDK (`sdk/go`) and more examples
