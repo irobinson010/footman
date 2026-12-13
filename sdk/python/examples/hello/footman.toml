@@ -1,0 +1,39 @@
+# An example plugin written with the Python helper (sdk/python).
+# Install the helper first:  pip install ./sdk/python
+# Then:  footman plugin install ./sdk/python/examples/hello
+
+[plugin]
+id = "hello-py"
+name = "Hello (Python)"
+version = "0.1.0"
+description = "A small example plugin written with the Python helper"
+license = "Apache-2.0"
+footman = ">=0.1"
+
+[run]
+command = ["python3", "hello_plugin.py"]
+idle_timeout = "2m"
+platforms = ["linux", "darwin"]
+
+[permissions]
+# No network, no folders.
+network = []
+sandbox = "auto"
+
+[config.name]
+type = "string"
+default = "friend"
+description = "The name to greet when none is given"
+
+[setup]
+command = ["python3", "hello_plugin.py", "setup"]
+description = "says that nothing needs setting up"
+
+[[tools]]
+name = "greet"
+permission = "read"
+phrases = ["say hello"]
+
+[[tools]]
+name = "send_card"
+permission = "outward"

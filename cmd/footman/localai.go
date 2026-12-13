@@ -8,6 +8,7 @@ import (
 	"github.com/irobinson010/footman/internal/config"
 	"github.com/irobinson010/footman/internal/llm"
 	"github.com/irobinson010/footman/internal/llm/claude"
+	"github.com/irobinson010/footman/internal/llm/gemini"
 	"github.com/irobinson010/footman/internal/llm/llmnet"
 	"github.com/irobinson010/footman/internal/llm/ollama"
 	"github.com/irobinson010/footman/internal/llm/openai"
@@ -30,7 +31,7 @@ func httpProviderNames() []string {
 
 // aiProviderNames are the providers the settings page offers.
 func aiProviderNames() []string {
-	return append([]string{claude.Name}, httpProviderNames()...)
+	return append([]string{claude.Name, gemini.Name}, httpProviderNames()...)
 }
 
 // isHTTPProvider says whether name is one of these providers.

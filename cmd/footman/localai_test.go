@@ -21,7 +21,7 @@ func TestHTTPProviderNames(t *testing.T) {
 			t.Errorf("%s missing from %v", n, names)
 		}
 	}
-	if isHTTPProvider("claude") || !slices.Contains(aiProviderNames(), "claude") {
+	if isHTTPProvider("claude") || isHTTPProvider("gemini") || !slices.Contains(aiProviderNames(), "claude") || !slices.Contains(aiProviderNames(), "gemini") {
 		t.Error("claude")
 	}
 }
