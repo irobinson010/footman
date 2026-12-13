@@ -104,6 +104,22 @@ func Tightens(path string, old, new any) bool {
 		return rankUp([]string{"cloud", "local-first", "offline"}, old, new)
 	case "commands.shell":
 		return rankUp([]string{"allowlist", "ask", "off"}, old, new)
+	case "speaker.mode":
+		// Who else may talk to Footman (ADR-0077): fewer voices is stricter.
+		return rankUp([]string{"off", "limit", "owner-only"}, old, new)
+	case "speaker.threshold":
+		// A voice must sound more like the owner's.
+		o, ok1 := old.(float64)
+		n, ok2 := new.(float64)
+		return ok1 && ok2 && n > o
+	case "speaker.guest_minutes":
+		// Guests are let in for less time.
+		o, ok1 := old.(int64)
+		n, ok2 := new.(int64)
+		return ok1 && ok2 && n < o
+	case "speaker.adapt":
+		// The profile no longer drifts towards what it hears.
+		return old != false && new == false
 	case "commands.timeout":
 		// A shorter time limit is stricter.
 		o, ok1 := old.(string)

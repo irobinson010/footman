@@ -352,3 +352,42 @@ func TestPermissionsPageRunningCommands(t *testing.T) {
 		t.Error("an allowed command with a shell operator was saved")
 	}
 }
+
+// The Your voice card (ADR-0077): its settings, the status (unavailable
+// here: the test daemon has no recognizer), and the voice actions passed to
+// the daemon. Loosening a speaker setting needs the page's confirm.
+func TestPermissionsPageYourVoice(t *testing.T) {
+	r := newRig(t)
+	b := r.browser()
+	b.login()
+	var v PermissionsView
+	b.get("/api/permissions", &v)
+	if v.Voice == nil {
+		t.Fatal("no Your voice card")
+	}
+	var paths []string
+	for _, e := range v.Voice.Settings {
+		paths = append(paths, e.Path)
+		if !e.Sensitive || !e.VoiceSettable {
+			t.Errorf("%s: sensitive %v, voice settable %v", e.Path, e.Sensitive, e.VoiceSettable)
+		}
+	}
+	if strings.Join(paths, ",") != "speaker.mode,speaker.threshold,speaker.guest_minutes,speaker.adapt" {
+		t.Errorf("voice card = %v", paths)
+	}
+	if v.Voice.Status == nil || v.Voice.Status.Available {
+		t.Errorf("status = %+v, want present and unavailable", v.Voice.Status)
+	}
+	if st, body := b.post("/api/settings", map[string]any{"key": "speaker.mode", "value": "limit"}); st != http.StatusConflict || !strings.Contains(body, "needs_confirm") {
+		t.Errorf("changing speaker.mode without the confirm: %d %s", st, body)
+	}
+	if st, body := b.post("/api/voice/enroll-start", map[string]any{}); st != http.StatusServiceUnavailable || !strings.Contains(body, "not available") {
+		t.Errorf("enroll-start = %d %s", st, body)
+	}
+	if st, body := b.post("/api/voice/guests-end", map[string]any{}); st != http.StatusOK || !strings.Contains(body, `"ended":0`) {
+		t.Errorf("guests-end = %d %s", st, body)
+	}
+	if st, _ := b.post("/api/voice/delete-everything", map[string]any{}); st != http.StatusNotFound {
+		t.Errorf("unknown voice action = %d", st)
+	}
+}

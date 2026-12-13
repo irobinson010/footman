@@ -67,7 +67,21 @@ type PermissionsView struct {
 	// Commands are commands.shell, commands.allow and commands.timeout,
 	// for the Running commands card (ADR-0076), when this Footman has them.
 	Commands []SettingEntry `json:"commands,omitempty"`
+	// Voice is the Your voice card (ADR-0077), when this Footman has
+	// speaker recognition settings.
+	Voice *VoiceView `json:"voice,omitempty"`
 }
+
+// VoiceView is the Your voice card: whether the owner's voice is enrolled,
+// the last voice heard, the guests, and the speaker.* settings.
+type VoiceView struct {
+	// Status is voice.status; nil when the daemon did not answer it.
+	Status   *api.VoiceStatus `json:"status"`
+	Settings []SettingEntry   `json:"settings"`
+}
+
+// voiceKeys are the settings the Your voice card shows, in order.
+var voiceKeys = []string{"speaker.mode", "speaker.threshold", "speaker.guest_minutes", "speaker.adapt"}
 
 // commandKeys are the settings the Running commands card shows, in order.
 var commandKeys = []string{"commands.shell", "commands.allow", "commands.timeout"}
@@ -100,6 +114,25 @@ func (s *Server) permissions(w http.ResponseWriter, r *http.Request) {
 				v.Commands = append(v.Commands, e)
 			}
 		}
+	}
+	for _, key := range voiceKeys {
+		for _, e := range settingEntries(keys, values) {
+			if e.Path == key {
+				if v.Voice == nil {
+					v.Voice = &VoiceView{}
+				}
+				v.Voice.Settings = append(v.Voice.Settings, e)
+			}
+		}
+	}
+	if v.Voice != nil {
+		// Best effort: without an answer the card shows only the settings.
+		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+		var st api.VoiceStatus
+		if s.o.RPC.Call(ctx, "voice.status", nil, &st) == nil {
+			v.Voice.Status = &st
+		}
+		cancel()
 	}
 	names := map[string]string{}
 	if s.o.Plugins != nil {

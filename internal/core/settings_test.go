@@ -431,3 +431,48 @@ func TestCommandsShellNeverLoosenedByVoice(t *testing.T) {
 		t.Errorf("turning off by voice: commands.shell = %q", got)
 	}
 }
+
+// Speaker settings: tightening by voice applies at once, loosening needs a
+// click (ADR-0077), like permissions.*.
+func TestSpeakerSettingsByVoice(t *testing.T) {
+	sr := settingsRig(t)
+	r, st := sr.rig, sr.st
+	rep := bus.Subscribe(r.bus, core.Replied, 8)
+	for _, c := range []struct {
+		say, key string
+		want     any
+	}{
+		{"set speaker mode to limit", "speaker.mode", "limit"},
+		{"set speaker mode to owner only", "speaker.mode", "owner-only"},
+		{"set speaker threshold to 0.6", "speaker.threshold", 0.6},
+		{"set speaker guest minutes to 30", "speaker.guest_minutes", int64(30)},
+		{"turn off speaker adapt", "speaker.adapt", false},
+	} {
+		r.submit(core.TriggerWake, c.say)
+		await(t, rep, func(core.Reply) bool { return true })
+		if got := st.cur.Get(c.key); got != c.want {
+			t.Errorf("%q: %s = %v, want %v", c.say, c.key, got, c.want)
+		}
+	}
+	if n := len(sr.conf.requests()); n != 0 {
+		t.Fatalf("tightening asked for %d clicks", n)
+	}
+	for i, c := range []struct {
+		say, key string
+		keep     any
+	}{
+		{"set speaker mode to off", "speaker.mode", "owner-only"},
+		{"set speaker threshold to 0.3", "speaker.threshold", 0.6},
+		{"set speaker guest minutes to 600", "speaker.guest_minutes", int64(30)},
+		{"turn on speaker adapt", "speaker.adapt", false},
+	} {
+		r.submit(core.TriggerWake, c.say)
+		await(t, rep, func(core.Reply) bool { return true })
+		if got := st.cur.Get(c.key); got != c.keep {
+			t.Errorf("%q: %s = %v before any click", c.say, c.key, got)
+		}
+		if reqs := sr.conf.requests(); len(reqs) != i+1 || reqs[i].Key != c.key {
+			t.Errorf("%q: click requests = %+v", c.say, reqs)
+		}
+	}
+}
