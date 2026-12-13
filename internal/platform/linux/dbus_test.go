@@ -390,3 +390,107 @@ func TestWindowsNoKWin(t *testing.T) {
 		t.Errorf("err = %v", err)
 	}
 }
+
+// fakeNotifdClose is a notification server that records CloseNotification.
+type fakeNotifdClose struct {
+	fakeNotifd
+	closed chan uint32
+}
+
+func (f *fakeNotifdClose) CloseNotification(id uint32) *dbus.Error {
+	f.closed <- id
+	return nil
+}
+
+// A notification still shown when ctx ends is withdrawn; one the server has
+// already closed is not.
+func TestNotifierWithdrawsOnCancel(t *testing.T) {
+	addr := startBus(t)
+	srv := serve(t, addr, "org.freedesktop.Notifications")
+	f := &fakeNotifdClose{closed: make(chan uint32, 4)}
+	if err := srv.Export(f, "/org/freedesktop/Notifications", "org.freedesktop.Notifications"); err != nil {
+		t.Fatal(err)
+	}
+	p := newTestPlatform(t, addr, defaultRun)
+	n := p.Notifier()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	if _, err := n.Notify(ctx, platform.Notification{Title: "Allow?"}); err != nil {
+		t.Fatal(err)
+	}
+	cancel()
+	select {
+	case id := <-f.closed:
+		if id != 7 {
+			t.Errorf("closed id = %d, want 7", id)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("notification not withdrawn")
+	}
+
+	// Closed by the server (the user dismissed it): nothing to withdraw.
+	ctx2, cancel2 := context.WithCancel(context.Background())
+	ch, err := n.Notify(ctx2, platform.Notification{Title: "Again?"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := srv.Emit("/org/freedesktop/Notifications", "org.freedesktop.Notifications.NotificationClosed", uint32(7), uint32(2)); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case _, ok := <-ch:
+		if ok {
+			t.Error("unexpected value")
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("channel not closed")
+	}
+	cancel2()
+	select {
+	case id := <-f.closed:
+		t.Errorf("withdrew %d, which the server had closed", id)
+	case <-time.After(300 * time.Millisecond):
+	}
+}
+
+// A notification whose action was clicked is done: cancelling its ctx later
+// must not close an ID the server may have reused for another request.
+func TestNotifierNoWithdrawAfterClick(t *testing.T) {
+	addr := startBus(t)
+	srv := serve(t, addr, "org.freedesktop.Notifications")
+	f := &fakeNotifdClose{closed: make(chan uint32, 4)}
+	if err := srv.Export(f, "/org/freedesktop/Notifications", "org.freedesktop.Notifications"); err != nil {
+		t.Fatal(err)
+	}
+	p := newTestPlatform(t, addr, defaultRun)
+	ctx, cancel := context.WithCancel(context.Background())
+	ch, err := p.Notifier().Notify(ctx, platform.Notification{Title: "Allow?", Actions: []platform.Action{{ID: "yes", Label: "Yes"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := srv.Emit("/org/freedesktop/Notifications", "org.freedesktop.Notifications.ActionInvoked", uint32(7), "yes"); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case a := <-ch:
+		if a != "yes" {
+			t.Errorf("action = %q", a)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("no action received")
+	}
+	select {
+	case _, ok := <-ch:
+		if ok {
+			t.Error("unexpected extra value")
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("channel not closed after the click")
+	}
+	cancel()
+	select {
+	case id := <-f.closed:
+		t.Errorf("withdrew %d after it was clicked", id)
+	case <-time.After(300 * time.Millisecond):
+	}
+}

@@ -817,7 +817,7 @@ outward = "deny"                 # tighten by voice, loosen by click; untrusted 
 | Act | Per config (default: none). |
 | Destructive or outward | Voice "yes" or a click (per config). |
 | Running a command (`run_command`, ADR-0076) | Per call: an allow-listed command in an untainted task follows the act policy; a short read-only command may be answered by voice; anything else, a shell line, the never-auto-run list (sudo, rm, package managers, writing files, …) and every command after untrusted content need a click. The confirmation shows the exact command line. It is not a sandbox: the confirmation is the boundary. |
-| **Security-sensitive changes**: loosening permissions (a plugin's own policy included, ADR-0081), what the AI may see, enabling remote access, granting plugin permissions, allowing a new speaker (a guest), loosening `speaker.*` | **A physical click only.** Voice never counts, because voice can be spoofed or played back. Tightening security takes effect immediately by voice ("set speaker mode to owner only"). |
+| **Security-sensitive changes**: loosening permissions (a plugin's own policy included, ADR-0081), what the AI may see, enabling remote access, granting plugin permissions, allowing a new speaker (a guest), loosening `speaker.*` | **A physical click only.** Voice never counts, because voice can be spoofed or played back. Tightening security takes effect immediately by voice ("set speaker mode to owner only"), whatever `permissions.act` says; the speaker policy still applies, so only a recognized owner can do it. |
 
 A click is a desktop notification action or a web UI button (later, a paired phone).
 

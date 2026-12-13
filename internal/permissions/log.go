@@ -156,10 +156,10 @@ func (l *Log) handle(turns map[uint64]*turnInfo, data any) {
 		if secretSetting(d.Key) || secretField(last) {
 			old, cur = redactSet(old), redactSet(cur)
 		}
-		l.append(store.ActionEntry{
+		l.write(store.ActionEntry{
 			Actor: d.Actor, Action: ActionSetting, Tool: d.Key,
 			Args: show(old) + " → " + show(cur), Result: "changed", Confirmation: d.How, Reason: d.Reason,
-		})
+		}, d.Key == actionLogKey)
 	}
 }
 
@@ -178,16 +178,23 @@ func show(v string) string {
 	return v
 }
 
+// actionLogKey is the setting that turns the action log on or off. Changing
+// it is always logged, so the log records its own switching off (#98).
+const actionLogKey = "permissions.action_log"
+
 // append redacts and caps the free-text fields and writes e, unless the
 // action log is off.
-func (l *Log) append(e store.ActionEntry) {
+func (l *Log) append(e store.ActionEntry) { l.write(e, false) }
+
+// write is append, with force writing e even when the action log is off.
+func (l *Log) write(e store.ActionEntry, force bool) {
 	cfg := defaults
 	if l.Config != nil {
 		if c := l.Config(); c != nil {
 			cfg = c
 		}
 	}
-	if !cfg.Bool("permissions.action_log") {
+	if !force && !cfg.Bool(actionLogKey) {
 		return
 	}
 	e.Args = truncate(Redact(e.Args))
