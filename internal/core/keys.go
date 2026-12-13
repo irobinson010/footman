@@ -105,8 +105,14 @@ func (p *Pipeline) planPress(ctx context.Context, seq handsfree.Sequence, byAI b
 		}
 		plan.note = " I can't tell whether there was unsaved work."
 	}
-	if plan.level == plugins.Act && byAI && seq.HasPlainEnter() && p.composeFocused(ctx) {
-		plan.level, plan.why = plugins.Outward, "Enter sends the message in this chat or mail field."
+	if plan.level == plugins.Act && byAI && seq.HasPlainEnter() {
+		switch {
+		case seq.MovesFocus():
+			// The focus read now says nothing about where a later Enter lands.
+			plan.level, plan.why = plugins.Outward, "Enter after a key that may change the focus could send a message."
+		case p.composeFocused(ctx):
+			plan.level, plan.why = plugins.Outward, "Enter sends the message in this chat or mail field."
+		}
 	}
 	return plan
 }

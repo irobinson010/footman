@@ -36,7 +36,8 @@ func ClassifyChord(combo string) ChordClass {
 	}
 	switch strings.ToUpper(key) {
 	case "ENTER":
-		if only("Ctrl") || only("Ctrl", "Shift") {
+		// Any chord with Ctrl sends, whatever else is held (Ctrl+Alt+Enter).
+		if have["Ctrl"] {
 			return ChordSend
 		}
 	case "S":
@@ -44,7 +45,7 @@ func ClassifyChord(combo string) ChordClass {
 			return ChordSend
 		}
 	case "F4":
-		if only("Alt") {
+		if only("Alt") || only("Ctrl") { // Ctrl+F4 closes a document tab
 			return ChordClose
 		}
 	case "W":
@@ -59,8 +60,12 @@ func ClassifyChord(combo string) ChordClass {
 		if only("Super") {
 			return ChordRun
 		}
-	case "F2":
+	case "F2", "SPACE": // Alt+F2, and Alt+Space (KRunner)
 		if only("Alt") {
+			return ChordRun
+		}
+	case "T":
+		if only("Ctrl", "Alt") { // opens a terminal
 			return ChordRun
 		}
 	}
@@ -114,6 +119,22 @@ func (c ComposeConfig) Compose(app, window, role string) bool {
 		a = strings.ToLower(strings.TrimSpace(a))
 		return a != "" && (strings.Contains(app, a) || strings.Contains(window, a))
 	})
+}
+
+// MovesFocus reports whether a chord before the last step may move focus to
+// another window or field (Alt+Tab, a Super chord, Tab), so that a later Enter
+// lands somewhere the focus check made at the start did not see.
+func (s Sequence) MovesFocus() bool {
+	for i, st := range s {
+		if i == len(s)-1 {
+			break
+		}
+		mods, key := splitCombo(st.Combo)
+		if key == "Tab" || slices.Contains(mods, "Alt") || slices.Contains(mods, "Super") {
+			return true
+		}
+	}
+	return false
 }
 
 // HasPlainEnter reports whether any chord is Enter with no modifier.

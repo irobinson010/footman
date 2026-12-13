@@ -201,10 +201,10 @@ A key chord can send mail or close a window as surely as a click on Send, so `ui
 
 | Chord | AI's `ui_press` | Owner's spoken "press ..." |
 |---|---|---|
-| Ctrl+Enter, Ctrl+Shift+Enter, Alt+S | **Outward** (voice yes allowed) | Act, no question |
-| Enter alone, in a text field of a known chat or mail app | **Outward** | Act, no question |
-| Super+R, Alt+F2 (a run dialog) | **Outward** | Act, no question |
-| Alt+F4, Ctrl+W, Ctrl+Shift+W, Ctrl+Q, window has unsaved changes | **Destructive** (click only) | Act, no question |
+| Enter with Ctrl (and any other modifier), Alt+S | **Outward** (voice yes allowed) | Act, no question |
+| Enter alone, in a text field of a known chat or mail app, or after an earlier chord (Alt+Tab, Super, Tab) that may move the focus | **Outward** | Act, no question |
+| Super+R, Alt+F2, Alt+Space, Ctrl+Alt+T (a run dialog or terminal) | **Outward** | Act, no question |
+| Alt+F4, Ctrl+F4, Ctrl+W, Ctrl+Shift+W, Ctrl+Q, window has unsaved changes | **Destructive** (click only) | Act, no question |
 | The same, window known to be saved | Act | Act |
 | The same, unsaved state not known | Act, and the reply adds "I can't tell whether there was unsaved work." | the same note |
 | Any other chord, including other Super chords and Shift+Enter | Act | Act |

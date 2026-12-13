@@ -27,6 +27,12 @@ func TestClassifyChord(t *testing.T) {
 		{"Super+Left", ChordPlain},
 		{"Super", ChordPlain},
 		{"Alt+Tab", ChordPlain},
+		{"Ctrl+Alt+Enter", ChordSend},
+		{"Ctrl+Shift+Alt+Enter", ChordSend},
+		{"Ctrl+Super+Enter", ChordSend},
+		{"Ctrl+F4", ChordClose},
+		{"Alt+Space", ChordRun},
+		{"Ctrl+Alt+T", ChordRun},
 	} {
 		if got := ClassifyChord(c.combo); got != c.want {
 			t.Errorf("ClassifyChord(%q) = %d, want %d", c.combo, got, c.want)
@@ -80,6 +86,30 @@ func TestComposeConfig(t *testing.T) {
 	} {
 		if got := c.cfg.Compose(c.app, c.window, c.role); got != c.want {
 			t.Errorf("%+v Compose(%q, %q, %q) = %v, want %v", c.cfg, c.app, c.window, c.role, got, c.want)
+		}
+	}
+}
+
+func TestSpokenFormsOfSendChordsClassifyAlike(t *testing.T) {
+	for _, say := range []string{"control+enter", "ctrl enter", "ctl return", "CONTROL  RETURN", "control shift enter twice"} {
+		if seq, err := Parse(say); err != nil || seq.Classify() != ChordSend {
+			t.Errorf("%q: %v %v", say, seq, err)
+		}
+	}
+}
+
+func TestMovesFocus(t *testing.T) {
+	for say, want := range map[string]bool{
+		"enter": false, "enter then enter": false, "alt tab then enter": true,
+		"tab then enter": true, "control t then enter": false, "super right then enter": true,
+		"enter then alt tab": false,
+	} {
+		seq, err := Parse(say)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := seq.MovesFocus(); got != want {
+			t.Errorf("%q: MovesFocus = %v, want %v", say, got, want)
 		}
 	}
 }

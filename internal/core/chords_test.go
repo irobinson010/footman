@@ -81,8 +81,34 @@ func TestAIPressOrdinaryChordsStayAct(t *testing.T) {
 	}
 }
 
+func TestAIPressSendChordVariantsAreOutward(t *testing.T) {
+	for _, keys := range []string{"control alt enter", "enter control", "ctl return", "control+shift+return"} {
+		conf := &askRecorder{}
+		r := keysRig(t, func(d *core.Deps, _ *core.Config) { d.Gate = gateFor(t, "", conf) })
+		_, levels, _, _ := aiPress(t, r, conf, keys)
+		if keys == "enter control" {
+			if len(levels) != 0 || len(r.input().Keys()) != 0 {
+				t.Errorf("%q is not a chord and must not press: %v %v", keys, levels, r.input().Keys())
+			}
+			continue
+		}
+		if len(levels) != 1 || levels[0] != plugins.Outward || len(r.input().Keys()) != 0 {
+			t.Errorf("%q: levels %v, pressed %v", keys, levels, r.input().Keys())
+		}
+	}
+}
+
+func TestAIPressEnterAfterFocusChangeAsks(t *testing.T) {
+	conf := &askRecorder{}
+	r := keysRig(t, func(d *core.Deps, _ *core.Config) { d.Gate = gateFor(t, "", conf) })
+	_, levels, _, _ := aiPress(t, r, conf, "alt tab then enter")
+	if len(levels) != 1 || levels[0] != plugins.Outward || len(r.input().Keys()) != 0 {
+		t.Errorf("levels %v, pressed %v", levels, r.input().Keys())
+	}
+}
+
 func TestAIPressRunDialogIsOutward(t *testing.T) {
-	for _, keys := range []string{"super r", "alt f two"} {
+	for _, keys := range []string{"super r", "alt f two", "alt space", "control alt t"} {
 		conf := &askRecorder{}
 		r := keysRig(t, func(d *core.Deps, _ *core.Config) { d.Gate = gateFor(t, "", conf) })
 		_, levels, _, _ := aiPress(t, r, conf, keys)
