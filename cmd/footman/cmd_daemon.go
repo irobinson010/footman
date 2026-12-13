@@ -29,6 +29,7 @@ import (
 	"github.com/irobinson010/footman/internal/jobs"
 	"github.com/irobinson010/footman/internal/llm"
 	"github.com/irobinson010/footman/internal/llm/claude"
+	"github.com/irobinson010/footman/internal/llm/gemini"
 	"github.com/irobinson010/footman/internal/permissions"
 	"github.com/irobinson010/footman/internal/persona"
 	"github.com/irobinson010/footman/internal/persona/clipbank"
@@ -699,6 +700,9 @@ func wire(cfg *config.Config, o daemonOptions, wakeWords []string, logf func(str
 	}
 	if cfg.String("ai.provider") == claude.Name && (!devFakes || impl["llm"] != fakeName) {
 		d.LLM, impl["llm"] = newClaude(cfg, d.Platform), claude.Name
+	}
+	if cfg.String("ai.provider") == gemini.Name && (!devFakes || impl["llm"] != fakeName) {
+		d.LLM, impl["llm"] = newGemini(cfg, d.Platform), gemini.Name
 	}
 	if d.Worker, impl["worker"], err = pick(jobs.Workers, name(cfg.String("jobs.worker")), nil, devFakes); err != nil {
 		return d, nil, rl, nil, err
