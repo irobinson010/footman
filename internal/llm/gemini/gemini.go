@@ -149,14 +149,14 @@ func (p *Provider) Chat(ctx context.Context, req llm.Request) (llm.Stream, error
 		return nil, err
 	}
 	ctx, cancel := context.WithCancel(ctx)
-	resp, err := p.send(ctx, model, key, body)
+	rc, err := p.send(ctx, model, key, body)
 	if err != nil {
 		cancel()
 		return nil, err
 	}
-	sc := bufio.NewScanner(resp.Body)
+	sc := bufio.NewScanner(rc)
 	sc.Buffer(make([]byte, 0, 64<<10), maxLine)
-	return &stream{body: resp.Body, sc: sc, cancel: cancel, onAuth: p.dropKey}, nil
+	return &stream{body: rc, sc: sc, cancel: cancel, onAuth: p.dropKey}, nil
 }
 
 // apiKey returns the API key, from memory when it was resolved less than
@@ -190,18 +190,18 @@ func (p *Provider) dropKey() {
 	p.mu.Unlock()
 }
 
-// send posts body and returns the response once the API has accepted it
+// send posts body and returns the response body once the API has accepted it
 // (2xx). Rate limits and server errors are retried with a doubling wait.
 // The caller closes the body.
-func (p *Provider) send(ctx context.Context, model, key string, body []byte) (*http.Response, error) {
+func (p *Provider) send(ctx context.Context, model, key string, body []byte) (io.ReadCloser, error) {
 	endpoint := strings.TrimRight(p.o.BaseURL, "/") + "/v1beta/models/" + url.PathEscape(strings.TrimPrefix(model, "models/")) + ":streamGenerateContent?alt=sse"
 	wait := p.o.Backoff
 	for attempt := 0; ; attempt++ {
-		resp, err := p.once(ctx, endpoint, key, body)
+		rc, err := p.once(ctx, endpoint, key, body)
 		var he *httpError
 		retry := errors.As(err, &he) && (he.status == http.StatusTooManyRequests || he.status >= 500)
 		if err == nil {
-			return resp, nil
+			return rc, nil
 		}
 		if he != nil && (he.status == http.StatusUnauthorized || he.status == http.StatusForbidden || he.invalidKey) {
 			p.dropKey()
@@ -220,7 +220,7 @@ func (p *Provider) send(ctx context.Context, model, key string, body []byte) (*h
 
 // once makes one attempt. The request timeout covers the wait for the
 // response headers only; the reply then streams under ctx.
-func (p *Provider) once(ctx context.Context, endpoint, key string, body []byte) (*http.Response, error) {
+func (p *Provider) once(ctx context.Context, endpoint, key string, body []byte) (io.ReadCloser, error) {
 	rctx, cancel := context.WithCancel(ctx)
 	hr, err := http.NewRequestWithContext(rctx, http.MethodPost, endpoint, bytes.NewReader(body))
 	if err != nil {
@@ -244,8 +244,7 @@ func (p *Provider) once(ctx context.Context, endpoint, key string, body []byte) 
 		defer func() { _ = resp.Body.Close() }()
 		return nil, readError(resp)
 	}
-	resp.Body = &cancelBody{ReadCloser: resp.Body, cancel: cancel}
-	return resp, nil
+	return &cancelBody{ReadCloser: resp.Body, cancel: cancel}, nil
 }
 
 // cancelBody cancels its request context when closed.
