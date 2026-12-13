@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"math"
 	"strings"
 	"time"
 
@@ -128,6 +129,21 @@ type (
 	micData struct {
 		Mic string `json:"mic"`
 	}
+	speakerData struct {
+		Turn    uint64  `json:"turn"`
+		Speaker string  `json:"speaker"`
+		Score   float64 `json:"score"`
+		AudioMS float64 `json:"audio_ms"`
+		Action  string  `json:"action"`
+		Answer  bool    `json:"answer,omitempty"`
+		Error   string  `json:"error,omitempty"`
+	}
+	guestData struct {
+		Allowed bool       `json:"allowed"`
+		Until   *time.Time `json:"until,omitempty"`
+		Ended   int        `json:"ended,omitempty"`
+		How     string     `json:"how"`
+	}
 	dictationData struct {
 		Active  bool   `json:"active"`
 		Phase   string `json:"phase,omitempty"`
@@ -196,6 +212,14 @@ func eventData(data any) any {
 			AckMS: ms(d.Ack), FirstTokenMS: ms(d.FirstToken), FirstAudioMS: ms(d.FirstAudio)}
 	case platform.TrayStatus:
 		return micData{Mic: micName(d)}
+	case core.SpeakerCheck:
+		return speakerData{Turn: d.Turn, Speaker: d.Speaker, Score: math.Round(d.Score*1000) / 1000, AudioMS: ms(d.Audio), Action: d.Action, Answer: d.Answer, Error: d.Err}
+	case core.GuestChange:
+		g := guestData{Allowed: d.Allowed, Ended: d.Ended, How: d.How}
+		if d.Allowed {
+			g.Until = &d.Until
+		}
+		return g
 	case core.DictationStatus:
 		return dictationData(d)
 	case core.JobEvent:

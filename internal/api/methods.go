@@ -17,6 +17,7 @@ import (
 	"github.com/irobinson010/footman/internal/config"
 	"github.com/irobinson010/footman/internal/core"
 	"github.com/irobinson010/footman/internal/permissions"
+	"github.com/irobinson010/footman/internal/speaker"
 	"github.com/irobinson010/footman/internal/speech"
 )
 
@@ -92,6 +93,9 @@ type Deps struct {
 	// UI makes links to the local settings page, for ui.link. Nil means the
 	// page is off (ui.web).
 	UI UILinker
+	// Voice is speaker recognition (ADR-0077), for voice.*. Nil means it is
+	// not available.
+	Voice *speaker.Recognizer
 	// Now is the clock for uptime (default time.Now).
 	Now func() time.Time
 }
@@ -118,6 +122,13 @@ func Register(s *Server, d Deps) {
 	s.Handle("confirm.list", m.confirmList)
 	s.Handle("confirm.answer", m.confirmAnswer)
 	s.Handle("ui.link", m.uiLink)
+	s.Handle("voice.status", m.voiceStatus)
+	s.Handle("voice.enroll.start", m.voiceEnrollStart)
+	s.Handle("voice.enroll.next", m.voiceEnrollNext)
+	s.Handle("voice.enroll.finish", m.voiceEnrollFinish)
+	s.Handle("voice.enroll.cancel", m.voiceEnrollCancel)
+	s.Handle("voice.forget", m.voiceForget)
+	s.Handle("voice.guests.end", m.voiceGuestsEnd)
 }
 
 type methods struct {
@@ -126,6 +137,7 @@ type methods struct {
 	mu     sync.Mutex
 	subSeq uint64
 	subs   map[string]subscription
+	enroll *enrollment // the voice enrollment running, if any
 }
 
 type subscription struct {
@@ -169,6 +181,10 @@ type StatusResult struct {
 	Dictation *DictationInfo `json:"dictation,omitempty"`
 	// Accessibility is the state of screen control in words (ADR-0062).
 	Accessibility string `json:"accessibility,omitempty"`
+	// Voice is speaker recognition (ADR-0077): whether the owner's voice is
+	// enrolled, the mode in effect and the last voice heard. Absent when it
+	// is not available.
+	Voice *VoiceStatus `json:"voice,omitempty"`
 }
 
 // DictationInfo is a running voice-started dictation session.
@@ -241,6 +257,11 @@ func (m *methods) statusGet(ctx context.Context, c *Conn, params json.RawMessage
 	if ins, at, ok := p.LastInsertion(); ok {
 		last = &LastDictation{At: at, Chars: len([]rune(ins.Text)), Method: string(ins.Method), LatencyMS: ms(ins.Latency)}
 	}
+	var voice *VoiceStatus
+	if m.d.Voice != nil {
+		v := m.voiceStatusNow()
+		voice = &v
+	}
 	var dict *DictationInfo
 	if d := p.Dictation(); d.Active {
 		dict = &DictationInfo{Phase: d.Phase, Message: d.Message, Target: d.Target}
@@ -267,6 +288,7 @@ func (m *methods) statusGet(ctx context.Context, c *Conn, params json.RawMessage
 		Accessibility:   access,
 		Socket:          m.d.Info.Socket,
 		Config:          m.d.Info.ConfigPath,
+		Voice:           voice,
 	}, nil
 }
 

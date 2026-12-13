@@ -21,6 +21,7 @@ import (
 var (
 	_ permissions.Confirmer = (*permissions.Broker)(nil)
 	_ core.SettingConfirmer = (*permissions.Broker)(nil)
+	_ core.GuestConfirmer   = (*permissions.Broker)(nil)
 )
 
 const wait = 5 * time.Second
@@ -316,5 +317,59 @@ func TestGateWithBroker(t *testing.T) {
 		}
 	case <-time.After(wait):
 		t.Fatal("Decide did not return")
+	}
+}
+
+// Letting a voice in as a guest is click-only: a spoken yes, which the voice
+// in question could give, is refused and leaves the request waiting
+// (ADR-0077).
+func TestAskGuestIsClickOnly(t *testing.T) {
+	r := newBroker(t, nil, time.Minute)
+	type answer struct {
+		allowed bool
+		how     string
+	}
+	done := make(chan answer, 1)
+	id, err := r.b.AskGuest(core.GuestRequest{Request: "open youtube", For: time.Hour},
+		func(allowed bool, how string) { done <- answer{allowed, how} })
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := next(t, r.asked)
+	if p.ID != id || !p.ClickOnly || p.Kind != permissions.KindGuest || !strings.Contains(p.Detail, `"open youtube"`) || !strings.Contains(p.Detail, "60 minutes") {
+		t.Errorf("pending %+v", p)
+	}
+	if err := r.b.Answer(id, true, permissions.HowVoice); !errors.Is(err, permissions.ErrClickOnly) {
+		t.Errorf("spoken yes = %v, want ErrClickOnly", err)
+	}
+	select {
+	case a := <-done:
+		t.Fatalf("a spoken yes answered the guest request: %+v", a)
+	default:
+	}
+	if err := r.b.Answer(id, true, permissions.HowClick); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case a := <-done:
+		if a != (answer{true, permissions.HowClick}) {
+			t.Errorf("answer %+v", a)
+		}
+	case <-time.After(wait):
+		t.Fatal("done not called")
+	}
+	// Expiry is a refusal.
+	r2 := newBroker(t, nil, time.Millisecond)
+	done2 := make(chan answer, 1)
+	if _, err := r2.b.AskGuest(core.GuestRequest{For: time.Hour}, func(allowed bool, how string) { done2 <- answer{allowed, how} }); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case a := <-done2:
+		if a.allowed {
+			t.Errorf("an expired guest request allowed: %+v", a)
+		}
+	case <-time.After(wait):
+		t.Fatal("done not called")
 	}
 }
