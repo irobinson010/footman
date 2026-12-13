@@ -182,12 +182,17 @@ func (r *noteRig) awaitKept(total int) core.InboxChange {
 
 func (r *noteRig) awaitAnnounced() core.Announced {
 	r.t.Helper()
-	return await(r.t, r.told, func(core.Announced) bool { return true })
+	a := await(r.t, r.told, func(core.Announced) bool { return true })
+	// The announcement is published before its turn ends: what comes next
+	// (speech for the window, or a command) would meet a busy pipeline.
+	until(r.t, "the announcement to end", func() bool { return !r.p.Busy() })
+	return a
 }
 
 // ask says a command with no microphone, and returns what was spoken for it.
 func (r *noteRig) ask(text string) string {
 	r.t.Helper()
+	until(r.t, "the last turn to end", func() bool { return !r.p.Busy() })
 	before := len(spoken(r.tts))
 	r.submit(core.TriggerWake, "Footman, "+text)
 	return strings.Join(spoken(r.tts)[before:], " ")
@@ -408,7 +413,7 @@ func TestAnnounceSenderThenReadIt(t *testing.T) {
 	if tr.Trigger != core.TriggerFollowUp {
 		t.Errorf("trigger %v, want followup", tr.Trigger)
 	}
-	if out := r.awaitTurn(); out.Err != "" || out.Handler != "notifications_offer" {
+	if out := r.awaitTurnEnd(); out.Err != "" || out.Handler != "notifications_offer" {
 		t.Errorf("outcome %+v", out)
 	}
 	if got := said(r.tts); got != "New Teams message from Sam Lee. Read it? Teams, from Sam Lee: "+deploy {
@@ -470,7 +475,7 @@ func TestAnnounceBurstTogether(t *testing.T) {
 	r.awaitState(core.FollowUp)
 	r.transcript("yes please")
 	r.speak(2*time.Second, 3)
-	if out := r.awaitTurn(); out.Handler != "notifications_offer" {
+	if out := r.awaitTurnEnd(); out.Handler != "notifications_offer" {
 		t.Errorf("outcome %+v", out)
 	}
 	want := "3 new Teams messages from Sam Lee. Read them? Teams, from Sam Lee: three. Teams, from Sam Lee: two. Teams, from Sam Lee: one."
@@ -555,19 +560,20 @@ func TestAnnouncementsStayQuietWhenNotWanted(t *testing.T) {
 	if a := r.awaitAnnounced(); a.Reason != "muted" {
 		t.Errorf("muted: %+v", a)
 	}
+	// The stop says the microphone is off (ADR-0073), in the background; it
+	// is the only thing said, and it is not an announcement. Unmuting first
+	// would sometimes cut it off before it started.
+	awaitSaid(t, r.rig, stoppedF8)
 	r.p.Unmute()
 	r.plat.SetDoNotDisturb(false)
 
-	if len(spoken(r.tts)) != 0 {
-		t.Fatalf("spoke %v", spoken(r.tts))
-	}
 	// The first one allowed is announced alone; the others were dropped, not
 	// queued, but they are all still in the inbox.
 	r.post(brave("Robin Poe", "now"))
 	if a := r.awaitAnnounced(); a.Result != core.AnnouncedSpoken || a.Count != 1 {
 		t.Errorf("after: %+v", a)
 	}
-	if got := said(r.tts); got != "New Teams message from Robin Poe. Read it?" {
+	if got := said(r.tts); got != stoppedF8+" New Teams message from Robin Poe. Read it?" {
 		t.Errorf("spoken = %q", got)
 	}
 	if c := r.awaitKept(5); c.Unread != 5 {
@@ -621,7 +627,7 @@ func TestAnnouncementWaitsForAnAnswer(t *testing.T) {
 	r := newNoteRig(t, nil)
 	r.command("what's the weather", lfake.Reply{Text: "Which city?"})
 	r.awaitState(core.FollowUp) // Footman is listening for the answer
-	r.awaitTurn()
+	r.awaitTurnEnd()
 	r.enable(core.NotifyConfig{})
 	r.post(brave("Sam Lee", deploy))
 	r.nt.awaitRetry(t)
