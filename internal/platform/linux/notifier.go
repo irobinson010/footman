@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"sync"
+	"time"
 
 	"github.com/godbus/dbus/v5"
 
@@ -79,14 +80,27 @@ func (nt *Notifier) Notify(ctx context.Context, n platform.Notification) (<-chan
 	go func() {
 		<-ctx.Done()
 		nt.mu.Lock()
-		defer nt.mu.Unlock()
-		if nt.waiters[id] == w {
+		open := nt.waiters[id] == w
+		if open {
 			delete(nt.waiters, id)
 		}
 		w.close()
+		nt.mu.Unlock()
+		if open {
+			// Still on screen: withdraw it, so a confirmation answered
+			// elsewhere, expired or cancelled does not leave dead buttons.
+			// A server without CloseNotification, or one that has already
+			// dropped it, is no problem.
+			cctx, stop := context.WithTimeout(context.Background(), closeTimeout)
+			defer stop()
+			_ = conn.Object(notifDest, notifPath).CallWithContext(cctx, notifIface+".CloseNotification", 0, id).Err
+		}
 	}()
 	return w.ch, nil
 }
+
+// closeTimeout bounds the CloseNotification call that withdraws a notification.
+const closeTimeout = 3 * time.Second
 
 // listen subscribes to the notification signals. nt.mu must be held.
 func (nt *Notifier) listen(conn *dbus.Conn) error {

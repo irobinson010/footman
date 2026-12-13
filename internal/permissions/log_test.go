@@ -359,3 +359,15 @@ func TestRetainPrunesStore(t *testing.T) {
 		t.Errorf("a fresh entry was pruned: %+v", es)
 	}
 }
+
+// Turning the action log off is itself recorded (#98), though nothing after
+// it is.
+func TestActionLogRecordsItsOwnSwitchOff(t *testing.T) {
+	r := newRig(t, "[permissions]\naction_log = false\n", nil)
+	bus.Publish(r.bus, core.SettingChanged, core.SettingChange{Key: "permissions.action_log", Old: "true", New: "false", Actor: core.ActorOwner, How: "voice"})
+	bus.Publish(r.bus, core.SettingChanged, core.SettingChange{Key: "dictation.insert", Old: "auto", New: "paste", Actor: core.ActorAPI})
+	es := r.entries()
+	if len(es) != 1 || es[0].Tool != "permissions.action_log" || es[0].Args != "true → false" {
+		t.Errorf("log = %+v, want only the action_log change", es)
+	}
+}

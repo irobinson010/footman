@@ -278,3 +278,33 @@ func TestGateAskText(t *testing.T) {
 		t.Errorf("tainted request = %+v", r)
 	}
 }
+
+// A set_setting call that only tightens passes the gate whatever
+// permissions.act says; one that loosens, or another tool, does not (#98).
+func TestGateTighteningSkipsPolicy(t *testing.T) {
+	set := plugins.ToolSpec{Name: "set_setting", Permission: plugins.Act}
+	for _, policy := range []string{"deny", "confirm"} {
+		cfg := mustParse(t, fmt.Sprintf("version = 1\n[permissions]\nact = %q\ndestructive = \"confirm\"\n", policy))
+		g := &permissions.Gate{Config: func() *config.Config { return cfg }}
+		cases := []struct {
+			name string
+			spec plugins.ToolSpec
+			args string
+			want bool
+		}{
+			{"tightens", set, `{"key":"permissions.destructive","value":"deny"}`, true},
+			{"loosens", set, `{"key":"permissions.destructive","value":"auto"}`, false},
+			{"no change", set, `{"key":"permissions.destructive","value":"confirm"}`, false},
+			{"bad value", set, `{"key":"permissions.destructive","value":"maybe"}`, false},
+			{"bad args", set, `{`, false},
+			{"other tool", plugins.ToolSpec{Name: "open_url", Permission: plugins.Act}, `{"key":"permissions.destructive","value":"deny"}`, false},
+			{"plugin tool of that name", plugins.ToolSpec{Name: "set_setting", Plugin: "x", Permission: plugins.Act}, `{"key":"permissions.destructive","value":"deny"}`, false},
+		}
+		for _, c := range cases {
+			how, err := g.Decide(context.Background(), c.spec, json.RawMessage(c.args), false)
+			if (err == nil) != c.want || (c.want && how != permissions.HowAuto) {
+				t.Errorf("act=%s %s: how=%q err=%v, want allowed=%v", policy, c.name, how, err, c.want)
+			}
+		}
+	}
+}

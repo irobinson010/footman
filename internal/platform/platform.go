@@ -239,7 +239,8 @@ const (
 type Notifier interface {
 	// Notify shows n. The returned channel receives the ID of the action the
 	// user clicked, if any, and is closed when the notification is closed,
-	// clicked or ctx is done.
+	// clicked or ctx is done. A notification still shown when ctx is done is
+	// withdrawn where the platform can.
 	Notify(ctx context.Context, n Notification) (<-chan string, error)
 	// SetTray updates the tray icon.
 	SetTray(ctx context.Context, s TrayStatus) error
