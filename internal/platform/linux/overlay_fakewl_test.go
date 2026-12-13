@@ -116,7 +116,10 @@ func (f *fakeShell) serve(c *net.UnixConn) {
 				fds = append(fds, got...)
 			}
 		}
-		buf = append(buf, chunk[:n]...)
+		if n > 0 {
+			// On an error (the client hung up) n can be -1.
+			buf = append(buf, chunk[:n]...)
+		}
 		for len(buf) >= 8 {
 			obj := binary.LittleEndian.Uint32(buf)
 			so := binary.LittleEndian.Uint32(buf[4:])
