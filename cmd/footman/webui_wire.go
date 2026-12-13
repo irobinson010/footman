@@ -54,6 +54,7 @@ func startWebUI(ctx context.Context, wg *sync.WaitGroup, cfg *config.Config, o d
 		TokenPath: filepath.Join(o.dataDir, webui.TokenFile),
 		Port:      port,
 		Logf:      logf,
+		Names:     map[string][]string{"ai.providers": aiProviderNames()},
 	}
 	if !o.fakesOnly {
 		opts.Restart = restartHook()

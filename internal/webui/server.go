@@ -51,6 +51,10 @@ type Options struct {
 	// Restart starts a restart of Footman and returns at once; nil means
 	// there is no restart button.
 	Restart func(ctx context.Context) error
+	// Names are, per section of wildcard keys (such as "ai.providers"),
+	// names the settings form offers rows for before any of their keys is
+	// set, so a provider can be set up from the page.
+	Names map[string][]string
 	// Now is the clock (default time.Now).
 	Now func() time.Time
 	// Logf logs one line; secrets and answers never go in it.

@@ -93,21 +93,21 @@ func (s *Server) permissions(w http.ResponseWriter, r *http.Request) {
 	}
 	v := PermissionsView{Options: PolicyOptions, Levels: levelViews(values), Plugins: []PluginPolicyView{}, Pending: []permissions.Pending{}}
 	// Only when this Footman has the key (another change adds it).
-	for _, e := range settingEntries(keys, values) {
+	for _, e := range settingEntries(keys, values, nil) {
 		if e.Path == "permissions.trusted_opens" {
 			e := e
 			v.TrustedOpens = &e
 		}
 	}
 	for _, key := range commandKeys {
-		for _, e := range settingEntries(keys, values) {
+		for _, e := range settingEntries(keys, values, nil) {
 			if e.Path == key {
 				v.Commands = append(v.Commands, e)
 			}
 		}
 	}
 	for _, key := range voiceKeys {
-		for _, e := range settingEntries(keys, values) {
+		for _, e := range settingEntries(keys, values, nil) {
 			if e.Path == key {
 				if v.Voice == nil {
 					v.Voice = &VoiceView{}
