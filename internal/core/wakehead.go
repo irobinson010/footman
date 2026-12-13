@@ -48,6 +48,7 @@ func (p *Pipeline) startHeadProbe(ctx context.Context, turns *sync.WaitGroup, wa
 // and wake gen is still armed, claims the wake and handles the command.
 func (p *Pipeline) probeHead(ctx context.Context, head speech.Audio, gen uint64, wakeAt time.Time) {
 	start := time.Now()
+	voice := p.startVoiceCheck(ctx, TriggerWake, head)
 	t, err := p.d.STT.Transcribe(ctx, head)
 	if err != nil {
 		return // the wake stays armed; the following segment is checked as usual
@@ -75,5 +76,5 @@ func (p *Pipeline) probeHead(ctx context.Context, head speech.Audio, gen uint64,
 	defer p.endTurn(id)
 	p.setState(id, Transcribing)
 	tctx = withClock(tctx, &turnClock{wakeAt: wakeAt, ended: start, transcribe: took})
-	p.handleTranscript(tctx, id, c, t, rest, took, start)
+	p.handleTranscript(tctx, id, c, t, rest, took, start, voice)
 }

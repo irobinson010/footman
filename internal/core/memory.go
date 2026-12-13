@@ -214,14 +214,19 @@ var ForgetPhrases = []string{
 
 // ForgetRule matches "forget that", "start over" and "new topic": it clears
 // the short-term conversation memory. It only changes Footman's own state, so
-// it is a Read action.
+// it is a Read action; but the conversation is the owner's, so with speaker
+// recognition on only a voice recognized as the owner's may clear it
+// (ADR-0077).
 func ForgetRule() FastRule {
 	return FastRule{Name: "forget", Permission: plugins.Read, Match: func(text string) (FastAction, bool) {
 		w := strings.Join(dropWords(dictation.NormWords(text), "please"), " ")
 		if !slices.Contains(ForgetPhrases, w) {
 			return nil, false
 		}
-		return func(_ context.Context, p *Pipeline) (string, error) {
+		return func(ctx context.Context, p *Pipeline) (string, error) {
+			if stranger(ctx) {
+				return "Sorry, only the owner can clear the conversation.", nil
+			}
 			p.ForgetContext()
 			return "Okay, starting fresh.", nil
 		}, true

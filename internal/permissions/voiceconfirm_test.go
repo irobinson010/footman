@@ -105,6 +105,12 @@ func mustv[T any](v T, err error) T {
 // toml (policies).
 func newVRig(t *testing.T, level plugins.Permission, toml string) *vrig {
 	t.Helper()
+	return newVRigWith(t, level, toml, nil)
+}
+
+// newVRigWith is newVRig with edit applied to the pipeline's deps.
+func newVRigWith(t *testing.T, level plugins.Permission, toml string, edit func(*core.Deps)) *vrig {
+	t.Helper()
 	cfg, err := config.Parse([]byte(toml))
 	if err != nil {
 		t.Fatal(err)
@@ -121,10 +127,14 @@ func newVRig(t *testing.T, level plugins.Permission, toml string) *vrig {
 		return core.PromptConfirm(ctx, core.ConfirmPrompt{ID: id, Question: q.Question, ClickOnly: q.ClickOnly, Level: q.Level.String()})
 	}
 	gate := &permissions.Gate{Config: func() *config.Config { return cfg }, Confirmer: r.broker}
-	p, err := core.New(core.Deps{
+	deps := core.Deps{
 		Bus: r.bus, Platform: r.plat, VAD: mustv(sfake.NewVAD(registry.Map(nil))), Wake: r.wake, STT: r.stt, TTS: r.tts,
 		LLM: r.ai, Tools: []plugins.Tool{r.tool}, Gate: gate,
-	}, core.Config{FollowUp: true, After: r.timers.After, Ack: core.FixedAck(audio.Clip{Format: audio.Speech, Samples: []float32{0.1, 0.1}})})
+	}
+	if edit != nil {
+		edit(&deps)
+	}
+	p, err := core.New(deps, core.Config{FollowUp: true, After: r.timers.After, Ack: core.FixedAck(audio.Clip{Format: audio.Speech, Samples: []float32{0.1, 0.1}})})
 	if err != nil {
 		t.Fatal(err)
 	}

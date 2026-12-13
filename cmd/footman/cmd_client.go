@@ -119,6 +119,9 @@ func cmdStatus(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	if s.Accessibility != "" {
 		_, _ = fmt.Fprintf(stdout, "  screen:      %s\n", s.Accessibility)
 	}
+	if v := s.Voice; v != nil {
+		_, _ = fmt.Fprintf(stdout, "  voice:       %s\n", voiceLine(*v))
+	}
 	_, _ = fmt.Fprintf(stdout, "  jobs:        %s\n", jobs)
 	var parts []string
 	for _, a := range []string{"platform", "stt", "vad", "wake", "tts", "llm", "worker"} {

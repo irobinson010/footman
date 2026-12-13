@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -158,6 +159,28 @@ func (b *Broker) AskSetting(r core.ConfirmRequest, done func(allowed bool, how s
 		Reason:    fmt.Sprintf("asked by voice, and it can't be changed by voice because %s", r.Reason),
 		ClickOnly: true,
 	}, func(d Decision) { done(d.Allowed, d.How) })
+}
+
+// AskGuest implements core.GuestConfirmer: whether to let a voice that was
+// refused in as a guest (ADR-0077). It is always click-only, so a spoken yes,
+// which the voice in question could give, never answers it.
+func (b *Broker) AskGuest(r core.GuestRequest, done func(allowed bool, how string)) (string, error) {
+	mins := int(r.For.Round(time.Minute) / time.Minute)
+	req := strings.TrimSpace(r.Request)
+	if req == "" {
+		req = "something"
+	} else {
+		req = strconv.Quote(req)
+	}
+	return b.Ask(Request{
+		Kind:  KindGuest,
+		Level: plugins.Act,
+		Title: "Allow this voice as a guest?",
+		Detail: fmt.Sprintf("A voice I don't know asked for %s. Allow it for %d minutes to ask questions and do everyday things? Guests can't send, delete, run commands or change settings.",
+			req, mins),
+		Reason:    "the voice is not yours (speaker.mode is limit), and only a click lets a new voice in",
+		ClickOnly: true,
+	}, func(d Decision) { done(d.Allowed && d.How == HowClick, d.How) })
 }
 
 // Ask registers r, publishes confirm.request, shows the notification and

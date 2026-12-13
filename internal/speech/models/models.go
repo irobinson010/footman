@@ -40,8 +40,8 @@ type Model struct {
 	// Engine is the family that loads it (WhisperCpp or Sherpa).
 	Engine string
 	// Kind is what the model does: "stt", "vad", "kws" (wake word), "tts"
-	// (a text-to-speech voice) or "lexicon" (a pronunciation lexicon the
-	// TTS voices share).
+	// (a text-to-speech voice), "lexicon" (a pronunciation lexicon the
+	// TTS voices share) or "speaker" (speaker embeddings, ADR-0077).
 	Kind string
 	// File is the file or folder name inside the models folder.
 	File string
@@ -97,6 +97,10 @@ var Catalog = []Model{
 		URL:    "https://github.com/k2-fsa/sherpa-onnx/releases/download/kws-models/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01.tar.bz2",
 		SHA256: "f170013b4716e41b62b9bfd809687c207cef798ef9bc6534d524e17af9b6561a", Size: 17626723,
 		Archive: "tar.bz2", License: "Apache-2.0"},
+	// Speaker embeddings (ADR-0077): NeMo TitaNet-small, 192 dimensions.
+	{ID: SpeakerModel, Engine: Sherpa, Kind: "speaker", File: "nemo_en_titanet_small.onnx", English: true,
+		URL:    "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/nemo_en_titanet_small.onnx",
+		SHA256: "ad4a1802485d8b34c722d2a9d04249662f2ece5d28a7a039063ca22f515a789e", Size: 40257283, License: "CC-BY-4.0"},
 
 	// Text-to-speech voices (ADR-0037): the interim stock voices until the
 	// trained persona voices exist. A voice's License covers its weights and
@@ -118,6 +122,10 @@ var Catalog = []Model{
 		SHA256: "8b67ae549a465eee78f92ecb74644ad90c3c58ce65f19c68baf85878a10ef73a", Size: 6305773,
 		License: "unconfirmed: CMUdict + espeak-ng data (ADR-0037)"},
 }
+
+// SpeakerModel is the catalog ID of the default speaker-embedding model
+// (ADR-0077).
+const SpeakerModel = "titanet-small-en"
 
 // TTSLexicon is the catalog ID of the American English pronunciation
 // lexicon (espeak-ng IPA) that the TTS voices share.
