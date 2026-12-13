@@ -116,7 +116,7 @@ func Args(s Spec) (Plan, error) {
 		return Plan{}, err
 	}
 	fsys := fsys{root: s.Root}
-	b := &builder{fs: fsys}
+	b := &builder{fs: fsys, network: s.Network}
 
 	b.add("--unshare-all")
 	if s.Network {
@@ -155,11 +155,33 @@ func Args(s Spec) (Plan, error) {
 			protect = append(protect, real)
 		}
 	}
+	if s.Home != "" {
+		b.home = home
+	}
+	b.protect = protect
+	// Folders the plugin can write to: a link it leaves there must not
+	// decide, at its next start, where another granted path leads.
+	var writable []string
+	if real, ok := fsys.resolve(s.DataDir); ok {
+		writable = append(writable, real)
+	}
+	for _, g := range grants {
+		if real, ok := fsys.resolve(g.path); ok && g.write {
+			writable = append(writable, real)
+		}
+	}
 	var plan Plan
 	type mount struct{ at, real string }
 	var granted []mount
 	for _, g := range grants {
-		real, ok := fsys.resolve(g.path)
+		real, links, ok := fsys.trace(g.path)
+		for _, l := range links {
+			for _, w := range writable {
+				if within(l[0], w) {
+					return Plan{}, fmt.Errorf("sandbox: %s goes through the link %s, in %s, which the plugin can write to, so the plugin could choose where it leads", g.path, l[0], w)
+				}
+			}
+		}
 		if !ok {
 			plan.Notes = append(plan.Notes, fmt.Sprintf("%s does not exist, so the plugin cannot see it", g.path))
 			continue
@@ -201,10 +223,10 @@ func Args(s Spec) (Plan, error) {
 	}
 
 	// The plugin's own folders, last, so nothing above hides them.
-	b.add("--ro-bind", s.AppDir, s.AppDir)
+	b.bind("--ro-bind", s.AppDir, s.AppDir)
 	if s.DepsDir != "" {
 		if fi, err := fsys.stat(s.DepsDir); err == nil && fi.IsDir() {
-			b.add("--ro-bind", s.DepsDir, s.DepsDir)
+			b.bind("--ro-bind", s.DepsDir, s.DepsDir)
 			if ents, err := fsys.readDir(s.DepsDir); err == nil {
 				for _, e := range ents {
 					if e.Type()&fs.ModeSymlink != 0 {
@@ -271,6 +293,14 @@ type builder struct {
 	fs    fsys
 	args  []string
 	bound []string
+	// linked are the places --symlink has made a link.
+	linked map[string]bool
+	// network: the plugin has the network (Spec.Network).
+	network bool
+	// home and protect (resolved) are what a program outside the plugin
+	// must not bring with it.
+	home    string
+	protect []string
 }
 
 func (b *builder) add(a ...string) { b.args = append(b.args, a...) }
@@ -307,14 +337,24 @@ func (b *builder) system(p string) {
 	if err != nil {
 		return
 	}
-	b.add("--symlink", target, p)
+	b.symlink(target, p)
 	real, ok := b.fs.resolve(p)
 	if !ok || b.covered(real) {
 		return
 	}
 	if strings.HasPrefix(real, "/run/") {
-		b.bind("--ro-bind-try", path.Dir(real), path.Dir(real))
-		return
+		// Only name lookups need a file under /run, and without the network
+		// there are none. The folder can hold sockets, such as
+		// systemd-resolved's io.systemd.Resolve, which would resolve names,
+		// and so carry data out, for a plugin that has no network: such a
+		// folder is never shown, only the file.
+		if !b.network {
+			return
+		}
+		if dir := path.Dir(real); !b.fs.hasSocket(dir) {
+			b.bind("--ro-bind-try", dir, dir)
+			return
+		}
 	}
 	b.bind("--ro-bind-try", real, real)
 }
@@ -324,18 +364,68 @@ func (b *builder) system(p string) {
 // a lib folder (a Java program such as signal-cli), that lib folder. Its
 // whole install folder is not shown, since a program in ~/.local/bin would
 // otherwise bring ~/.local with it.
+//
+// Every link on the way to the file is made as the same link, so the path
+// the plugin runs (a link in deps/ to ~/.local/bin/signal-cli, itself a link
+// to where signal-cli was unpacked) leads to the file inside too. Only a
+// regular file is shown, never a folder, and nothing in Footman's own
+// folders or holding the home folder.
 func (b *builder) program(p string) {
-	real, ok := b.fs.resolve(p)
-	if !ok || b.covered(real) {
+	real, links, ok := b.fs.trace(p)
+	if !ok {
+		return
+	}
+	if fi, err := b.fs.lstat(real); err != nil || !fi.Mode().IsRegular() || b.forbidden(real) {
+		return
+	}
+	for _, l := range links {
+		if !b.covered(l[0]) {
+			b.symlink(l[1], l[0])
+		}
+	}
+	if b.covered(real) {
 		return
 	}
 	b.bind("--ro-bind-try", real, real)
+	// The lib folder of the program's own install folder, not of a shared
+	// one such as ~/bin's or ~/.local/bin's.
 	if dir := path.Dir(real); path.Base(dir) == "bin" {
-		lib := path.Join(path.Dir(dir), "lib")
-		if fi, err := b.fs.stat(lib); err == nil && fi.IsDir() && !b.covered(lib) {
+		top := path.Dir(dir)
+		if b.home != "" && (top == b.home || top == path.Join(b.home, ".local")) {
+			return
+		}
+		lib := path.Join(top, "lib")
+		if fi, err := b.fs.lstat(lib); err == nil && fi.IsDir() && !b.covered(lib) && !b.forbidden(lib) {
 			b.bind("--ro-bind-try", lib, lib)
 		}
 	}
+}
+
+// symlink makes the link at once only: a bubblewrap older than 0.8 fails on
+// a second --symlink to the same place.
+func (b *builder) symlink(target, at string) {
+	if b.linked[at] {
+		return
+	}
+	if b.linked == nil {
+		b.linked = map[string]bool{}
+	}
+	b.linked[at] = true
+	b.add("--symlink", target, at)
+}
+
+// forbidden reports whether p (a real path) holds the home folder, or is in
+// or holds one of Footman's own folders.
+func (b *builder) forbidden(p string) bool {
+	if b.home != "" && within(b.home, p) {
+		return true
+	}
+	for _, q := range b.protect {
+		if within(p, q) || within(q, p) {
+			return true
+		}
+	}
+	return false
 }
 
 // fsys reads the host's file system under root.
@@ -354,6 +444,21 @@ func (f fsys) readlink(p string) (string, error) { return os.Readlink(f.host(p))
 
 func (f fsys) readDir(p string) ([]fs.DirEntry, error) { return os.ReadDir(f.host(p)) }
 
+// hasSocket reports whether the folder p holds a socket, or cannot be read
+// (and so might).
+func (f fsys) hasSocket(p string) bool {
+	ents, err := f.readDir(p)
+	if err != nil {
+		return true
+	}
+	for _, e := range ents {
+		if e.Type()&fs.ModeSocket != 0 {
+			return true
+		}
+	}
+	return false
+}
+
 // stat follows links under root.
 func (f fsys) stat(p string) (fs.FileInfo, error) {
 	real, ok := f.resolve(p)
@@ -370,6 +475,14 @@ const maxLinks = 40
 // the kernel would, with absolute targets read under root. It returns the
 // real path and whether it exists.
 func (f fsys) resolve(p string) (string, bool) {
+	real, _, ok := f.trace(p)
+	return real, ok
+}
+
+// trace is resolve that also returns the links it went through, each as its
+// real path and its target as written.
+func (f fsys) trace(p string) (string, [][2]string, bool) {
+	var seen [][2]string
 	parts := strings.Split(p, "/")
 	cur := "/"
 	links := 0
@@ -386,23 +499,24 @@ func (f fsys) resolve(p string) (string, bool) {
 		next := path.Join(cur, name)
 		fi, err := f.lstat(next)
 		if err != nil {
-			return path.Join(append([]string{next}, parts...)...), false
+			return path.Join(append([]string{next}, parts...)...), seen, false
 		}
 		if fi.Mode()&fs.ModeSymlink == 0 {
 			cur = next
 			continue
 		}
 		if links++; links > maxLinks {
-			return p, false
+			return p, seen, false
 		}
 		target, err := f.readlink(next)
 		if err != nil {
-			return next, false
+			return next, seen, false
 		}
+		seen = append(seen, [2]string{next, target})
 		if path.IsAbs(target) {
 			cur = "/"
 		}
 		parts = append(strings.Split(target, "/"), parts...)
 	}
-	return cur, true
+	return cur, seen, true
 }

@@ -91,7 +91,23 @@ func (p Prober) Probe(ctx context.Context) Status {
 // diagnose explains why the test sandbox failed. Most often unprivileged
 // user namespaces are switched off, which bubblewrap needs unless it is
 // installed setuid.
+// The knob's reason comes with bubblewrap's own first line, since a knob that
+// is set is not proof that it is what stopped bubblewrap.
 func (p Prober) diagnose(bin, errText string, err error) (problem, fix string) {
+	problem, fix = p.diagnoseKnobs(bin)
+	line := firstLine(errText)
+	if line == "" {
+		line = err.Error()
+	}
+	if problem == "" {
+		return "bubblewrap could not make a sandbox: " + line, ""
+	}
+	return problem + " (bubblewrap said: " + line + ")", fix
+}
+
+// diagnoseKnobs names a kernel setting that stops user namespaces, and how
+// to change it.
+func (p Prober) diagnoseKnobs(bin string) (problem, fix string) {
 	knob := func(name string) (string, bool) {
 		b, err := os.ReadFile(filepath.Join(p.Root, "/proc/sys", filepath.FromSlash(name)))
 		if err != nil {
@@ -124,11 +140,7 @@ func (p Prober) diagnose(bin, errText string, err error) (problem, fix string) {
 				"  echo user.max_user_namespaces=15000 | sudo tee /etc/sysctl.d/50-userns.conf\n" +
 				"  sudo sysctl --system"
 	}
-	line := firstLine(errText)
-	if line == "" {
-		line = err.Error()
-	}
-	return "bubblewrap could not make a sandbox: " + line, ""
+	return "", ""
 }
 
 func firstLine(s string) string {

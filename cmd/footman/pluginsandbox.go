@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"os/user"
 	"path/filepath"
 
 	"github.com/irobinson010/footman/internal/config"
@@ -15,6 +16,13 @@ import (
 // whether or not the computer has it.
 var pluginSandbox = func(cfg *config.Config, dataDir, configPath, cacheDir string, logf func(string, ...any)) *sandbox.Policy {
 	home, _ := os.UserHomeDir()
+	if home == "" {
+		// Without it no granted path would be checked against the home
+		// folder, and an absolute /home/<owner> would pass.
+		if u, err := user.Current(); err == nil {
+			home = u.HomeDir
+		}
+	}
 	var protect []string
 	for _, d := range []string{dataDir, filepath.Dir(configPath), cacheDir} {
 		if d == "" {

@@ -53,7 +53,8 @@ type Policy struct {
 	// the real computer.
 	Prober Prober
 
-	once     sync.Once
+	mu       sync.Mutex
+	probed   bool
 	status   Status
 	warned   sync.Once
 	identity sync.Once
@@ -73,10 +74,21 @@ func (p *Policy) mode() Mode {
 	return p.Mode
 }
 
-// Status probes bubblewrap once and returns what it found.
+// Status probes bubblewrap once and returns what it found. A probe cut
+// short by ctx is not kept, so a cancelled start does not leave plugins
+// unsandboxed under auto for the rest of the run.
 func (p *Policy) Status(ctx context.Context) Status {
-	p.once.Do(func() { p.status = p.Prober.Probe(ctx) })
-	return p.status
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.probed {
+		return p.status
+	}
+	st := p.Prober.Probe(ctx)
+	if ctx.Err() != nil && !st.OK {
+		return st
+	}
+	p.status, p.probed = st, true
+	return st
 }
 
 // Decision is how one plugin runs.

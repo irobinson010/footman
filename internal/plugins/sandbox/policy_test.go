@@ -55,7 +55,7 @@ func TestProbe(t *testing.T) {
 		{name: "works", p: prober(t, true, "", nil), ok: true, ver: "0.9.0"},
 		{name: "not installed", p: prober(t, false, "", nil), problem: "not installed", fix: "sudo apt install bubblewrap"},
 		{name: "Ubuntu AppArmor", p: prober(t, true, "bwrap: setting up uid map: Permission denied\n", map[string]string{"kernel/apparmor_restrict_unprivileged_userns": "1"}),
-			problem: "AppArmor", fix: "profile bwrap /usr/bin/bwrap flags=(unconfined)"},
+			problem: "(bubblewrap said: bwrap: setting up uid map: Permission denied)", fix: "profile bwrap /usr/bin/bwrap flags=(unconfined)"},
 		{name: "Debian switch", p: prober(t, true, "bwrap: No permissions to create new namespace\n", map[string]string{"kernel/unprivileged_userns_clone": "0"}),
 			problem: "unprivileged_userns_clone is 0", fix: "kernel.unprivileged_userns_clone=1"},
 		{name: "no namespaces", p: prober(t, true, "bwrap: No permissions to create new namespace\n", map[string]string{"user/max_user_namespaces": "0"}),
@@ -176,6 +176,36 @@ func TestPolicyCommand(t *testing.T) {
 	p2 := &Policy{Prober: prober(t, false, "", nil)}
 	if _, err := p2.Command(context.Background(), tg); err == nil {
 		t.Error("a command was built without bubblewrap")
+	}
+}
+
+// A probe cut short by the caller's context is not kept: the next one runs.
+func TestStatusNotKeptWhenCancelled(t *testing.T) {
+	runs := 0
+	p := &Policy{Prober: Prober{
+		GOOS:     "linux",
+		LookPath: func(string) (string, error) { return "/usr/bin/bwrap", nil },
+		Run: func(ctx context.Context, argv []string) (string, error) {
+			if argv[1] == "--version" {
+				return "bubblewrap 0.9.0", nil
+			}
+			runs++
+			if err := ctx.Err(); err != nil {
+				return "", err
+			}
+			return "", nil
+		},
+	}}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if st := p.Status(ctx); st.OK {
+		t.Fatalf("a cancelled probe worked: %+v", st)
+	}
+	if st := p.Status(context.Background()); !st.OK {
+		t.Fatalf("the cancelled probe was kept: %+v", st)
+	}
+	if st := p.Status(context.Background()); !st.OK || runs != 2 {
+		t.Errorf("status %+v after %d runs, want the second kept", st, runs)
 	}
 }
 

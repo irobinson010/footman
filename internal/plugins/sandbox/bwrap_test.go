@@ -193,4 +193,33 @@ func TestRealSandbox(t *testing.T) {
 	if got := run(true, "net")["net"]; got != fmt.Sprint(outside) {
 		t.Errorf("with network: %s interfaces, want %d", got, outside)
 	}
+
+	// A program reached through links (deps/ to ~/.local/bin to where it
+	// was unpacked) runs by the path the plugin knows.
+	links := filepath.Join(base, "links")
+	if err := os.MkdirAll(filepath.Join(links, "bin"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(exe, filepath.Join(links, "bin", "prog")); err != nil {
+		t.Fatal(err)
+	}
+	via := filepath.Join(links, "prog")
+	if err := os.Symlink("bin/prog", via); err != nil {
+		t.Fatal(err)
+	}
+	m := &manifest.Manifest{}
+	m.Plugin.ID = "fx"
+	p := &Policy{Mode: Always, Home: h, Protect: []string{fm}, Logf: t.Logf}
+	argv, err := p.Command(ctx, Target{Manifest: m, Command: []string{via, "env:FOOTMAN_PLUGIN_ID"}, AppDir: app, DataDir: data})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(cctx, argv[0], argv[1:]...)
+	cmd.Env = []string{childEnv + "=1", "PATH=/usr/bin:/bin", "FOOTMAN_PLUGIN_ID=fx"}
+	out, err := cmd.CombinedOutput()
+	if err != nil || strings.TrimSpace(string(out)) != "env:FOOTMAN_PLUGIN_ID=fx" {
+		t.Errorf("through links: %v: %s", err, out)
+	}
 }

@@ -31,13 +31,14 @@ network = []
 sandbox = "auto"
 
 [permissions.filesystem]
-# Claude Code's own folder (or the one set in claude_dir), only read: the
-# list of running sessions and the end of each session's transcript. The
-# plugin never writes there, and never opens the *.key files or the
-# messaging socket kept beside the session list. In the sandbox this folder
-# is shown read-only and nothing else of the home folder is. A claude_dir
-# setting elsewhere is not visible in the sandbox.
-read = ["~/.claude"]
+# Two folders of Claude Code's own (or of the one set in claude_dir), only
+# read: the list of running sessions and the session transcripts. The plugin
+# never writes there, and never opens the *.key files or the messaging socket
+# kept beside the session list. In the sandbox only these two are shown,
+# read-only: not the rest of Claude Code's folder (its login in
+# .credentials.json, its history and settings) and nothing else of the home
+# folder. A claude_dir setting elsewhere is not visible in the sandbox.
+read = ["~/.claude/sessions", "~/.claude/projects"]
 
 # Each is passed to the plugin as FOOTMAN_CONFIG_<KEY>. None is needed.
 [config.alerts]

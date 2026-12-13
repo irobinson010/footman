@@ -1,6 +1,7 @@
 package sandbox
 
 import (
+	"net"
 	"os"
 	"path"
 	"path/filepath"
@@ -71,6 +72,8 @@ func fakeRoot(t *testing.T) string {
 	file("/etc/javascript-not-java")
 
 	dir(home + "/.claude/sessions")
+	dir(home + "/.claude/projects")
+	file(home + "/.claude/.credentials.json")
 	file(home + "/.ssh/id_ed25519")
 	file(home + "/opt/signal-cli/bin/signal-cli")
 	dir(home + "/opt/signal-cli/lib")
@@ -106,7 +109,7 @@ func common(network bool) []string {
 	if network {
 		a = append(a, "--share-net")
 	}
-	return append(a,
+	a = append(a,
 		"--die-with-parent", "--new-session", "--cap-drop", "ALL", "--hostname", "footman-plugin",
 		"--ro-bind", "/usr", "/usr",
 		"--symlink", "usr/bin", "/bin",
@@ -115,7 +118,12 @@ func common(network bool) []string {
 		"--symlink", "usr/lib64", "/lib64",
 		"--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp",
 		"--symlink", "../run/systemd/resolve/stub-resolv.conf", "/etc/resolv.conf",
-		"--ro-bind-try", "/run/systemd/resolve", "/run/systemd/resolve",
+	)
+	if network {
+		// Without the network nothing under /run is shown.
+		a = append(a, "--ro-bind-try", "/run/systemd/resolve", "/run/systemd/resolve")
+	}
+	return append(a,
 		"--ro-bind", "/etc/hosts", "/etc/hosts",
 		"--ro-bind", "/etc/nsswitch.conf", "/etc/nsswitch.conf",
 		"--ro-bind", "/etc/ssl", "/etc/ssl",
@@ -147,15 +155,21 @@ func TestArgsFirstPartyManifests(t *testing.T) {
 		// Any host: the network is shared. No folders.
 		{"email", cat(common(true), own("email"))},
 		// signal-cli's hosts: the network is shared. The signal-cli the
-		// owner installed by hand is linked from deps: its file and the lib
-		// folder beside its bin folder are shown, not ~/.local or ~/opt.
+		// owner installed by hand is linked from deps: the link it was found
+		// through, its file and the lib folder beside its bin folder are
+		// shown, not ~/.local or ~/opt.
 		{"signal", cat(common(true), own("signal",
+			"--symlink", "../../opt/signal-cli/bin/signal-cli", home+"/.local/bin/signal-cli",
 			"--ro-bind-try", home+"/opt/signal-cli/bin/signal-cli", home+"/opt/signal-cli/bin/signal-cli",
 			"--ro-bind-try", home+"/opt/signal-cli/lib", home+"/opt/signal-cli/lib",
 		))},
-		// No network; Claude Code's folder, read-only.
+		// No network; two of Claude Code's folders, read-only, and not its
+		// login beside them.
 		{"claude-sessions", cat(common(false),
-			[]string{"--ro-bind-try", home + "/.claude", home + "/.claude"},
+			[]string{
+				"--ro-bind-try", home + "/.claude/sessions", home + "/.claude/sessions",
+				"--ro-bind-try", home + "/.claude/projects", home + "/.claude/projects",
+			},
 			own("claude-sessions"))},
 	}
 	for _, c := range cases {
@@ -175,7 +189,7 @@ func TestArgsFirstPartyManifests(t *testing.T) {
 				t.Errorf("notes = %q", plan.Notes)
 			}
 			joined := strings.Join(plan.Args, " ")
-			for _, never := range []string{"/etc/shadow", "/etc/machine-id", "javascript", "/.ssh", fmConf, "--bind " + home + " "} {
+			for _, never := range []string{".credentials.json", home + "/.claude " + home, "/etc/shadow", "/etc/machine-id", "javascript", "/.ssh", fmConf, "--bind " + home + " "} {
 				if strings.Contains(joined, never) {
 					t.Errorf("%s is in the sandbox: %s", never, joined)
 				}
@@ -217,6 +231,10 @@ func TestArgsGrants(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := os.Symlink(".local/share/footman", filepath.Join(root, home, "fm")); err != nil {
+		t.Fatal(err)
+	}
+	// A link the plugin could have left in a folder it may write to.
+	if err := os.Symlink("../../.ssh", filepath.Join(root, home, "notes", "inbox", "keys")); err != nil {
 		t.Fatal(err)
 	}
 	cases := []struct {
@@ -262,6 +280,7 @@ func TestArgsGrants(t *testing.T) {
 		{name: "inside Footman's folder", read: []string{"~/.local/share/footman/plugins/email/data"}, wantErr: "Footman's own folder"},
 		{name: "a link into Footman's folder", write: []string{"~/fm"}, wantErr: "Footman's own folder"},
 		{name: "config folder", read: []string{fmConf}, wantErr: "Footman's own folder"},
+		{name: "a link in a folder the plugin may write to", read: []string{"~/notes/inbox/keys"}, write: []string{"~/notes/inbox"}, wantErr: "which the plugin can write to"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -307,6 +326,19 @@ func TestArgsProgramOutsideThePlugin(t *testing.T) {
 	if !strings.HasSuffix(joined, "-- "+home+"/.local/bin/signal-cli --flag") {
 		t.Errorf("command: %s", joined)
 	}
+	// A program found through /bin, a link made already, does not make
+	// it again.
+	s.Command = []string{"/bin/tool"}
+	if err := os.WriteFile(filepath.Join(root, "usr", "bin", "tool"), []byte("x"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	plan, err = Args(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(strings.Join(plan.Args, " "), "--symlink usr/bin /bin "); n != 1 {
+		t.Errorf("/bin made %d times: %q", n, plan.Args)
+	}
 	// A system program needs nothing more.
 	s.Command = []string{"/usr/lib/jvm/java-17/bin/java"}
 	plan, err = Args(s)
@@ -319,6 +351,79 @@ func TestArgsProgramOutsideThePlugin(t *testing.T) {
 	s.Command = []string{"bin/plugin"}
 	if _, err := Args(s); err == nil {
 		t.Error("a relative command was accepted")
+	}
+}
+
+// A folder under /run that holds a socket (systemd-resolved's varlink
+// sockets, which resolve names for anyone who connects) is never shown: with
+// the network only the resolv.conf file is, and without it nothing.
+func TestArgsRunFolderWithSocket(t *testing.T) {
+	root := fakeRoot(t)
+	sock := filepath.Join(root, "run", "systemd", "resolve", "io.systemd.Resolve")
+	l, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Skipf("cannot make a socket here: %v", err)
+	}
+	defer func() { _ = l.Close() }()
+	man := &manifest.Manifest{}
+	man.Plugin.ID = "fx"
+	for _, network := range []bool{true, false} {
+		s := specFor(t, root, man)
+		s.Network = network
+		plan, err := Args(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		joined := strings.Join(plan.Args, " ")
+		if strings.Contains(joined, "/run/systemd/resolve /run/systemd/resolve") {
+			t.Errorf("network %v: the folder with the socket is shown: %s", network, joined)
+		}
+		file := "--ro-bind-try /run/systemd/resolve/stub-resolv.conf /run/systemd/resolve/stub-resolv.conf"
+		if strings.Contains(joined, file) != network {
+			t.Errorf("network %v: resolv.conf shown = %v: %s", network, !network, joined)
+		}
+	}
+}
+
+// A program outside the plugin brings only a file: a link to a folder, to
+// the home folder or into Footman's own folders shows nothing.
+func TestArgsProgramNeverAFolder(t *testing.T) {
+	root := fakeRoot(t)
+	link := func(target, p string) {
+		if err := os.Symlink(target, filepath.Join(root, p)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	file := func(p string) {
+		if err := os.MkdirAll(filepath.Join(root, path.Dir(p)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, p), []byte("x"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, _, deps := stateOf("fx")
+	link(home, deps+"/home")
+	link(home+"/.ssh", deps+"/ssh")
+	link(fmData+"/plugins/email/app/bin/plugin", deps+"/other")
+	file(home + "/bin/tool")
+	file(home + "/lib/x")
+	man := &manifest.Manifest{}
+	man.Plugin.ID = "fx"
+	s := specFor(t, root, man)
+	s.Command = []string{home + "/bin/tool"}
+	plan, err := Args(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	joined := strings.Join(plan.Args, " ")
+	for _, never := range []string{"--ro-bind-try " + home + " ", home + "/.ssh", fmData + "/plugins/email", "--ro-bind-try " + home + "/lib"} {
+		if strings.Contains(joined, never) {
+			t.Errorf("%s is shown: %s", never, joined)
+		}
+	}
+	if !strings.Contains(joined, "--ro-bind-try "+home+"/bin/tool "+home+"/bin/tool") {
+		t.Errorf("the program is not shown: %s", joined)
 	}
 }
 
