@@ -240,3 +240,90 @@ func TestProjectKeys(t *testing.T) {
 		t.Errorf("path = %q", p)
 	}
 }
+
+func TestLabelPrefersGivenNameThenTitleThenFolder(t *testing.T) {
+	st := &store{dir: fixture, alive: livePIDs(1001, 1006, 1007), now: func() time.Time { return testNow }}
+	all, err := st.sessions()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[int]string{}
+	for _, s := range all {
+		st.enrich(s)
+		got[s.PID] = s.label()
+	}
+	want := map[int]string{
+		1001: "footman",                 // named by the owner
+		1006: "Add a dark theme to the", // generated name ignored: the latest AI title, shortened
+		1007: "scratch",                 // generated name, no transcript: the folder
+	}
+	for pid, w := range want {
+		if got[pid] != w {
+			t.Errorf("label of %d = %q, want %q", pid, got[pid], w)
+		}
+	}
+}
+
+func TestLabelWithoutNameSourceKeepsTheName(t *testing.T) {
+	s := &Session{Name: "old work", Title: "Something else", CWD: "/home/sam/projects/old"}
+	if got := s.label(); got != "old work" {
+		t.Errorf("label = %q", got)
+	}
+}
+
+func TestTitleIsReadOnlyWhenTheTranscriptChanges(t *testing.T) {
+	dir := t.TempDir()
+	proj := filepath.Join(dir, "projects", "-home-sam-projects-demo")
+	if err := os.MkdirAll(proj, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	p := filepath.Join(proj, "aaaaaaaa-1111-4111-8111-000000000009.jsonl")
+	write := func(s string) {
+		t.Helper()
+		if err := os.WriteFile(p, []byte(s), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(`{"type":"ai-title","aiTitle":"First title"}` + "\n")
+	st := &store{dir: dir}
+	s := &Session{ID: "aaaaaaaa-1111-4111-8111-000000000009", CWD: "/home/sam/projects/demo"}
+	st.enrich(s)
+	if s.Title != "First title" {
+		t.Fatalf("title = %q", s.Title)
+	}
+	// Same size, same mtime: the cached tail is used, the file is not read.
+	fi, err := os.Stat(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(`{"type":"ai-title","aiTitle":"Other title"}` + "\n")
+	if err := os.Chtimes(p, fi.ModTime(), fi.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	s2 := &Session{ID: s.ID, CWD: s.CWD}
+	st.enrich(s2)
+	if s2.Title != "First title" {
+		t.Errorf("an unchanged file was read again: title = %q", s2.Title)
+	}
+	// A changed file is read again.
+	write(`{"type":"ai-title","aiTitle":"Second title"}` + "\n")
+	later := fi.ModTime().Add(time.Minute)
+	if err := os.Chtimes(p, later, later); err != nil {
+		t.Fatal(err)
+	}
+	s3 := &Session{ID: s.ID, CWD: s.CWD}
+	st.enrich(s3)
+	if s3.Title != "Second title" {
+		t.Errorf("title after a change = %q", s3.Title)
+	}
+	// A title that is no longer in the window is kept.
+	write(`{"type":"user","message":{"role":"user","content":"hi"}}` + "\n")
+	if err := os.Chtimes(p, later.Add(time.Minute), later.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	s4 := &Session{ID: s.ID, CWD: s.CWD}
+	st.enrich(s4)
+	if s4.Title != "Second title" {
+		t.Errorf("title lost: %q", s4.Title)
+	}
+}

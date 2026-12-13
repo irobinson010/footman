@@ -1,0 +1,15 @@
+{
+ "pid": 1007,
+ "sessionId": "aaaaaaaa-1111-4111-8111-000000000007",
+ "cwd": "/home/sam/projects/scratch",
+ "startedAt": 1764996400000,
+ "procStart": "12345",
+ "version": "9.9.9",
+ "kind": "interactive",
+ "entrypoint": "cli",
+ "name": "scratch-ab",
+ "nameSource": "auto",
+ "updatedAt": 1765000100000,
+ "status": "idle",
+ "statusUpdatedAt": 1765000100000
+}

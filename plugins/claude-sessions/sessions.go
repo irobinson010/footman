@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -144,15 +145,44 @@ func (s *Session) folder() string {
 	return c
 }
 
-// label is what a session is called aloud: its name, else its AI title,
-// else its folder.
+// maxTitleWords is how many words of an AI title are spoken.
+const maxTitleWords = 6
+
+// givenName is the session's name when the owner chose it. Claude Code
+// also fills "name" itself with a label made from the folder
+// ("personalprojects-ce"), marked by a nameSource other than "user"; that
+// is not a name the owner would say. A file with no nameSource at all (an
+// older version) keeps its name.
+func (s *Session) givenName() string {
+	if s.NameSource != "" && s.NameSource != "user" {
+		return ""
+	}
+	return s.Name
+}
+
+// label is what a session is called aloud: the name the owner gave it, else
+// its AI title (shortened for speech), else its folder.
 func (s *Session) label() string {
-	for _, l := range []string{s.Name, s.Title, s.folder()} {
-		if l = speakableLabel(l); l != "" {
-			return l
-		}
+	if l := speakableLabel(s.givenName()); l != "" {
+		return l
+	}
+	if l := speakableTitle(s.Title); l != "" {
+		return l
+	}
+	if l := speakableLabel(s.folder()); l != "" {
+		return l
 	}
 	return "an unnamed session"
+}
+
+// speakableTitle is an AI title cut to maxTitleWords words, without the
+// punctuation it may end in.
+func speakableTitle(s string) string {
+	s = speakableLabel(s)
+	if w := strings.Fields(s); len(w) > maxTitleWords {
+		s = strings.Join(w[:maxTitleWords], " ")
+	}
+	return strings.TrimRight(s, " .,;:!-")
 }
 
 // speakableLabel cleans a name for speech: one line, no markup, at most
@@ -188,6 +218,18 @@ type store struct {
 	now   func() time.Time
 	// skip says to leave a pid out (the plugin's own summary children).
 	skip func(pid int) bool
+
+	// tails remembers what was read from each transcript, so a poll does
+	// not read it again until its size or modification time changes.
+	mu    sync.Mutex
+	tails map[string]cachedTail
+}
+
+// cachedTail is a transcript's tail and the file state it was read at.
+type cachedTail struct {
+	size  int64
+	mtime time.Time
+	tail  tail
 }
 
 func millisTime(ms int64) time.Time {
@@ -328,10 +370,12 @@ func (st *store) enrich(s *Session) {
 		return
 	}
 	s.Transcript = p
-	if fi, err := os.Stat(p); err == nil {
-		s.Active = latest(s.Active, fi.ModTime())
+	fi, err := os.Stat(p)
+	if err != nil {
+		return
 	}
-	t, err := readTail(p, tailWant{title: true, last: true})
+	s.Active = latest(s.Active, fi.ModTime())
+	t, err := st.cachedTail(p, fi)
 	if err != nil {
 		return
 	}
@@ -339,4 +383,31 @@ func (st *store) enrich(s *Session) {
 	if s.Asking && s.State == StateWorking {
 		s.State = StateWaiting
 	}
+}
+
+// cachedTail returns the title and latest messages of a transcript, reading
+// its tail only when the file's size or modification time differ from the
+// last read. A re-read that finds no title (it scrolled out of the window)
+// keeps the one found before.
+func (st *store) cachedTail(path string, fi os.FileInfo) (tail, error) {
+	st.mu.Lock()
+	c, ok := st.tails[path]
+	st.mu.Unlock()
+	if ok && c.size == fi.Size() && c.mtime.Equal(fi.ModTime()) {
+		return c.tail, nil
+	}
+	t, err := readTail(path, tailWant{title: true, last: true})
+	if err != nil {
+		return tail{}, err
+	}
+	if t.Title == "" && ok {
+		t.Title = c.tail.Title
+	}
+	st.mu.Lock()
+	if st.tails == nil {
+		st.tails = map[string]cachedTail{}
+	}
+	st.tails[path] = cachedTail{size: fi.Size(), mtime: fi.ModTime(), tail: t}
+	st.mu.Unlock()
+	return t, nil
 }
