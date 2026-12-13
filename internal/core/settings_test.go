@@ -539,6 +539,19 @@ func TestPluginPolicyByVoice(t *testing.T) {
 	if _, s := sr.s.Set("plugins.email.permissions.destructive", "deny"); s != core.Changed {
 		t.Errorf("tightening from the global policy: %v", s)
 	}
+	// Setting a level to the global policy it already follows writes
+	// nothing: a pinned copy would not follow a later tightening of the
+	// global policy, so it would loosen without a click.
+	asked := len(sr.conf.requests())
+	if reply, s := sr.s.Set("plugins.email.permissions.act", "auto"); s != core.Changed || !strings.Contains(reply, "already follow") {
+		t.Errorf("pin to the global policy: %v %q", s, reply)
+	}
+	if _, own := st.cur.PluginPolicy("email", "act"); own {
+		t.Error("setting act to the global policy pinned it")
+	}
+	if n := len(sr.conf.requests()); n != asked {
+		t.Errorf("pin to the global policy asked: %d requests, want %d", n, asked)
+	}
 	// Without the word "plugin", "outward actions" is still the global
 	// policy.
 	r.submit(core.TriggerWake, "what are outward actions")

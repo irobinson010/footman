@@ -124,6 +124,15 @@ func (s *Settings) Set(path, text string) (string, Status) {
 		return fmt.Sprintf("I can't set that: %v.", err), Invalid
 	}
 	old := s.current(path)
+	if id, level, ok := config.PluginPermissionKey(path); ok && fmt.Sprint(old) == fmt.Sprint(v) {
+		if _, own := s.Store.Current().PluginPolicy(id, level); !own {
+			// Already what the plugin gets from the global policy. Writing
+			// it would pin the plugin there, so a later tightening of the
+			// global policy would pass it by: a loosening made by voice
+			// without a click (ADR-0081). Leave the file alone.
+			return fmt.Sprintf("The %s plugin's %s actions already follow the global setting, %s.", id, level, show(old)), Changed
+		}
+	}
 	switch _, verdict, why = config.VoiceChange(path, old, v); verdict {
 	case config.VoiceAllowed:
 	case config.VoiceNever:

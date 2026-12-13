@@ -251,7 +251,8 @@ func ParseValue(path, text string) (any, error) {
 	text = strings.TrimSpace(strings.TrimRight(strings.TrimSpace(text), ".!?"))
 	if id, level, ok := PluginPermissionKey(path); ok {
 		k := pluginPermissionKey(path, id, level)
-		if p, found := spokenPolicy[strings.ToLower(text)]; found {
+		text = strings.ToLower(text) // speech-to-text capitalizes ("Deny")
+		if p, found := spokenPolicy[text]; found {
 			text = p
 		}
 		return coerceMsg(k, text)

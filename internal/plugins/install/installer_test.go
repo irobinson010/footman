@@ -687,6 +687,26 @@ func TestRemoveDeletingTheDataFolder(t *testing.T) {
 	}
 }
 
+// Removing a plugin removes the user's own policy for its tools, so a plugin
+// installed later under the same id does not inherit it (ADR-0081).
+func TestRemoveDropsThePluginsOwnPolicy(t *testing.T) {
+	w := newWorld(t, worldOpts{})
+	if _, err := w.install("y\nmail.example.com\nhunter2\n\n", Options{}); err != nil {
+		t.Fatal(err)
+	}
+	for level, p := range map[string]string{"outward": "auto", "destructive": "deny"} {
+		if err := config.SetFile(w.ins.ConfigPath, "plugins.mail.permissions."+level, p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := w.ins.Remove(context.Background(), "mail", RemoveOptions{DeleteData: true}); err != nil {
+		t.Fatalf("%v\n%s", err, w.out)
+	}
+	if pol, ok := w.config()["permissions"].(map[string]any); ok && len(pol) > 0 {
+		t.Errorf("own policy still in the config: %v", pol)
+	}
+}
+
 func TestRemoveWithFlagsDoesNotAsk(t *testing.T) {
 	for _, tc := range []struct {
 		opts     RemoveOptions

@@ -456,6 +456,14 @@ func (i *Installer) Remove(ctx context.Context, id string, o RemoveOptions) erro
 	}
 	root := filepath.Join(i.stateDir(), id)
 	var errs []error
+	// The user's own policy for its tools goes with it (ADR-0081): a plugin
+	// installed later under the same id, perhaps from someone else, must not
+	// inherit a policy that was meant for this one.
+	for _, level := range config.PermissionLevels {
+		if err := config.UnsetFile(i.ConfigPath, "plugins."+id+".permissions."+level); err != nil {
+			errs = append(errs, fmt.Errorf("remove its own %s policy from the config: %w", level, err))
+		}
+	}
 	for _, p := range []string{host.AppDir(i.stateDir(), id), host.DepsDir(i.stateDir(), id), filepath.Join(root, "tools.json")} {
 		if err := os.RemoveAll(p); err != nil {
 			errs = append(errs, err)

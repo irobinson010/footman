@@ -128,6 +128,7 @@ func TestParseValuePluginPolicy(t *testing.T) {
 	const key = "plugins.signal.permissions.outward"
 	for text, want := range map[string]string{
 		"deny": "deny", "Never.": "deny", "ask me first": "confirm", "confirm": "confirm", "auto": "auto", "just do it": "auto",
+		"Deny": "deny", "Confirm.": "confirm", "AUTO": "auto",
 	} {
 		if v, err := ParseValue(key, text); err != nil || v != want {
 			t.Errorf("ParseValue(%q) = %v, %v; want %q", text, v, err, want)
