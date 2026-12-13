@@ -99,6 +99,11 @@ type Permissions struct {
 	// means the plugin must not run without the sandbox; never asks to run
 	// outside it, which only the owner can allow.
 	Sandbox string `toml:"sandbox"`
+	// ListedToolsOnly offers the AI only the tools with a [[tools]] entry:
+	// one the server lists later is left out, so it cannot arrive at a level
+	// nobody approved. Footman sets it in the manifests it makes for
+	// existing MCP servers (ADR-0084).
+	ListedToolsOnly bool `toml:"listed_tools_only"`
 }
 
 // Filesystem lists the folders the plugin may read and write, besides its

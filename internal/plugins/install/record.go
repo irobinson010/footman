@@ -29,11 +29,20 @@ type Record struct {
 	Name        string    `json:"name"`
 	Version     string    `json:"version"`
 	InstalledAt time.Time `json:"installed_at"`
-	// Source is where the plugin came from: "first-party" or "path".
+	// Source is where the plugin came from: "first-party", "path", "url",
+	// "git" or "mcp" (the Kind* constants).
 	Source string `json:"source"`
-	// SourceDir is the folder it was copied from (a local path today; a URL
-	// or git address when those installs exist).
+	// SourceDir is the folder it was copied from, the archive's or the
+	// repository's address, or the MCP server's runner and package.
 	SourceDir string `json:"source_dir,omitempty"`
+	// SourceSHA256 is the hash the owner gave for an archive (ADR-0084).
+	SourceSHA256 string `json:"source_sha256,omitempty"`
+	// Commit is the git commit it was installed at, and Submodules whether
+	// the repository's submodules were fetched too.
+	Commit     string `json:"commit,omitempty"`
+	Submodules bool   `json:"submodules,omitempty"`
+	// MCP is what was installed for an existing MCP server.
+	MCP *MCPRecord `json:"mcp,omitempty"`
 	// ManifestSHA256 and ProgramSHA256 pin what the user approved. The
 	// program is [run].command[0] when that is a file inside the plugin's
 	// folder.
@@ -48,6 +57,26 @@ type Record struct {
 	Secrets []string `json:"secrets,omitempty"`
 	// SetupDone is true once config prompts and the [setup] step finished.
 	SetupDone bool `json:"setup_done"`
+}
+
+// MCPRecord is an existing MCP server installed with npm or uv (ADR-0084).
+type MCPRecord struct {
+	// Runner is "npx" or "uvx": how the server is published.
+	Runner  string `json:"runner"`
+	Package string `json:"package"`
+	// Version is the exact version installed, pinned at install even when
+	// none was asked for.
+	Version string `json:"version"`
+	// Dir is the folder inside deps/ it was installed into.
+	Dir string `json:"dir"`
+	// Args are the arguments the owner gave the server.
+	Args []string `json:"args,omitempty"`
+	// LockSHA256 is the hash of npm's package-lock.json, which pins every
+	// package the server brought with it.
+	LockSHA256 string `json:"lock_sha256,omitempty"`
+	// TrustedReadOnly lists the tools whose claim to only read the owner
+	// believed; every other tool that claims it runs at Act.
+	TrustedReadOnly []string `json:"trusted_read_only,omitempty"`
 }
 
 // Approval is the user's yes.

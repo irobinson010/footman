@@ -788,3 +788,42 @@ func (a *answerer) Confirm(_ context.Context, r permissions.Request) (permission
 	a.reqs = append(a.reqs, r)
 	return permissions.Decision{Allowed: a.allow, How: permissions.HowClick}, nil
 }
+
+func TestListedToolsOnly(t *testing.T) {
+	r := newRig(t)
+	r.plugin("fx", nil, "[permissions]\nlisted_tools_only = true\n[[tools]]\nname = \"echo\"\npermission = \"act\"\n[[tools]]\nname = \"crash\"\npermission = \"destructive\"\n")
+	h := r.host([]string{"fx"}, nil)
+	r.load(h)
+	if names := toolNames(h); strings.Join(names, ",") != "fx__crash,fx__echo" {
+		t.Errorf("tools = %v, want only the listed ones", names)
+	}
+	if !strings.Contains(r.journal(), `leaving out tool "sleep"`) {
+		t.Errorf("the journal does not say what was left out:\n%s", r.journal())
+	}
+	// What the plugin listed is still there, with its annotations, for the
+	// install flow.
+	listed, ok := h.Listed("fx")
+	if !ok || len(listed) != len(testplugin.Tools) {
+		t.Fatalf("Listed = %d tools, %v", len(listed), ok)
+	}
+	for _, l := range listed {
+		hints := l.Hints()
+		switch l.Name {
+		case "echo":
+			if !hints.ReadOnly || hints.Destructive {
+				t.Errorf("echo hints = %+v", hints)
+			}
+		case "crash":
+			if !hints.Destructive {
+				t.Errorf("crash hints = %+v", hints)
+			}
+		case "sleep":
+			if hints != (host.Hints{}) {
+				t.Errorf("sleep hints = %+v", hints)
+			}
+		}
+	}
+	if _, ok := h.Listed("nope"); ok {
+		t.Error("Listed found a plugin that is not loaded")
+	}
+}

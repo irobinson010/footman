@@ -85,3 +85,43 @@ func writeCache(path string, c *toolCache) error {
 	}
 	return nil
 }
+
+// ListedTool is a tool as a plugin listed it, before any mapping: what
+// `footman plugin install` shows the owner when it makes a manifest for an
+// existing MCP server (ADR-0084).
+type ListedTool struct {
+	Name        string
+	Title       string
+	Description string
+	// Annotations is the raw MCP annotations object, or nil.
+	Annotations json.RawMessage
+}
+
+// Hints are the MCP annotations that bear on a tool's level. Each is set
+// only when the server said true.
+type Hints struct {
+	ReadOnly, Destructive, OpenWorld bool
+}
+
+// Hints reads the tool's annotations. Malformed annotations are none.
+func (t ListedTool) Hints() Hints {
+	a := parseAnnotations(t.Annotations)
+	return Hints{ReadOnly: isTrue(a.ReadOnly), Destructive: isTrue(a.Destructive), OpenWorld: isTrue(a.OpenWorld)}
+}
+
+// Listed returns the tools a loaded plugin listed, as it listed them.
+func (h *Host) Listed(id string) ([]ListedTool, bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, p := range h.plugins {
+		if p.ID() != id {
+			continue
+		}
+		out := make([]ListedTool, 0, len(p.tools))
+		for _, t := range p.tools {
+			out = append(out, ListedTool{Name: t.Name, Title: t.Title, Description: t.Description, Annotations: t.Annotations})
+		}
+		return out, true
+	}
+	return nil, false
+}

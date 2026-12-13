@@ -49,7 +49,11 @@ func (p *Plugin) agentTools() []plugins.Tool {
 			p.logf("ignoring tool %q: the name is not usable (letters, digits, - and _, at most %d characters in all)", mt.Name, maxToolName)
 			continue
 		}
-		decl, _ := p.man.Tool(mt.Name)
+		decl, listed := p.man.Tool(mt.Name)
+		if !listed && p.man.Permissions.ListedToolsOnly {
+			p.logf("leaving out tool %q: it is not in the manifest, which offers only the tools it lists (install the plugin again to add it)", mt.Name)
+			continue
+		}
 		var override plugins.Permission
 		if p.h.cfg.Override != nil {
 			override = p.h.cfg.Override(p.ID(), mt.Name)

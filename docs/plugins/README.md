@@ -13,7 +13,7 @@ footman plugin enable signal      # switch it back on
 footman plugin remove signal      # uninstall it
 ```
 
-`install` takes the name of a plugin that comes with Footman, or the path of a plugin folder (`footman plugin install ./my-plugin`). It does this, in order:
+`install` takes the name of a plugin that comes with Footman, the path of a plugin folder (`footman plugin install ./my-plugin`), or one of the sources below. It does this, in order:
 
 1. Shows what the plugin is and what it asks for, in plain words: which internet addresses, which folders, which extra programs, what it will ask you, and what each of its tools can do. Then it asks **y/N**. Nothing happens before you say yes.
 2. Puts the plugin in its own folder, building it if it came as source and Go is installed.
@@ -21,6 +21,31 @@ footman plugin remove signal      # uninstall it
 4. Asks for the settings it needs. Passwords and keys are typed hidden and kept in your OS keychain, not in the config file.
 5. Runs the plugin's own setup step, such as showing a QR code to link your phone.
 6. Switches it on. Restart Footman (on Linux: `systemctl --user restart footman`) and it is ready.
+
+### From an address, a git repository, or an existing MCP server
+
+`install` also takes a plugin from elsewhere (ADR-0084). Each one shows where it comes from in the summary before you say yes.
+
+```sh
+# A release archive (.tar.gz, .tgz or .zip) at an https address, with its SHA-256.
+footman plugin install 'https://example.com/notes-1.0.tar.gz#sha256=<64 hex digits>'
+footman plugin install https://example.com/notes-1.0.zip --sha256 <64 hex digits>
+
+# A git repository, at one commit (the full id; a branch or tag is refused).
+footman plugin install git+https://example.com/kate/notes.git@<commit>
+footman plugin install git+https://example.com/kate/notes.git@<commit> --submodules
+
+# An existing MCP server published for npx or uvx; what follows -- is its own arguments.
+footman plugin install mcp:npx:@modelcontextprotocol/server-filesystem -- ~/Documents
+footman plugin install mcp:uvx:mcp-server-time==2026.12.5
+```
+
+- **An archive** is downloaded only with its SHA-256, which the plugin's author publishes with the release; a file that does not match is thrown away. An archive with a path that leaves its folder, a link that points outside it, a device file, or more than 1 GiB unpacked is refused whole. Links inside it are left out.
+- **A repository** is fetched at exactly the commit you name, with no hooks and none of your own git settings. Submodules are listed, and fetched only with `--submodules`.
+- **Neither is built.** It must carry its program built for your computer (or start one on `PATH`, as an MCP server does). To build a plugin's source yourself, clone it and install the folder.
+- **An MCP server** gets a `footman.toml` that Footman makes. First you choose whether it may use the internet and which folders it may see (each folder among its arguments is offered; seeing is yes by default, changing is no by default). Then Footman installs the exact package (the newest, if you give no version, which is then kept) into the plugin's own folder with npm or uv, in the sandbox, with no install scripts and nothing built, and starts it once to list its tools. Each tool starts at `act`, or `destructive` or `outward` when the server says so. A tool that says it only reads stays at `act` unless you say you believe it. When it runs, there is no `npx` or `uvx`, no cache and no internet unless you allowed it. Its name is `mcp-` and the package's (`mcp-filesystem`), or what you give with `--id`. Node.js (for npx) or uv (for uvx) must be installed.
+- For scripts: `--yes`, and for an MCP server `--network none|any|<hosts>`, `--read <folder>` and `--write <folder>` (each can be repeated) and `--trust-read-only`. With `--yes` alone an MCP server gets no internet, no folders, and its read-only claims are not believed.
+- A plugin from one of these is updated only from the same kind of source (an MCP server from the same package). To replace a plugin with one from somewhere else, remove it first.
 
 `footman plugin remove` asks whether to keep the plugin's data folder. Removing a plugin also removes its keychain entries. `footman uninstall` removes all plugins with everything else.
 
@@ -46,6 +71,7 @@ idle_timeout = "5m"
 [permissions]                       # shown to the user before they approve
 network = ["imap.example.com"]
 filesystem = { read = [], write = [] }
+# listed_tools_only = true          # offer only the tools listed in [[tools]] (ADR-0084)
 
 [config]                            # asked by `footman plugin setup`
 host  = { type = "string", required = true, prompt = "Your mail server" }
@@ -170,7 +196,8 @@ On Linux, with bubblewrap installed and working, every plugin runs in a sandbox 
 - `network`: any entry shares the network; an empty list means no network at all. Per-host filtering is not done yet (a local proxy is planned), so list the hosts anyway: the owner approves that list.
 - `desktop` and `events` are requests over the plugin's own stdio (`footman/*`), so they need nothing in the sandbox. Secrets come as `FOOTMAN_CONFIG_*` variables at start.
 - `FOOTMAN_SANDBOX=bwrap` is set inside, so a plugin can explain what is out of its reach.
-- A program your plugin starts runs in the same sandbox. A `uvx` or `npx` server's caches (`~/.cache/uv`, `~/.npm`) must be listed in `filesystem` to be seen.
+- A program your plugin starts runs in the same sandbox. A hand-written manifest that runs `uvx` or `npx` must list their caches (`~/.cache/uv`, `~/.npm`) in `filesystem`, and needs the network to fetch the package. An MCP server installed with `footman plugin install mcp:...` needs neither: its package is in the plugin's own `deps/` folder, and npm or uv run only at install (ADR-0084).
+- `[permissions] listed_tools_only = true` offers the AI only the tools that have a `[[tools]]` entry; any other tool the plugin lists is left out with a journal line. Footman sets it in the manifests it makes for MCP servers.
 - `[permissions] sandbox = "always"` keeps the plugin from running unsandboxed; `"never"` asks to run outside it, which only the owner can allow with `plugin_host.unsandboxed`.
 
 The owner chooses with `plugin_host.sandbox` (`auto`, `always`, `never`) and `plugin_host.unsandboxed`; `footman plugin list` says whether the sandbox works and, if not, how to fix it.
@@ -178,6 +205,5 @@ The owner chooses with `plugin_host.sandbox` (`auto`, `always`, `never`) and `pl
 ## Coming soon
 
 - Lifecycle: lazy start, idle shutdown, and crash restart
-- Installing from a URL or a git address
 - Per-host network filtering for sandboxed plugins
 - Examples and the SDKs: `sdk/go`, and a Python helper later on

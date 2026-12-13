@@ -35,6 +35,13 @@ const pluginUsage = `Usage: footman plugin <command> [arguments]
 Commands:
   list                 show the plugins you have and the ones you can install
   install <name|path>  install a plugin: a name such as "signal", or a plugin folder
+  install <https address of a .tar.gz or .zip>#sha256=<hash>
+                       install a plugin's release archive, checked against its SHA-256
+  install git+https://<host>/<repo>.git@<commit>
+                       install a plugin from a git repository at one commit
+  install mcp:npx:<package> [-- <its arguments>]
+  install mcp:uvx:<package> [-- <its arguments>]
+                       install an existing MCP server published for npx or uvx
   setup <name>         ask for the plugin's settings again and run its setup step
   enable <name>        switch an installed plugin on
   disable <name>       switch a plugin off, keeping its files
@@ -65,26 +72,49 @@ func cmdPlugin(ctx context.Context, args []string, stdout, stderr io.Writer) int
 
 	fs := newFlagSet("plugin "+sub, stderr)
 	var yes, keepData, deleteData bool
+	var opts install.Options
+	var network string
+	var serverArgs []string
 	switch sub {
 	case "install":
 		fs.BoolVar(&yes, "yes", false, "approve without being asked (for scripts)")
+		fs.StringVar(&opts.SHA256, "sha256", "", "the SHA-256 of the archive at an https address")
+		fs.StringVar(&opts.Commit, "commit", "", "the commit to install from a git repository (the full id)")
+		fs.BoolVar(&opts.Submodules, "submodules", false, "also fetch a git repository's submodules, at the commits it pins")
+		fs.StringVar(&opts.ID, "id", "", "the name of an MCP server's plugin (made from the package when left out)")
+		fs.StringVar(&network, "network", "", `an MCP server's internet access: "none", "any" or hosts separated by commas (asked when left out)`)
+		fs.Var((*listFlag)(&opts.Read), "read", "a folder an MCP server may read (can be repeated)")
+		fs.Var((*listFlag)(&opts.Write), "write", "a folder an MCP server may read and change (can be repeated)")
+		fs.BoolVar(&opts.TrustReadOnly, "trust-read-only", false, "believe an MCP server's tools that say they only read")
+		// Everything after -- is the MCP server's own arguments.
+		if k := slices.Index(rest, "--"); k >= 0 {
+			rest, serverArgs = rest[:k], rest[k+1:]
+		}
 	case "remove":
 		fs.BoolVar(&keepData, "keep-data", false, "keep the plugin's data folder")
 		fs.BoolVar(&deleteData, "delete-data", false, "delete the plugin's data folder")
 	}
-	if err := fs.Parse(rest); err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			return 0
-		}
-		return 2
+	positional, code := parseInterspersed(fs, rest)
+	if code >= 0 {
+		return code
 	}
 	want := 1
 	if sub == "list" {
 		want = 0
 	}
-	if fs.NArg() != want {
-		_, _ = fmt.Fprintf(stderr, "footman plugin %s: expected %d argument(s), got %d\n\n%s", sub, want, fs.NArg(), pluginUsage)
+	if len(positional) != want {
+		_, _ = fmt.Fprintf(stderr, "footman plugin %s: expected %d argument(s), got %d\n\n%s", sub, want, len(positional), pluginUsage)
 		return 2
+	}
+	opts.Yes, opts.Args = yes, serverArgs
+	switch network {
+	case "":
+	case "none":
+		opts.Network = []string{}
+	default:
+		for _, h := range strings.Split(network, ",") {
+			opts.Network = append(opts.Network, strings.TrimSpace(h))
+		}
 	}
 	if keepData && deleteData {
 		_, _ = fmt.Fprintln(stderr, "footman plugin remove: --keep-data and --delete-data cannot be used together")
@@ -135,15 +165,15 @@ func cmdPlugin(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	case "list":
 		runErr = printPlugins(ctx, ins, cfg, stdout)
 	case "install":
-		_, runErr = ins.Install(ctx, fs.Arg(0), install.Options{Yes: yes})
+		_, runErr = ins.Install(ctx, positional[0], opts)
 	case "setup":
-		_, runErr = ins.Setup(ctx, fs.Arg(0))
+		_, runErr = ins.Setup(ctx, positional[0])
 	case "enable":
-		runErr = ins.Enable(ctx, fs.Arg(0))
+		runErr = ins.Enable(ctx, positional[0])
 	case "disable":
-		runErr = ins.Disable(ctx, fs.Arg(0))
+		runErr = ins.Disable(ctx, positional[0])
 	case "remove":
-		runErr = ins.Remove(ctx, fs.Arg(0), install.RemoveOptions{KeepData: keepData, DeleteData: deleteData})
+		runErr = ins.Remove(ctx, positional[0], install.RemoveOptions{KeepData: keepData, DeleteData: deleteData})
 	}
 	switch {
 	case runErr == nil:
@@ -158,6 +188,37 @@ func cmdPlugin(ctx context.Context, args []string, stdout, stderr io.Writer) int
 		return 1
 	}
 	return fail(stderr, runErr)
+}
+
+// listFlag is a flag that can be given more than once.
+type listFlag []string
+
+func (l *listFlag) String() string { return strings.Join(*l, ",") }
+
+func (l *listFlag) Set(v string) error {
+	*l = append(*l, v)
+	return nil
+}
+
+// parseInterspersed parses flags given before or after the arguments
+// (`footman plugin install <address> --sha256 <hash>`). It returns the
+// arguments, and an exit code of 0 or more when the command should stop.
+func parseInterspersed(fs *flag.FlagSet, args []string) ([]string, int) {
+	var positional []string
+	for {
+		if err := fs.Parse(args); err != nil {
+			if errors.Is(err, flag.ErrHelp) {
+				return nil, 0
+			}
+			return nil, 2
+		}
+		args = fs.Args()
+		if len(args) == 0 {
+			return positional, -1
+		}
+		positional = append(positional, args[0])
+		args = args[1:]
+	}
 }
 
 // pluginDirs is where first-party plugins are looked for: $FOOTMAN_PLUGINS_DIR,

@@ -76,6 +76,12 @@ type Installer struct {
 	Now func() time.Time
 	// GOOS and GOARCH default to the running platform.
 	GOOS, GOARCH string
+
+	// allowFileGit lets git addresses be file:// (tests only).
+	allowFileGit bool
+	// limits bound unpacking an archive or a checkout; zero is the
+	// defaults.
+	limits treeLimits
 }
 
 // Options for Install.
@@ -85,6 +91,32 @@ type Options struct {
 	// ApprovedBy says in the receipt who approved when Yes is set, such as
 	// "settings page"; empty says "--yes flag".
 	ApprovedBy string
+
+	// SHA256 is the archive's hash for an install from an address
+	// (--sha256), when the address does not carry it.
+	SHA256 string
+	// Commit is the commit for an install from git (--commit), when the
+	// address does not carry it.
+	Commit string
+	// Submodules fetches a git repository's submodules (--submodules).
+	Submodules bool
+
+	// The rest is for an existing MCP server (mcp:npx:... or mcp:uvx:...).
+	//
+	// Args are the server's own arguments (after --).
+	Args []string
+	// ID names the plugin instead of the name made from the package.
+	ID string
+	// Network is the internet access the owner gives the server: nil asks
+	// (no access with Yes), an empty list is none, ["any"] or hosts.
+	Network []string
+	// Read and Write are folders the owner gives it (--read, --write), on
+	// top of the ones they agree to when asked.
+	Read, Write []string
+	// TrustReadOnly believes the server's tools that say they only read
+	// (--trust-read-only); without it the owner is asked, and with Yes
+	// they run at Act.
+	TrustReadOnly bool
 }
 
 // Result is what Install and Setup report.
@@ -171,12 +203,69 @@ func (i *Installer) ask(question string, defaultYes bool) (bool, error) {
 	}
 }
 
-// Install is `footman plugin install <id|path>`.
+// Install is `footman plugin install <id|path|address|mcp:...>`: a
+// first-party plugin or a folder (ADR-0056), an archive at an https address
+// with its SHA-256, a git repository at a commit, or an existing MCP server
+// run by npx or uvx (ADR-0084).
 func (i *Installer) Install(ctx context.Context, arg string, o Options) (*Result, error) {
-	src, err := Resolve(arg, i.PluginDirs)
+	var src Source
+	var err error
+	switch kindOf(arg) {
+	case KindMCP:
+		return i.installMCP(ctx, arg, o)
+	case KindURL:
+		src, err = i.fetchArchive(ctx, arg, o)
+	case KindGit:
+		src, err = i.fetchGit(ctx, arg, o)
+	default:
+		if len(o.Args) > 0 {
+			return nil, errors.New("arguments after -- are for an MCP server (mcp:npx:... or mcp:uvx:...)")
+		}
+		src, err = Resolve(arg, i.PluginDirs)
+	}
 	if err != nil {
 		return nil, err
 	}
+	defer src.Close()
+	return i.installSource(ctx, src, o)
+}
+
+// sameSource reports whether a plugin installed from one kind of source may
+// be updated from another. A first-party plugin and a folder may replace
+// each other (a developer's copy); anything fetched must come the same way
+// as before. A plugin from somewhere else under the same id must not
+// inherit the settings and keychain entries of the one installed.
+func sameSource(prev, next string) bool {
+	local := func(k string) bool { return k == KindFirstParty || k == KindPath || k == "" }
+	return prev == next || (local(prev) && local(next))
+}
+
+// checkUpdate refuses to install over a plugin that came from another kind
+// of source.
+func checkUpdate(prev *Record, kind string) error {
+	if prev == nil || sameSource(prev.Source, kind) {
+		return nil
+	}
+	return fmt.Errorf("a plugin called %q is already installed, from %s. To install this one instead, remove that one first (footman plugin remove %s), which also removes its saved passwords",
+		prev.ID, sourceWords(prev.Source, prev.SourceDir), prev.ID)
+}
+
+func sourceWords(kind, origin string) string {
+	switch kind {
+	case KindURL:
+		return "the address " + origin
+	case KindGit:
+		return "the git repository " + origin
+	case KindMCP:
+		return "the MCP server " + origin
+	case KindFirstParty:
+		return "the plugins that come with Footman"
+	}
+	return "the folder " + origin
+}
+
+// installSource installs a plugin folder that was found or fetched.
+func (i *Installer) installSource(ctx context.Context, src Source, o Options) (*Result, error) {
 	man, manText, err := manifest.Load(src.Dir)
 	if err != nil {
 		return nil, err
@@ -197,15 +286,22 @@ func (i *Installer) Install(ctx context.Context, arg string, o Options) (*Result
 	if perr != nil && !errors.Is(perr, os.ErrNotExist) {
 		return nil, perr
 	}
+	if err := checkUpdate(prev, src.Kind); err != nil {
+		return nil, err
+	}
 
-	summary := Describe(man, goos, goarch)
+	summary := withSource(Describe(man, goos, goarch), src.lines)
 	i.printf("\n")
 	for _, l := range summary {
 		i.printf("%s\n", l)
 	}
 	i.printf("\n")
 	if prev != nil {
-		i.printf("%s %s is already installed. This installs version %s over it and keeps your settings.\n\n", prev.Name, prev.Version, man.Plugin.Version)
+		i.printf("%s %s is already installed. This installs version %s over it and keeps your settings.\n", prev.Name, prev.Version, man.Plugin.Version)
+		if src.fetched && prev.SourceDir != src.Origin {
+			i.printf("It was installed from %s; this comes from %s.\n", prev.SourceDir, src.Origin)
+		}
+		i.printf("\n")
 	}
 	by := "--yes flag"
 	if o.ApprovedBy != "" {
@@ -226,6 +322,11 @@ func (i *Installer) Install(ctx context.Context, arg string, o Options) (*Result
 		}
 	}
 	approval := Approval{At: i.now(), By: by, Summary: summary}
+	if src.afterYes != nil {
+		if err := src.afterYes(ctx); err != nil {
+			return nil, err
+		}
+	}
 
 	root := filepath.Join(i.stateDir(), id)
 	if err := ensurePrivateDir(i.stateDir()); err != nil {
@@ -236,24 +337,26 @@ func (i *Installer) Install(ctx context.Context, arg string, o Options) (*Result
 	}
 	fresh := prev == nil
 	ok := false
+	stage := filepath.Join(root, ".app-new")
 	defer func() {
 		if !ok && fresh {
 			// A first install that did not get as far as a record leaves
 			// nothing behind except the data folder, which may be in use.
 			_ = os.RemoveAll(host.AppDir(i.stateDir(), id))
 			_ = os.RemoveAll(host.DepsDir(i.stateDir(), id))
+			_ = os.RemoveAll(stage)
+			_ = os.Remove(root) // only when empty
 		}
 	}()
 
 	// 1. The program: copy it, and build it when it is Go source.
 	i.printf("Putting the plugin in place...\n")
-	stage := filepath.Join(root, ".app-new")
 	build := i.Build
 	if build == nil {
 		build = goBuild
 	}
 	defer func() { _ = os.RemoveAll(stage) }()
-	built, err := stageApp(ctx, src.Dir, man, stage, build, i.Out)
+	built, err := stageApp(ctx, src.Dir, man, stage, build, i.Out, src.fetched)
 	if err != nil {
 		return nil, err
 	}
@@ -275,7 +378,8 @@ func (i *Installer) Install(ctx context.Context, arg string, o Options) (*Result
 	}
 	rec := &Record{
 		ID: id, Name: man.Plugin.Name, Version: man.Plugin.Version,
-		InstalledAt: i.now(), Source: src.Kind, SourceDir: src.Dir,
+		InstalledAt: i.now(), Source: src.Kind, SourceDir: src.Origin,
+		SourceSHA256: src.SHA256, Commit: src.Commit, Submodules: src.Submodules, MCP: src.mcp,
 		ManifestSHA256: hashBytes(manText), Built: built,
 		Approval: approval, Requirements: reqs,
 	}

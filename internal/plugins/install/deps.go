@@ -144,10 +144,17 @@ func (f *Fetcher) download(ctx context.Context, name string, src manifest.Source
 	}
 	pr.finish()
 	if got := hex.EncodeToString(h.Sum(nil)); got != src.SHA256 {
-		return fmt.Errorf("%w (%s)", ErrChecksum, name)
+		return &checksumError{name: name, got: got, want: src.SHA256}
 	}
 	return nil
 }
+
+// checksumError is ErrChecksum with the hash that came.
+type checksumError struct{ name, got, want string }
+
+func (e *checksumError) Error() string { return fmt.Sprintf("%v (%s)", ErrChecksum, e.name) }
+
+func (e *checksumError) Is(target error) bool { return target == ErrChecksum }
 
 // progressWriter reports at most about twenty times a second, and once at
 // the end.

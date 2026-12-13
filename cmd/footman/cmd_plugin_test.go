@@ -146,6 +146,15 @@ func TestPluginCommandUsage(t *testing.T) {
 		{[]string{"plugin", "remove", "--keep-data", "--delete-data", "x"}, 2, "cannot be used together"},
 		{[]string{"plugin", "install", "nope"}, 1, `there is no plugin called "nope"`},
 		{[]string{"plugin", "enable", "nope"}, 1, "is not installed"},
+		{[]string{"plugin", "help"}, 0, "mcp:npx:<package>"},
+		// Flags after the address, and an address with no hash.
+		{[]string{"plugin", "install", "https://example.com/p.tar.gz", "--yes"}, 1, "needs its SHA-256"},
+		{[]string{"plugin", "install", "https://example.com/p.tar.gz", "--sha256", "abc"}, 1, "is not a SHA-256"},
+		{[]string{"plugin", "install", "git+https://example.com/p.git@main"}, 1, "not a full commit id"},
+		{[]string{"plugin", "install", "a", "b"}, 2, "expected 1 argument(s), got 2"},
+		// What follows -- belongs to an MCP server, not to the command.
+		{[]string{"plugin", "install", "nope", "--", "--yes"}, 1, "arguments after -- are for an MCP server"},
+		{[]string{"plugin", "install", "mcp:docker:x", "--", "/srv"}, 1, "mcp:npx:<npm package>"},
 	} {
 		code, out, errs := runCmd(tc.args...)
 		if code != tc.code || !strings.Contains(out+errs, tc.want) {

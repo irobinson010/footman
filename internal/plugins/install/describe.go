@@ -2,6 +2,7 @@ package install
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/irobinson010/footman/internal/plugins"
@@ -60,6 +61,9 @@ func Describe(man *manifest.Manifest, goos, goarch string) []string {
 	if man.Permissions.Sandbox == "never" {
 		add("  - It asks to run outside Footman's sandbox, with your full rights. Footman runs it only once you add it to plugin_host.unsandboxed.")
 	}
+	if man.Permissions.ListedToolsOnly {
+		add("  - Only the tools listed below reach Footman; any tool it adds later is left out until you install it again.")
+	}
 	if man.Run.Background {
 		add("  - It keeps running in the background while Footman runs, so it can tell you when something happens.")
 	}
@@ -96,6 +100,21 @@ func Describe(man *manifest.Manifest, goos, goarch string) []string {
 	}
 	add("  - Footman asks you before every use of its tools.")
 	return l
+}
+
+// withSource puts the lines that say where a plugin comes from (ADR-0084)
+// first under "If you install it:".
+func withSource(summary, lines []string) []string {
+	if len(lines) == 0 {
+		return summary
+	}
+	for k, l := range summary {
+		if l == "If you install it:" {
+			out := append(slices.Clone(summary[:k+1]), lines...)
+			return append(out, summary[k+1:]...)
+		}
+	}
+	return append(slices.Clone(summary), lines...)
 }
 
 func hasAny(hosts []string) bool {

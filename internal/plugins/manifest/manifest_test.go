@@ -28,6 +28,7 @@ filesystem = { read = ["~/books"], write = [] }
 desktop = false
 events = true
 sandbox = "always"
+listed_tools_only = true
 
 [config]
 url   = { type = "string", required = true, description = "Troupe server URL" }
@@ -55,7 +56,7 @@ func TestParseFull(t *testing.T) {
 	if time.Duration(m.Run.IdleTimeout) != 2*time.Minute {
 		t.Errorf("idle = %v", time.Duration(m.Run.IdleTimeout))
 	}
-	if !m.Permissions.Events || m.Permissions.Sandbox != "always" || m.Permissions.Filesystem.Read[0] != "~/books" {
+	if !m.Permissions.Events || m.Permissions.Sandbox != "always" || m.Permissions.Filesystem.Read[0] != "~/books" || !m.Permissions.ListedToolsOnly {
 		t.Errorf("permissions = %+v", m.Permissions)
 	}
 	if m.Config["token"].Type != "secret" || !m.Config["url"].Required || m.Config["poll"].Default != int64(5) {
@@ -81,7 +82,7 @@ func TestParseDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if time.Duration(m.Run.IdleTimeout) != DefaultIdleTimeout || m.Permissions.Sandbox != "auto" || m.Plugin.Name != "a" {
+	if time.Duration(m.Run.IdleTimeout) != DefaultIdleTimeout || m.Permissions.Sandbox != "auto" || m.Plugin.Name != "a" || m.Permissions.ListedToolsOnly {
 		t.Errorf("defaults not applied: %+v %+v", m.Run, m.Permissions)
 	}
 	if !m.SupportsPlatform("windows") {

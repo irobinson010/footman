@@ -527,7 +527,15 @@ Annotations are hints from the plugin, so they can only be trusted as far as the
 - **Manifest:** `[[requires]]` (a program, how to check it, and per-platform downloads with a pinned sha256), `[setup]` (an interactive command the plugin owns) and `prompt` on `[config]` keys. See docs/plugins/README.md.
 - **Folders:** `<data>/plugins/<id>/{app,deps,data}`, `tools.json`, `install.json`. Required programs live only in `deps/`, which the host puts first on the plugin's `PATH`: never `~/.local/bin`, never `sudo`, never a system package.
 - **Settings contract:** secrets go to the OS keychain as `plugin.<id>.<key>`, the rest to `[plugins.<id>]`; at start the host gives the plugin only its own keys as `FOOTMAN_CONFIG_<KEY>` environment variables.
-- **Not built:** install from a URL or git address. (Approval changing how tools are confirmed is built: ADR-0058; the sandbox: ADR-0080.)
+- Approval changing how tools are confirmed is built (ADR-0058), and so are the sandbox (ADR-0080) and install from an address, git or an MCP server (ADR-0084, below).
+
+### Built: install from an address, git or an existing MCP server (ADR-0084)
+- **An archive at an https address** needs its SHA-256 (`#sha256=<hex>` or `--sha256`); without one nothing is downloaded, and a mismatch keeps nothing. Unpacking refuses the whole archive for an absolute path, a `..` part, a link or hard link that leads out, a device or pipe, a duplicate, or more than 1 GiB or 20,000 entries; links inside are left out, never made.
+- **A git repository at a full commit id** (`git+https://.../x.git@<commit>`); a branch or tag is refused. Git runs with no hooks, none of the owner's git settings, links checked out as files, https only, depth 1 at the commit. Submodules are listed in the approval and fetched only with `--submodules`.
+- **Nothing fetched is built**; an update must come from the same kind of source, so a plugin from elsewhere never inherits an installed one's settings and secrets.
+- **Existing MCP servers:** `footman plugin install mcp:npx:<package> -- <args>` (or `mcp:uvx:`). The owner chooses the network and folders first; npm (`--ignore-scripts`) or uv (`--no-build`) installs the exact version into the plugin's own `deps/`, in the sandbox with the network and nothing else of the owner's; the server is started once as it will run to list its tools; Footman makes its manifest. At run time there is no package runner, cache or network unless the owner gave it.
+- **Levels for a made manifest:** Act, or Destructive or Outward from `destructiveHint` or `openWorldHint`; a `readOnlyHint` is believed only when the owner says so. `[permissions] listed_tools_only = true` keeps any tool the server adds later away from the AI.
+- **Not built:** building fetched source (in the sandbox), private repositories and registries, re-hashing an MCP server's `deps/` at load, servers that need install scripts or source builds, MCP over HTTP.
 
 ### Built: the Signal plugin (ADR-0055)
 - `plugins/signal/`: a first-party plugin over signal-cli's JSON-RPC mode, linked to the owner's phone as a secondary device. Tools `list_contacts` and `read_messages` (Read) and `send_message` and `reply` (Outward). Messages are cached in memory only, for what arrives while it runs; signal-cli keeps its own store.

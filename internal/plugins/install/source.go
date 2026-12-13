@@ -18,13 +18,44 @@ import (
 
 var idPattern = regexp.MustCompile(`^[a-z][a-z0-9]*(-[a-z0-9]+)*$`)
 
-// Source is a plugin folder found for `footman plugin install`.
+// Source is a plugin folder found or fetched for `footman plugin install`.
 type Source struct {
 	// Dir holds footman.toml.
 	Dir string
-	// Kind is "first-party" (found by id in a plugins folder shipped with
-	// Footman) or "path" (a folder the user named).
+	// Kind is KindFirstParty (found by id in a plugins folder shipped with
+	// Footman), KindPath (a folder the user named), KindURL (an archive
+	// downloaded from an https address), KindGit (a repository at a
+	// commit) or KindMCP (a manifest Footman made for an existing MCP
+	// server, ADR-0084).
 	Kind string
+	// Origin is where it came from, as the record keeps it: the folder,
+	// the archive's address, the repository's address, or the MCP
+	// server's runner and package ("npx:@scope/name@1.2.3").
+	Origin string
+	// SHA256 is the archive's hash (KindURL); Commit the commit (KindGit),
+	// and Submodules whether its submodules were fetched.
+	SHA256     string
+	Commit     string
+	Submodules bool
+
+	// fetched: it came from the network, so it is never built here.
+	fetched bool
+	// lines say, in the approval, where it comes from.
+	lines []string
+	// afterYes runs once the owner approved, before the plugin is put in
+	// place (fetching git submodules).
+	afterYes func(ctx context.Context) error
+	// cleanup removes what fetching left behind.
+	cleanup func()
+	// mcp is what was installed for an MCP server.
+	mcp *MCPRecord
+}
+
+// Close removes what fetching the source left behind.
+func (s Source) Close() {
+	if s.cleanup != nil {
+		s.cleanup()
+	}
 }
 
 // FirstPartyDirs lists the plugins folders that may hold first-party
@@ -90,7 +121,7 @@ func Resolve(arg string, dirs []string) (Source, error) {
 		if _, err := os.Stat(filepath.Join(abs, manifest.FileName)); err != nil {
 			return Source{}, fmt.Errorf("%s has no %s", abs, manifest.FileName)
 		}
-		return Source{Dir: abs, Kind: "path"}, nil
+		return Source{Dir: abs, Kind: KindPath, Origin: abs}, nil
 	}
 	// A bare word that is also a folder in the current directory is still an
 	// id: a path needs a slash or a dot, so a name never changes meaning
@@ -98,7 +129,7 @@ func Resolve(arg string, dirs []string) (Source, error) {
 	for _, d := range dirs {
 		cand := filepath.Join(d, arg)
 		if _, err := os.Stat(filepath.Join(cand, manifest.FileName)); err == nil {
-			return Source{Dir: cand, Kind: "first-party"}, nil
+			return Source{Dir: cand, Kind: KindFirstParty, Origin: cand}, nil
 		}
 	}
 	avail := Available(dirs)
@@ -250,7 +281,12 @@ var errNoGo = errors.New("the Go toolchain is not installed")
 // stageApp copies the plugin into stage and makes sure its program exists:
 // built from Go source when there is source and a Go toolchain, else the
 // prebuilt file that comes with it.
-func stageApp(ctx context.Context, src string, man *manifest.Manifest, stage string, build func(ctx context.Context, srcDir, out string) error, warn io.Writer) (built bool, err error) {
+//
+// A plugin fetched from the network (noBuild) is never built: running a
+// compiler on code nobody has looked at yet, with the owner's rights and the
+// network, is not something an approval of the plugin's permissions covers
+// (ADR-0084). It must carry its program.
+func stageApp(ctx context.Context, src string, man *manifest.Manifest, stage string, build func(ctx context.Context, srcDir, out string) error, warn io.Writer, noBuild bool) (built bool, err error) {
 	if err := os.RemoveAll(stage); err != nil {
 		return false, err
 	}
@@ -262,6 +298,13 @@ func stageApp(ctx context.Context, src string, man *manifest.Manifest, stage str
 		return false, nil // a program found on PATH, such as uvx or npx
 	}
 	out := filepath.Join(stage, filepath.FromSlash(prog))
+	if noBuild {
+		if st, err := os.Stat(out); err != nil || st.IsDir() {
+			return false, fmt.Errorf("the plugin's program %s is not in what was downloaded. Footman does not build a plugin it fetched from the internet: "+
+				"use a release that has the program built for this computer, or build it yourself and install the folder", prog)
+		}
+		return false, nil
+	}
 	if hasGoSource(src) {
 		if err := os.MkdirAll(filepath.Dir(out), 0o700); err != nil {
 			return false, err
