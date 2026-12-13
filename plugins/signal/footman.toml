@@ -31,7 +31,11 @@ platforms = ["linux", "darwin"]
 network = ["chat.signal.org", "storage.signal.org", "cdn.signal.org", "cdn2.signal.org", "cdn3.signal.org", "svr2.signal.org"]
 # signal-cli keeps its keys and message store in the plugin's own data folder,
 # so no other folder is needed. Messages are never written anywhere else by
-# the plugin.
+# the plugin. In the sandbox (ADR-0080) signal-cli runs inside it too: the
+# native build from the deps folder, or a signal-cli you already had (and the
+# Java runtime under /usr it needs), read-only. An account linked by an older
+# version in ~/.local/share/signal-cli is out of the sandbox's sight; link
+# again with `footman plugin setup signal`.
 sandbox = "auto"
 
 # signal-cli, the program that talks to Signal. Footman uses the one you have

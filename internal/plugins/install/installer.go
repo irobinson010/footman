@@ -29,6 +29,7 @@ import (
 	"github.com/irobinson010/footman/internal/platform"
 	"github.com/irobinson010/footman/internal/plugins/host"
 	"github.com/irobinson010/footman/internal/plugins/manifest"
+	"github.com/irobinson010/footman/internal/plugins/sandbox"
 )
 
 // Installer carries out the plugin commands.
@@ -58,6 +59,11 @@ type Installer struct {
 	// Restarts is true when the caller restarts Footman itself after a
 	// change, so the user is not told to.
 	Restarts bool
+
+	// Sandbox runs the plugin's setup step, and its first start at install,
+	// in the sandbox the daemon will use (ADR-0080). Nil runs them as they
+	// are.
+	Sandbox *sandbox.Policy
 
 	Fetcher *Fetcher
 	Checker Checker
@@ -709,6 +715,17 @@ func (i *Installer) runSetup(ctx context.Context, man *manifest.Manifest) error 
 			return fmt.Errorf("the setup step needs %q, which was not found", c)
 		}
 	}
+	d, err := i.Sandbox.Decide(ctx, man)
+	if err != nil {
+		return fmt.Errorf("the setup step cannot run: %w", err)
+	}
+	if d.Sandboxed {
+		argv, err = i.Sandbox.Command(ctx, sandbox.Target{Manifest: man, Command: argv, AppDir: app, DataDir: data, DepsDir: deps})
+		if err != nil {
+			return fmt.Errorf("the setup step cannot run: %w", err)
+		}
+		env = append(env, sandbox.EnvVar+"=bwrap")
+	}
 	i.printf("\n")
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...) //nolint:gosec // the plugin's declared setup step, approved by the user
 	cmd.Dir = app
@@ -740,7 +757,7 @@ func (i *Installer) fillCache(ctx context.Context, man *manifest.Manifest) error
 	var logs []string
 	h, err := host.New(host.Config{
 		Installed: []string{id}, StateDir: i.stateDir(), CoreVersion: i.CoreVersion,
-		Verify: Verifier(i.stateDir()), EnvFor: EnvFunc(cfg, i.Secrets),
+		Verify: Verifier(i.stateDir()), EnvFor: EnvFunc(cfg, i.Secrets), Sandbox: i.Sandbox,
 		Logf: func(format string, args ...any) {
 			if len(logs) < 5 {
 				logs = append(logs, fmt.Sprintf(format, args...))

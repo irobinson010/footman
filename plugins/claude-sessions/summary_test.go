@@ -92,6 +92,21 @@ func TestSummarizeOffByDefault(t *testing.T) {
 	}
 }
 
+// In Footman's sandbox Claude Code has no network and a read-only folder,
+// so summaries say how to allow them instead of running it.
+func TestSummarizeInTheSandbox(t *testing.T) {
+	dir := fakeClaude(t, "echo never")
+	a := summaryApp(t)
+	a.sum.sandboxed = true
+	r := a.summarize(context.Background(), "demo")
+	if !r.Err || !strings.Contains(r.Text, "plugin_host.unsandboxed") {
+		t.Errorf("summarize = %+v", r)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "args")); err == nil {
+		t.Error("claude ran in the sandbox")
+	}
+}
+
 func TestSummarizeWithoutTheCLI(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	r := summaryApp(t).summarize(context.Background(), "demo")

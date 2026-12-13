@@ -20,6 +20,12 @@ import (
 // <dir>/projects/*/<id>.jsonl; it never opens the *.key files beside the
 // session files, nor the messaging socket a session file names.
 
+// staleAfter is how long a session file may go unchanged before it is taken
+// for one left behind by a process that ended, when processes cannot be
+// checked (in Footman's sandbox). A session waiting for its owner for longer
+// than this is left out too; that is the cost of not seeing processes.
+const staleAfter = 24 * time.Hour
+
 // maxSessionFile bounds one sessions/<pid>.json; real ones are under 2 KiB.
 const maxSessionFile = 64 << 10
 
@@ -232,7 +238,11 @@ type store struct {
 	dir string
 	// alive reports whether the session's process still runs.
 	alive func(pid int, procStart string) bool
-	now   func() time.Time
+	// staleAfter, when alive cannot be used (in Footman's sandbox, where
+	// other processes are out of sight), leaves out a session whose file
+	// and recorded times are all older than this.
+	staleAfter time.Duration
+	now        func() time.Time
 	// skip says to leave a pid out (the plugin's own summary children).
 	skip func(pid int) bool
 
@@ -296,13 +306,22 @@ func (st *store) sessions() ([]*Session, error) {
 		if st.alive != nil && !st.alive(pid, f.procStart()) {
 			continue
 		}
-		seen[f.SessionID] = true
 		s := &Session{
 			PID: pid, ID: f.SessionID, CWD: f.CWD, Name: f.Name, NameSource: f.NameSource,
 			Status: f.Status, State: stateOf(f.Status),
 			StatusSince: millisTime(f.StatusUpdatedAt), Started: millisTime(f.StartedAt),
 		}
 		s.Active = latest(s.StatusSince, millisTime(f.UpdatedAt), s.Started)
+		if st.staleAfter > 0 && st.now != nil {
+			changed := s.Active
+			if info, err := e.Info(); err == nil {
+				changed = latest(changed, info.ModTime())
+			}
+			if st.now().Sub(changed) > st.staleAfter {
+				continue
+			}
+		}
+		seen[f.SessionID] = true
 		out = append(out, s)
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Active.After(out[j].Active) })

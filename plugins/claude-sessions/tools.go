@@ -184,6 +184,9 @@ func (a *app) summarize(ctx context.Context, name string) toolResult {
 	if !a.sum.enabled {
 		return ok("Summaries are off. To turn them on, set the Claude sessions plugin's summaries setting to claude-cli. They use your own Claude Code login and send part of the session's transcript to Anthropic.")
 	}
+	if a.sum.sandboxed {
+		return fail("Summaries cannot run in the plugin sandbox: they run your own Claude Code, which needs the internet and writes its own folder, and the sandbox gives this plugin neither (ADR-0080). To use them, let the plugin run outside the sandbox by adding claude-sessions to plugin_host.unsandboxed on the settings page or in config.toml, then restart Footman.")
+	}
 	s, res, found := a.find(name)
 	if !found {
 		return res

@@ -53,6 +53,8 @@ signal-cli stops working when it is more than about three months old. When Signa
 
 It is used when it is new enough. If you linked it yourself earlier (account in `~/.local/share/signal-cli`), the plugin keeps using that account, and setup says "already linked". To link again from scratch, run `footman plugin setup signal` and answer yes.
 
+In Footman's plugin sandbox (ADR-0080, Linux with bubblewrap) the plugin sees only its own folders, so an account in `~/.local/share/signal-cli` is out of its sight: the plugin finds no linked account. Run `footman plugin setup signal` to link again into the plugin's own folder, then remove the old **Footman** entry under Linked devices on the phone. A signal-cli you installed yourself still works in the sandbox: it is shown read-only, with the Java runtime it needs.
+
 ### Options
 
 The plugin's start command takes options in `plugins/signal/footman.toml`, on the `command` line, if you ever need them:

@@ -27,10 +27,14 @@ platforms = ["linux", "darwin", "windows"]
 # not know, to Mozilla's settings list (autoconfig.thunderbird.net) and the
 # address's own domain. Which hosts those are depends on the address, which a
 # manifest cannot say, so the permission is "any" until the install flow can
-# narrow it to the hosts setup found (ADR-0057, section 8).
+# narrow it to the hosts setup found (ADR-0057, section 8). In the sandbox
+# (ADR-0080) any network permission shares the network; per-host filtering
+# comes later.
 network = ["any"]
 sandbox = "auto"
-# No folders: nothing is read from or written to disk.
+# No folders: nothing is read from or written to disk. In the sandbox it sees
+# only its own folders, the system's programs and libraries, and the parts of
+# /etc that name lookups and TLS certificates need.
 
 # The install flow asks for these and passes each to the plugin as
 # FOOTMAN_CONFIG_<KEY> (ADR-0057, section 2). Normally only the first two are

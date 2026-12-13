@@ -83,3 +83,4 @@ Each significant decision is recorded here, numbered and never deleted. A change
 | [0077](0077-speaker-recognition.md) | Speaker recognition: learn the owner's voice and limit what other voices can do | Proposed |
 | [0078](0078-web-search-plugin.md) | Web search plugin: SearXNG and Brave Search for providers that cannot search | Proposed |
 | [0079](0079-calendar-plugin.md) | Calendar plugin: CalDAV and ICS feeds, read-only | Proposed |
+| [0080](0080-plugin-sandbox.md) | The plugin sandbox: bubblewrap on Linux, from the manifest's permissions | Proposed |

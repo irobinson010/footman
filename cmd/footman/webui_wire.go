@@ -61,6 +61,7 @@ func startWebUI(ctx context.Context, wg *sync.WaitGroup, cfg *config.Config, o d
 	opts.Plugins = &webui.PluginManager{Base: plugininstall.Installer{
 		DataDir: o.dataDir, ConfigPath: o.configPath, Secrets: secrets,
 		CoreVersion: version, PluginDirs: pluginDirs(), RestartHint: restartHint(),
+		Sandbox: pluginSandbox(cfg, o.dataDir, o.configPath, o.cacheDir, logf),
 	}}
 	srv, err := webui.New(opts)
 	if err != nil {

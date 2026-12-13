@@ -7,7 +7,7 @@
 [plugin]
 id = "claude-sessions"
 name = "Claude sessions"
-version = "0.1.0"
+version = "0.2.0"
 description = "Hear how your Claude Code sessions are doing, and when one is waiting for you or has finished"
 license = "Apache-2.0"
 footman = ">=0.1"
@@ -23,16 +23,22 @@ platforms = ["linux", "darwin"]
 [permissions]
 # Nothing is sent anywhere by the plugin itself. Summaries, which are off
 # unless you turn them on, run your own Claude Code program, which talks to
-# Anthropic with your own login (ADR-0075, section 6).
+# Anthropic with your own login (ADR-0075, section 6). In the sandbox
+# (ADR-0080) the plugin has no network and cannot see other processes, so
+# summaries need it to run outside the sandbox (plugin_host.unsandboxed), and
+# a session counts as running until its file has gone a day without a change.
 network = []
 sandbox = "auto"
 
 [permissions.filesystem]
-# Claude Code's own folder (or the one set in claude_dir), only read: the
-# list of running sessions and the end of each session's transcript. The
-# plugin never writes there, and never opens the *.key files or the
-# messaging socket kept beside the session list.
-read = ["~/.claude"]
+# Two folders of Claude Code's own (or of the one set in claude_dir), only
+# read: the list of running sessions and the session transcripts. The plugin
+# never writes there, and never opens the *.key files or the messaging socket
+# kept beside the session list. In the sandbox only these two are shown,
+# read-only: not the rest of Claude Code's folder (its login in
+# .credentials.json, its history and settings) and nothing else of the home
+# folder. A claude_dir setting elsewhere is not visible in the sandbox.
+read = ["~/.claude/sessions", "~/.claude/projects"]
 
 # Each is passed to the plugin as FOOTMAN_CONFIG_<KEY>. None is needed.
 [config.alerts]
