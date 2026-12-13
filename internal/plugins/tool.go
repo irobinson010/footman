@@ -92,6 +92,10 @@ type ToolSpec struct {
 	// Phrases are optional simple-tier fast-path triggers, such as
 	// "open {site}", matched locally without the AI.
 	Phrases []string `json:"phrases,omitempty"`
+	// WebSearch marks a plugin tool that searches or reads the web, from
+	// `web_search = true` in its manifest entry. The core does not offer it
+	// while the AI provider runs its own web search (ADR-0044, ADR-0078).
+	WebSearch bool `json:"web_search,omitempty"`
 	// AlwaysConfirm makes the permission gate ask before every call even
 	// when the policy for Permission is "auto". "deny" still denies. It is
 	// set on tools from plugins that nobody has approved yet (ADR-0053).

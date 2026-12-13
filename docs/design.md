@@ -543,6 +543,11 @@ Annotations are hints from the plugin, so they can only be trusted as far as the
 - `plugins/claude-sessions/`: reads Claude Code's own folder (`~/.claude/sessions/*.json` and the end of each transcript), never writes it. Tools `list_sessions`, `session_status` and `summarize` (all Read); the first two are templates with no AI. Summaries are opt-in and run the owner's own `claude -p` (their subscription), with no tools.
 - `[run] background = true` (approved plugins only) starts a plugin with Footman and keeps it running; this plugin uses it to announce "waiting for you" and "finished" through `footman/notify`, debounced.
 
+### Built: the web search plugin (ADR-0078)
+- `plugins/websearch/`: web answers for providers that cannot search (Ollama and other local models), through the owner's SearXNG server (JSON API, no key) or the Brave Search API (key in the keychain). Tools `web_search` (up to 10 results: title, domain, snippet, address; cleaned and cut) and `fetch_page` (one public page as text), both Read; setup runs one test search.
+- `[[tools]] web_search = true` (`ToolSpec.WebSearch`) makes the core leave a tool out while the provider runs its own search (ADR-0044), so Claude keeps its own search by default; without it the prompt (`ToolWebRules`) says to search and to name the site by its domain.
+- `fetch_page` never connects to this computer or a private network: the address is checked at connect time after DNS, and again for every redirect, with no proxy, text only, 2 MB and 20 s at most.
+
 ### Decided
 - **Install by URL** to start. A community plugin index repo comes later.
 - **Event access** is allowed, but only with the explicit `events` permission approved at install.
@@ -815,6 +820,7 @@ Anything that enters the AI's context from outside (web pages, messages, emails,
 - **Sandbox (Linux: bubblewrap).** File access is limited to the manifest's paths plus the plugin's data folder. Network is on or off. Per-host filtering through a local proxy comes later.
 - **Plugins never see the user's secrets** except the ones in their own config, injected at start.
 - **The owner's policy per plugin** (`[plugins.<id>.permissions]`, ADR-0081) can trust one plugin more or less than the rest, at each level. It replaces only the policy step of the gate: a voice that is not the owner's is limited before it (Who is speaking), and the untrusted content rule, the question an unapproved plugin's tools always ask and click-only Destructive apply after it. A plugin never sees the table and cannot declare it.
+- **A plugin that fetches a URL the AI chose guards against request forgery itself**, since the sandbox cannot filter hosts: the web search plugin checks the address at connect time, after DNS and for every redirect, and refuses loopback, private, link-local, VPN and reserved ranges (ADR-0078).
 - **Worker agents** (Claude Code, Codex) run in a git worktree with restricted permission settings that Footman passes in.
 
 ### Secrets and privacy
@@ -926,7 +932,7 @@ The owner's goal is to use the computer by voice alone, with the keyboard and mo
 | Web answers (current-information questions) | **Base** | A core assistant ability with one default backend, Claude's web search (ADR-0044). Other backends are plugins behind the same seam. |
 | Job manager and workers (Claude Code, Codex) | **Base** | Core to the assistant job (§19). |
 | Memory, personas, cost guardrails | **Base** | Core state (§18, §27). |
-| Local-model web search (SearXNG, Brave Search API) | **Plugin** | Needs a service and keys; only for offline and local-first users (#127). |
+| Local-model web search (SearXNG, Brave Search API) | **Plugin** | Needs a service and keys; only for offline and local-first users (#127). Built: `plugins/websearch/` (ADR-0078). |
 | Email (IMAP, Gmail, Microsoft Graph) | **Plugin** | One service per account, secrets, outward actions; per-user choice. |
 | Calendar (CalDAV, Google, Graph) | **Plugin** | Same: service, credentials, per-user choice. |
 | Notification inbox: read and announce the notifications other apps post (Teams in a browser or a desktop app, chat, mail) | **Base** | A monitor on the session bus is a privileged view like the accessibility bus (criterion 2); it needs no account, network or credentials and works offline. Opt-in, off by default, in memory only (ADR-0054). |
@@ -951,7 +957,7 @@ The accessibility layer is the largest base item and the one with the most risk,
 |---|---|---|
 | **A. Hands-free base** (Sprint 4, [`sprints/sprint-04.md`](sprints/sprint-04.md), epic #111) | `textedit`, the `platform.Accessibility` interface and fake, safety groundwork, the grammar and tools on the fake, the Linux AT-SPI backend, clicks by name, the number overlay, follow-up window, key chords, windows, scrolling, fallbacks, files, the AI tools, enablement | The AT-SPI probe (#112), the backend and overlay checks, window control, the acceptance run (#129) |
 | **B. Plugin host** (prerequisite for every plugin row; starts in parallel with A, no desktop needed) | P-01 host core and manifest (#130), P-02 permissions, install and sandbox (#131), P-03 MCP and `footman/*` adapters (#132), P-04 SDK, docs and the Troupe reference plugin (#134) | Only the Troupe check |
-| **C. First plugins** | SearXNG search (#127), calendar, email (#135, tracking); then smart home, media, finance and the rest as wanted | Accounts and keys |
+| **C. First plugins** | SearXNG and Brave search (#127, built: ADR-0078), calendar, email (#135, tracking); then smart home, media, finance and the rest as wanted | Accounts and keys |
 | **D. Other platforms** (Sprint 10) | Windows UI Automation (#136), macOS AXUIElement (#137), plus their windows, keys and launcher | The owner's Windows laptop and a Mac |
 
 Phase B does not wait for A: the host needs no desktop and is independent of the accessibility layer. A plugin cannot get the accessibility layer until the host has a `screen` permission (ADR-0046 section 9.9), which is a later decision.

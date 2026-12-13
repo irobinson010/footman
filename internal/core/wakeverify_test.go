@@ -3,6 +3,7 @@ package core_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -121,14 +122,18 @@ func TestVerifiedWakeSaidAlone(t *testing.T) {
 	r.transcript("Alfred. Open YouTube.")
 	r.run()
 	equal(t, "opened", r.launcher().URLs(), []string{"https://www.youtube.com"})
+	// The head probe and the command are transcribed concurrently, so
+	// either can be heard first; the probe is wasted if the command wins.
 	in := r.stt.Inputs()
 	gap := audio.Speech.Samples(300 * time.Millisecond)
-	if len(in) != 2 || len(in[0].Samples) != 5*frameSize || len(in[1].Samples) != 25*frameSize+gap {
-		lens := []int{}
-		for _, a := range in {
-			lens = append(lens, len(a.Samples)/frameSize)
-		}
-		t.Fatalf("STT heard clips of %v frames, want the head, then the wake word, a 300 ms gap and the command", lens)
+	head, command := 5*frameSize, 25*frameSize+gap
+	var lens []int
+	for _, a := range in {
+		lens = append(lens, len(a.Samples))
+	}
+	slices.Sort(lens)
+	if !slices.Equal(lens, []int{head, command}) {
+		t.Fatalf("STT heard clips of %v samples, want the head (%d), and the wake word, a 300 ms gap and the command (%d)", lens, head, command)
 	}
 }
 

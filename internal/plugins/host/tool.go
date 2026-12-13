@@ -70,6 +70,7 @@ func (p *Plugin) agentTools() []plugins.Tool {
 			Schema:      mt.InputSchema,
 			Permission:  level,
 			Phrases:     decl.Phrases,
+			WebSearch:   decl.WebSearch,
 			Plugin:      p.ID(),
 			// A plugin nobody approved asks on every call (ADR-0053); an
 			// approved one is trusted to its declared level (ADR-0058).
