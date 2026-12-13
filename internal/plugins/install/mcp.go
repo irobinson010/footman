@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 
@@ -342,6 +343,7 @@ func (i *Installer) runStep(ctx context.Context, id string, argv, env []string, 
 		if len(tail) > 1500 {
 			tail = "..." + tail[len(tail)-1500:]
 		}
+		tail = printable(tail)
 		return fmt.Errorf("%s failed: %w\n%s", filepath.Base(argv[0]), err, tail)
 	}
 	return nil
@@ -645,11 +647,17 @@ func (i *Installer) chooseLevels(listed []host.ListedTool, o Options) (tools []m
 		why    string
 	}
 	var cands []cand
+	seen := map[string]bool{}
 	for _, t := range listed {
 		if !toolNameOK.MatchString(t.Name) {
 			i.printf("Leaving out the tool %q: Footman takes tool names of 1 to 48 letters, digits, - and _.\n", t.Name)
 			continue
 		}
+		if seen[t.Name] {
+			i.printf("Leaving out the tool %q listed a second time.\n", t.Name)
+			continue
+		}
+		seen[t.Name] = true
 		h := t.Hints()
 		c := cand{tool: manifest.Tool{Name: t.Name, Permission: plugins.Act}, why: "it says nothing that would make it safer or riskier"}
 		switch {
@@ -660,7 +668,11 @@ func (i *Installer) chooseLevels(listed []host.ListedTool, o Options) (tools []m
 		case h.ReadOnly:
 			c.why = "it says it only reads"
 		}
-		c.claims = h.ReadOnly && !h.Destructive
+		// Only a tool that would otherwise run at Act can be believed into
+		// Read: one that says it reaches outside this computer stays
+		// Outward even if it also says it only reads, since what it sends
+		// out (a query, an address) is how data leaves (ADR-0058).
+		c.claims = h.ReadOnly && c.tool.Permission == plugins.Act
 		cands = append(cands, c)
 	}
 	if len(cands) == 0 {
@@ -715,12 +727,17 @@ func (i *Installer) probeMCP(ctx context.Context, id string, manText []byte) ([]
 	if err := os.WriteFile(filepath.Join(probe, id, manifest.FileName), manText, 0o600); err != nil {
 		return nil, err
 	}
+	// The server's stderr arrives on the host's own goroutines, and it is
+	// the package's text: it is shown with its control characters escaped.
+	var logMu sync.Mutex
 	var logs []string
 	h, err := host.New(host.Config{
 		DevDir: probe, Enabled: []string{id}, StateDir: i.stateDir(), CoreVersion: i.CoreVersion, Sandbox: i.Sandbox,
 		Logf: func(format string, args ...any) {
+			logMu.Lock()
+			defer logMu.Unlock()
 			if len(logs) < 8 {
-				logs = append(logs, fmt.Sprintf(format, args...))
+				logs = append(logs, printable(fmt.Sprintf(format, args...)))
 			}
 		},
 	})
@@ -731,8 +748,11 @@ func (i *Installer) probeMCP(ctx context.Context, id string, manText []byte) ([]
 	lctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
 	if err := h.Load(lctx); err != nil {
-		if len(logs) > 0 {
-			return nil, fmt.Errorf("%w (%s)", err, strings.Join(logs, "; "))
+		logMu.Lock()
+		said := strings.Join(logs, "; ")
+		logMu.Unlock()
+		if said != "" {
+			return nil, fmt.Errorf("%w (%s)", err, said)
 		}
 		return nil, err
 	}
@@ -770,8 +790,14 @@ func (i *Installer) installMCP(ctx context.Context, arg string, o Options) (*Res
 	if err := checkUpdate(prev, KindMCP); err != nil {
 		return nil, err
 	}
-	if prev != nil && prev.MCP != nil && prev.MCP.Package != spec.Package {
-		return nil, fmt.Errorf("%s is already installed for the MCP server %s; give this one another name with --id, or remove that one first (footman plugin remove %s)", id, prev.MCP.Package, id)
+	// The same package name on npm and on PyPI is two different servers,
+	// by different people: an update must come from the same runner too.
+	if prev != nil && (prev.MCP == nil || prev.MCP.Runner != spec.Runner || prev.MCP.Package != spec.Package) {
+		was := "another MCP server"
+		if prev.MCP != nil {
+			was = "the MCP server " + prev.MCP.Runner + ":" + prev.MCP.Package
+		}
+		return nil, fmt.Errorf("%s is already installed for %s; give this one another name with --id, or remove that one first (footman plugin remove %s)", id, was, id)
 	}
 
 	version := spec.Version
@@ -912,6 +938,21 @@ func removeOtherInstalls(deps, keep string) {
 			_ = os.RemoveAll(filepath.Join(deps, n))
 		}
 	}
+}
+
+// printable escapes what a downloaded package printed so it cannot move the
+// cursor, recolour or retitle the owner's terminal: every control or
+// formatting character but a newline or a tab is shown as \u escape.
+func printable(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		if r != '\n' && r != '\t' && (unicode.IsControl(r) || unicode.Is(unicode.Cf, r)) {
+			_, _ = fmt.Fprintf(&b, "\\u%04x", r)
+			continue
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
 }
 
 // noTerminal says how to answer without a terminal.

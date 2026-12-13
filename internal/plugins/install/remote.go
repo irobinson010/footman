@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/irobinson010/footman/internal/plugins/manifest"
 )
@@ -282,6 +283,9 @@ func gitEnv(home string) []string {
 	return env
 }
 
+// gitTimeout bounds one git command of an install.
+const gitTimeout = 10 * time.Minute
+
 // git runs one git command in dir and returns its standard output.
 func (i *Installer) git(ctx context.Context, home, dir string, args ...string) (string, error) {
 	bin := findProgram("git", "", i.searchPath())
@@ -292,6 +296,10 @@ func (i *Installer) git(ctx context.Context, home, dir string, args ...string) (
 		}
 	}
 	full := append(i.gitBase(), args...)
+	// A server that trickles a repository forever does not hold the
+	// install up for ever.
+	ctx, cancel := context.WithTimeout(ctx, gitTimeout)
+	defer cancel()
 	var out, errOut bytes.Buffer
 	cmd := exec.CommandContext(ctx, bin, full...) //nolint:gosec // git, with hooks and the owner's config switched off
 	cmd.Dir = dir
@@ -302,7 +310,7 @@ func (i *Installer) git(ctx context.Context, home, dir string, args ...string) (
 		if len(msg) > 800 {
 			msg = msg[:800] + "..."
 		}
-		return "", fmt.Errorf("git %s: %w: %s", args[0], err, msg)
+		return "", fmt.Errorf("git %s: %w: %s", args[0], err, printable(msg))
 	}
 	return out.String(), nil
 }

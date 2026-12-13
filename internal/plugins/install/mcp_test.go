@@ -1,9 +1,12 @@
 package install
 
 import (
+	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -456,5 +459,75 @@ func TestFolderGrant(t *testing.T) {
 		if got, err := folderGrant(p, home); err == nil {
 			t.Errorf("folderGrant(%q) = %q, want an error", p, got)
 		}
+	}
+}
+
+func TestChooseLevelsBelievesOnlyActReadClaims(t *testing.T) {
+	listed := []host.ListedTool{
+		{Name: "look", Annotations: json.RawMessage(`{"readOnlyHint":true}`)},
+		{Name: "fetch", Annotations: json.RawMessage(`{"readOnlyHint":true,"openWorldHint":true}`)},
+		{Name: "wipe", Annotations: json.RawMessage(`{"readOnlyHint":true,"destructiveHint":true}`)},
+		{Name: "look", Annotations: json.RawMessage(`{"readOnlyHint":true}`)},
+		{Name: "plain"},
+	}
+	for _, c := range []struct {
+		name  string
+		input string
+		o     Options
+		look  plugins.Permission
+	}{
+		{"flag", "", Options{TrustReadOnly: true}, plugins.Read},
+		{"asked yes", "y\n", Options{}, plugins.Read},
+		{"asked no", "n\n", Options{}, plugins.Act},
+		{"yes alone", "", Options{Yes: true}, plugins.Act},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var out bytes.Buffer
+			ins := &Installer{In: bufio.NewReader(strings.NewReader(c.input)), Out: &out}
+			tools, trusted, _, err := ins.chooseLevels(listed, c.o)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := map[string]plugins.Permission{}
+			for _, tl := range tools {
+				if _, dup := got[tl.Name]; dup {
+					t.Errorf("%s is in the manifest twice", tl.Name)
+				}
+				got[tl.Name] = tl.Permission
+			}
+			want := map[string]plugins.Permission{"look": c.look, "fetch": plugins.Outward, "wipe": plugins.Destructive, "plain": plugins.Act}
+			if !maps.Equal(got, want) {
+				t.Errorf("levels = %v, want %v", got, want)
+			}
+			if c.look == plugins.Read && !slices.Equal(trusted, []string{"look"}) {
+				t.Errorf("trusted = %v", trusted)
+			}
+			if c.input != "" && !strings.Contains(out.String(), "1 of them say they only read: look.") {
+				t.Errorf("the question names more than the Act tools:\n%s", out.String())
+			}
+		})
+	}
+}
+
+func TestInstallMCPServerUpdateNeedsTheSameRunner(t *testing.T) {
+	w := newMCPWorld(t, "npm", "node", "uv")
+	if _, err := w.install("mcp:npx:mcp-server-notes", "", Options{Yes: true}); err != nil {
+		t.Fatalf("%v\n%s", err, w.out)
+	}
+	// The same name on PyPI is another server, by someone else.
+	_, err := w.install("mcp:uvx:mcp-server-notes", "", Options{Yes: true})
+	if err == nil || !strings.Contains(err.Error(), "--id") {
+		t.Fatalf("err = %v", err)
+	}
+	rec, err := LoadRecord(w.state(), "mcp-notes")
+	if err != nil || rec.MCP.Runner != runnerNPX {
+		t.Fatalf("record = %+v, %v", rec, err)
+	}
+}
+
+func TestPrintableEscapesTerminalControls(t *testing.T) {
+	got := printable("ok\x1b]0;owned\x07\tline\nnext\u202e")
+	if want := `ok\u001b]0;owned\u0007` + "\tline\nnext\\u202e"; got != want {
+		t.Errorf("printable = %q, want %q", got, want)
 	}
 }
