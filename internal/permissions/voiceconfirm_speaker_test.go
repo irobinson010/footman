@@ -3,6 +3,7 @@ package permissions_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"testing"
 	"time"
 
@@ -79,7 +80,9 @@ func (r *vrig) askRun() {
 	go func() { done <- r.p.Run(ctx) }()
 	r.t.Cleanup(func() {
 		cancel()
-		<-done
+		if err := <-done; err != nil && !errors.Is(err, context.Canceled) {
+			r.t.Errorf("Run: %v", err)
+		}
 	})
 }
 
