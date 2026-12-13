@@ -846,6 +846,111 @@
       msg);
   }
 
+  // ---------- Profiles (ADR-0085) ----------
+
+  // switchProfile posts a profile change (activate or remove) and, when it
+  // loosens a sensitive setting, shows what changes and asks first.
+  async function switchProfile(path, title) {
+    try {
+      return await api('POST', path, { confirm_sensitive: false });
+    } catch (e) {
+      if (e.status !== 409 || !e.data || !e.data.needs_confirm) throw e;
+      const show = (v) => (v === undefined || v === null ? '(not set)' : Array.isArray(v) ? v.join(', ') || '(empty)' : String(v));
+      const ok = await confirmDialog({
+        title,
+        body: [h('p', null, 'This loosens a setting that affects your security or privacy. It changes:'),
+          h('ul', null, (e.data.changes || []).map((c) => h('li', { class: c.loosens ? 'bad' : '' },
+            h('code', null, c.key), ': ', show(c.old), ' → ', show(c.new)))) ],
+        okLabel: 'Switch', danger: true,
+      });
+      if (!ok) throw Object.assign(new Error('cancelled'), { cancelled: true });
+      return api('POST', path, { confirm_sensitive: true });
+    }
+  }
+
+  // profilesCard lists the profiles, each a set of settings laid over the
+  // rest of config.toml, and lets them be created, edited, switched to and
+  // removed. entries are the form's settings, to pick from.
+  async function profilesCard(entries) {
+    const card = h('div', { class: 'card' });
+    const msg = h('p', { class: 'status-line', role: 'status' });
+    const say = (text, kind) => { msg.className = 'status-line ' + (kind || ''); msg.textContent = text; };
+    const byPath = new Map(entries.map((e) => [e.path, e]));
+    const choices = entries.filter((e) => e.type !== 'secret');
+    async function draw(note, kind) {
+      const data = await api('GET', '/api/profiles');
+      noteRestart(data.restart_needed);
+      const act = async (path, title, done) => {
+        try {
+          const r = await switchProfile(path, title);
+          noteRestart(r.restart_needed);
+          const later = (r.restart || []).length ? ' ' + r.restart.join(', ') + (r.restart.length === 1 ? ' takes' : ' take') + ' effect after Footman restarts.' : '';
+          await draw(done + later, 'good');
+        } catch (e) { if (!e.cancelled) say(e.message, 'bad'); }
+      };
+      const list = data.profiles.map((p) => {
+        const on = data.active === p.name;
+        const rows = Object.keys(p.settings).sort().map((key) => {
+          const base = byPath.get(key) || { path: key, type: 'string', description: '' };
+          const row = settingRow(Object.assign({}, base, { path: 'profiles.' + p.name + '.' + key, value: p.settings[key] }), msg);
+          const remove = h('button', { type: 'button', class: 'quiet' }, 'Take out');
+          remove.addEventListener('click', async () => {
+            try {
+              let r;
+              try { r = await api('POST', '/api/profiles/' + p.name + '/unset', { key }); } catch (e) {
+                if (e.status !== 409) throw e;
+                if (!await confirmDialog({ title: 'Take ' + key + ' out of ' + p.name + '?', body: [h('p', null, 'This setting affects your security or privacy.')], okLabel: 'Take it out', danger: true })) return;
+                r = await api('POST', '/api/profiles/' + p.name + '/unset', { key, confirm_sensitive: true });
+              }
+              noteRestart(r.restart_needed);
+              await draw(key + ' taken out of ' + p.name + '.', 'good');
+            } catch (e) { say(e.message, 'bad'); }
+          });
+          row.appendChild(h('div', { class: 'row' }, remove));
+          return row;
+        });
+        const pick = h('select', { 'aria-label': 'Setting to add to ' + p.name },
+          h('option', { value: '' }, 'Add a setting…'),
+          choices.filter((e) => !(e.path in p.settings)).map((e) => h('option', { value: e.path }, e.path)));
+        const added = h('div');
+        pick.addEventListener('change', () => {
+          const e = byPath.get(pick.value);
+          if (!e) return;
+          fill(added, settingRow(Object.assign({}, e, { path: 'profiles.' + p.name + '.' + e.path }), msg));
+          pick.value = '';
+        });
+        const switchBtn = on
+          ? h('button', { type: 'button', onclick: () => act('/api/profiles/normal/activate', 'Back to your normal settings?', 'Back to your normal settings.') }, 'Back to normal')
+          : h('button', { type: 'button', class: 'primary', onclick: () => act('/api/profiles/' + p.name + '/activate', 'Switch to ' + p.name + '?', p.name + ' is on.') }, 'Switch to it');
+        const removeBtn = h('button', { type: 'button', class: 'danger' }, 'Remove');
+        removeBtn.addEventListener('click', async () => {
+          if (!await confirmDialog({ title: 'Remove ' + p.name + '?', body: [h('p', null, 'The profile and its settings are removed from config.toml.' + (on ? ' It is on, so your normal settings apply again.' : ''))], okLabel: 'Remove', danger: true })) return;
+          await act('/api/profiles/' + p.name + '/remove', 'Remove ' + p.name + '?', p.name + ' removed.');
+        });
+        return h('details', { open: on || undefined },
+          h('summary', null, h('b', null, p.name), ' ', on ? badge('on', 'good') : null, ' ',
+            h('span', { class: 'muted small' }, rows.length + (rows.length === 1 ? ' setting' : ' settings'))),
+          h('div', { class: 'row' }, switchBtn, removeBtn),
+          rows.length ? rows : h('p', { class: 'muted small' }, 'No settings yet: switching to it changes nothing.'),
+          h('div', { class: 'row' }, pick), added);
+      });
+      const name = h('input', { type: 'text', id: 'new-profile', autocomplete: 'off', spellcheck: 'false', placeholder: 'work', 'aria-label': 'New profile name' });
+      const create = h('button', { type: 'button' }, 'Add profile');
+      create.addEventListener('click', async () => {
+        const n = name.value.trim().toLowerCase().replace(/\s+/g, '-');
+        try { await api('POST', '/api/profiles', { name: n }); await draw(n + ' added. Add the settings it changes below.', 'good'); } catch (e) { say(e.message, 'bad'); }
+      });
+      fill(card, h('h3', null, 'Profiles'),
+        h('p', { class: 'small muted' }, 'A profile is a named set of settings laid over the rest, such as work, home or gaming. Say "Alfred, work mode" or "back to normal", or switch here. ',
+          data.active ? ['On now: ', h('b', null, data.active), '. Settings it holds are changed in it.'] : 'None is on: your normal settings apply.',
+          ' A switch that loosens a sensitive setting needs a click.'),
+        list, h('div', { class: 'row' }, h('div', { class: 'grow' }, name), create), msg);
+      if (note) say(note, kind);
+    }
+    await draw();
+    return card;
+  }
+
   async function settingsPage(root) {
     const data = await api('GET', '/api/settings');
     noteRestart(data.restart_needed);
@@ -898,7 +1003,7 @@
     });
     fill(root, h('h2', null, 'Settings'),
       h('p', { class: 'muted' }, 'Every setting Footman has, from its own list. Changes are written to config.toml with your comments kept. Settings marked "restart needed" apply after a restart; the rest apply at once. Settings marked "sensitive" ask you to confirm.'),
-      h('div', { class: 'card' }, search), sections);
+      await profilesCard(data.settings), h('div', { class: 'card' }, search), sections);
   }
 
   // ---------- Action log ----------

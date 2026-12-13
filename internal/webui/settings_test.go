@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
@@ -41,7 +42,7 @@ func TestSettingsFormIsGeneratedFromTheSchema(t *testing.T) {
 		have[e.Path] = e
 	}
 	for _, k := range config.Schema() {
-		if strings.Contains(k.Path, "*") || k.Path == "version" {
+		if strings.Contains(k.Path, "*") || slices.Contains(hiddenSettings, k.Path) {
 			continue
 		}
 		e, ok := have[k.Path]

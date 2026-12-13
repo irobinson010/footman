@@ -109,6 +109,14 @@ func (s *Settings) Get(path string) (string, Status) {
 // once; one that loosens it becomes a click confirmation and is applied, as
 // asked, only on Allow (ADR-0039). Secrets are never set by voice.
 func (s *Settings) Set(path, text string) (string, Status) {
+	if path == config.ActiveProfileKey {
+		// A profile switch is judged by what it changes (ADR-0085).
+		name, ok := s.profileFromValue(text)
+		if !ok {
+			return s.noProfile(s.Store.Current(), strings.TrimSpace(strings.ToLower(text))), Invalid
+		}
+		return s.SwitchProfile(name)
+	}
 	k, verdict, why := config.VoicePolicy(path)
 	never := func(why string) (string, Status) {
 		return fmt.Sprintf("I won't set %s by voice because %s. Use footman config set or edit the config file.", spoken(k.Path), why), Refused
@@ -310,6 +318,8 @@ var aliases = map[string]string{
 	"language":                   "user.language",
 	"default persona":            "personas.default",
 	"transcript history":         "history.transcripts",
+	"profile":                    config.ActiveProfileKey,
+	"active profile":             config.ActiveProfileKey,
 }
 
 // resolve finds the setting a spoken name refers to: an alias, the full key

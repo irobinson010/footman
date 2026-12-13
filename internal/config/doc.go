@@ -42,6 +42,9 @@ type Doc struct {
 	// section[table path] is the offset just after the last line of that
 	// [table] block (header or last key), where new keys are inserted.
 	section map[string]int
+	// headers[table path] is the offset of the start of that [table]
+	// header's line.
+	headers map[string]int
 	// lastRoot is the offset after the last root-level key/value, or -1.
 	lastRoot int
 }
@@ -54,7 +57,7 @@ func ParseDoc(src []byte) (*Doc, error) { return newDoc(src) }
 func (d *Doc) Bytes() []byte { return append([]byte{}, d.src...) }
 
 func newDoc(src []byte) (*Doc, error) {
-	d := &Doc{src: append([]byte{}, src...), raw: map[string]any{}, spans: map[string]span{}, section: map[string]int{}, lastRoot: -1}
+	d := &Doc{src: append([]byte{}, src...), raw: map[string]any{}, spans: map[string]span{}, section: map[string]int{}, headers: map[string]int{}, lastRoot: -1}
 	if err := toml.Unmarshal(d.src, &d.raw); err != nil {
 		var de *toml.DecodeError
 		if errors.As(err, &de) {
@@ -81,6 +84,7 @@ func (d *Doc) index() {
 			table = keyPath(n)
 			if !inArray {
 				d.section[table] = lineEnd(d.src, headerEnd(n))
+				d.headers[table] = lineStart(d.src, headerStart(n))
 			}
 		case unstable.KeyValue:
 			if inArray {
@@ -123,6 +127,15 @@ func (d *Doc) walk(p *unstable.Parser, kv *unstable.Node, prefix string) int {
 	return end
 }
 
+// headerStart returns the offset of a table header's first key part.
+func headerStart(n *unstable.Node) int {
+	it := n.Key()
+	if it.Next() {
+		return int(it.Node().Raw.Offset)
+	}
+	return 0
+}
+
 // headerEnd returns the offset just past a table header's last key part.
 func headerEnd(n *unstable.Node) int {
 	end := 0
@@ -148,6 +161,14 @@ func join(a, b string) string {
 		return b
 	}
 	return a + "." + b
+}
+
+// lineStart returns the offset of the start of the line containing off.
+func lineStart(src []byte, off int) int {
+	for off > 0 && src[off-1] != '\n' {
+		off--
+	}
+	return off
 }
 
 // lineEnd returns the offset just after the newline ending the line that
@@ -223,7 +244,7 @@ func (d *Doc) validate() (*Config, Errors) {
 
 	cfg := Defaults()
 	for _, p := range paths {
-		if isPlugin(p) {
+		if isPlugin(p) || (strings.HasPrefix(p, ProfilesPrefix+".") && p != ActiveProfileKey) {
 			continue
 		}
 		k, ok := Lookup(p)
@@ -248,11 +269,58 @@ func (d *Doc) validate() (*Config, Errors) {
 			}
 		}
 	}
+	errs = append(errs, d.validateProfiles(cfg)...)
 	if len(errs) > 0 {
 		sort.SliceStable(errs, func(i, j int) bool { return errs[i].Line < errs[j].Line })
 		return nil, errs
 	}
+	cfg.overlay()
 	return cfg, nil
+}
+
+// validateProfiles checks the [profiles.<name>] tables against the schema
+// and stores their typed values in cfg (ADR-0085). profiles.active must name
+// one of them, or be empty.
+func (d *Doc) validateProfiles(cfg *Config) Errors {
+	var errs Errors
+	if pr, ok := d.raw[ProfilesPrefix].(map[string]any); ok {
+		for name, v := range pr {
+			if name == "active" {
+				continue
+			}
+			key := ProfilesPrefix + "." + name
+			if !ValidProfileName(name) {
+				errs = append(errs, &Error{Line: d.lineOf(key), Key: key, Msg: "a profile name is lower-case letters and digits, words joined by hyphens (work, deep-work), at most 32 characters"})
+				continue
+			}
+			t, ok := v.(map[string]any)
+			if !ok {
+				errs = append(errs, &Error{Line: d.lineOf(key), Key: key, Msg: "each profile needs its own table: [profiles." + name + "]"})
+				continue
+			}
+			flat := map[string]any{}
+			flatten("", t, flat)
+			values := map[string]any{}
+			for p, raw := range flat {
+				k, err := ProfileSetting(p)
+				if err != nil {
+					errs = append(errs, &Error{Line: d.lineOf(key + "." + p), Key: key + "." + p, Msg: err.Error()})
+					continue
+				}
+				val, err := coerce(k, raw)
+				if err != nil {
+					errs = append(errs, &Error{Line: d.lineOf(key + "." + p), Key: key + "." + p, Msg: err.Error()})
+					continue
+				}
+				values[p] = val
+			}
+			cfg.profiles[name] = values
+		}
+	}
+	if a := cfg.ActiveProfile(); a != "" && cfg.profiles[a] == nil {
+		errs = append(errs, &Error{Line: d.lineOf(ActiveProfileKey), Key: ActiveProfileKey, Msg: fmt.Sprintf("there is no profile called %q: add [profiles.%s] or clear it", a, a)})
+	}
+	return errs
 }
 
 // checkPluginPermissions validates the reserved table
@@ -500,6 +568,13 @@ func (d *Doc) Set(key string, value any) error {
 		lit = l
 	} else {
 		k, ok := Lookup(key)
+		if _, inner, isProfile := ProfileKey(key); isProfile {
+			pk, err := ProfileSetting(inner)
+			if err != nil {
+				return &Error{Key: key, Msg: err.Error()}
+			}
+			k, ok = pk, true
+		}
 		if !ok {
 			return &Error{Key: key, Msg: unknownMsg(key)}
 		}
@@ -560,6 +635,80 @@ func (d *Doc) Unset(key string) error {
 		start--
 	}
 	nd, err := newDoc(replace(d.src, start, lineEnd(d.src, sp.end), ""))
+	if err != nil {
+		return fmt.Errorf("edit would produce invalid TOML: %w", err)
+	}
+	if _, errs := nd.validate(); len(errs) > 0 {
+		return fmt.Errorf("edit would make the config invalid: %w", errs)
+	}
+	*d = *nd
+	return nil
+}
+
+// AddProfile adds an empty profile, a [profiles.<name>] table at the end of
+// the file (ADR-0085). Its settings are added with Set
+// ("profiles.<name>.<key>").
+func (d *Doc) AddProfile(name string) error {
+	key := ProfilesPrefix + "." + name
+	if !ValidProfileName(name) {
+		return &Error{Key: key, Msg: "a profile name is lower-case letters and digits, words joined by hyphens (work, deep-work), at most 32 characters"}
+	}
+	if pr, ok := d.raw[ProfilesPrefix].(map[string]any); ok {
+		if _, exists := pr[name]; exists {
+			return &Error{Key: key, Msg: "there is already a profile called " + name}
+		}
+	}
+	out := ensureNL(d.src)
+	if len(out) > 0 {
+		out = append(out, '\n')
+	}
+	out = append(out, "["+key+"]\n"...)
+	return d.replaceWith(out)
+}
+
+// RemoveProfile removes a profile: its [profiles.<name>] table and any
+// [profiles.<name>.*] tables or profiles.<name>.* keys elsewhere. When it is
+// the profile in force, profiles.active goes too, so the file's own settings
+// apply again. Comments outside those lines are kept.
+func (d *Doc) RemoveProfile(name string) error {
+	key := ProfilesPrefix + "." + name
+	pr, _ := d.raw[ProfilesPrefix].(map[string]any)
+	if _, ok := pr[name]; !ok || !ValidProfileName(name) {
+		return &Error{Key: key, Msg: "there is no profile called " + name}
+	}
+	under := func(p string) bool { return p == key || strings.HasPrefix(p, key+".") }
+	type rng struct{ start, end int }
+	var cut []rng
+	for t, start := range d.headers {
+		if under(t) {
+			cut = append(cut, rng{start, d.section[t]})
+		}
+	}
+	for p, sp := range d.spans {
+		if under(p) || (p == ActiveProfileKey && pr["active"] == name) {
+			cut = append(cut, rng{lineStart(d.src, sp.start), lineEnd(d.src, sp.end)})
+		}
+	}
+	sort.Slice(cut, func(i, j int) bool { return cut[i].start < cut[j].start })
+	out := make([]byte, 0, len(d.src))
+	at := 0
+	for _, r := range cut {
+		if r.end <= at {
+			continue
+		}
+		if r.start > at {
+			out = append(out, d.src[at:r.start]...)
+		}
+		at = r.end
+	}
+	out = append(out, d.src[at:]...)
+	return d.replaceWith(out)
+}
+
+// replaceWith makes out the Doc's text if it parses and validates; otherwise
+// the Doc is left unchanged.
+func (d *Doc) replaceWith(out []byte) error {
+	nd, err := newDoc(out)
 	if err != nil {
 		return fmt.Errorf("edit would produce invalid TOML: %w", err)
 	}
@@ -697,11 +846,18 @@ func (d *Doc) splice(key, lit string) ([]byte, error) {
 			return replace(src, at, at, add), nil
 		}
 	}
-	// Otherwise add "name = value" under [table] (or at the root).
+	// Otherwise add "name = value" under [table] (or at the root). A
+	// profile's setting goes under [profiles.<name>] as a dotted key
+	// ("replies.speak = ..."), so a profile stays one table.
 	i := strings.LastIndex(key, ".")
 	table, name := "", key
 	if i >= 0 {
 		table, name = key[:i], key[i+1:]
+	}
+	if p, inner, ok := ProfileKey(key); ok {
+		if _, own := d.section[table]; !own {
+			table, name = ProfilesPrefix+"."+p, inner
+		}
 	}
 	line := name + " = " + lit + "\n"
 	if table == "" {
@@ -762,6 +918,18 @@ func UnsetFile(path, key string) error {
 		return nil
 	}
 	return editFile(path, func(d *Doc) error { return d.Unset(key) })
+}
+
+// AddProfileFile adds an empty profile to a config file in place,
+// atomically (see Doc.AddProfile). A missing file is created.
+func AddProfileFile(path, name string) error {
+	return editFile(path, func(d *Doc) error { return d.AddProfile(name) })
+}
+
+// RemoveProfileFile removes a profile from a config file in place,
+// atomically (see Doc.RemoveProfile).
+func RemoveProfileFile(path, name string) error {
+	return editFile(path, func(d *Doc) error { return d.RemoveProfile(name) })
 }
 
 // SetFileComment is SetFile that also leaves a comment above the key saying

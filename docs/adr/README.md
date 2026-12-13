@@ -87,3 +87,4 @@ Each significant decision is recorded here, numbered and never deleted. A change
 | [0081](0081-per-plugin-permission-overrides.md) | Per-plugin permission overrides: where they sit among the rules, and how they change | Proposed |
 | [0082](0082-ollama-and-openai-compatible-providers.md) | Ollama and OpenAI-compatible providers, and keeping offline requests local | Proposed |
 | [0083](0083-gemini-provider.md) | Gemini provider: REST streaming, function calling and Google Search grounding | Proposed |
+| [0085](0085-profiles.md) | Profiles: named sets of settings, switched by voice, judged by what they change | Proposed |
