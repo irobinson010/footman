@@ -542,6 +542,11 @@ Annotations are hints from the plugin, so they can only be trusted as far as the
 - `plugins/claude-sessions/`: reads Claude Code's own folder (`~/.claude/sessions/*.json` and the end of each transcript), never writes it. Tools `list_sessions`, `session_status` and `summarize` (all Read); the first two are templates with no AI. Summaries are opt-in and run the owner's own `claude -p` (their subscription), with no tools.
 - `[run] background = true` (approved plugins only) starts a plugin with Footman and keeps it running; this plugin uses it to announce "waiting for you" and "finished" through `footman/notify`, debounced.
 
+### Built: the Calendar plugin (ADR-0079)
+- `plugins/calendar/`: a first-party, read-only plugin for calendar feeds (ICS: Google's secret address, exported Nextcloud, Fastmail or Outlook calendars) and CalDAV servers (Nextcloud, Fastmail, iCloud with an app password). Up to four calendars as numbered slots, like email; every address is a keychain secret. Tools `calendar_events`, `next_event` and `calendar_free` (all Read), with short answers ready to speak.
+- Its own iCalendar parser plus `rrule-go` for RRULE; recurrence is expanded on wall times, with EXDATE, RDATE, RECURRENCE-ID overrides and cancellations, all-day events, and TZIDs resolved through IANA names, Windows names and the file's VTIMEZONE. Floating times and all-day dates are in the owner's zone.
+- Optional reminders ("Team sync in 10 minutes", `reminders = "10m"`, off by default) through `footman/notify` from a background plugin. Setup and the privacy model are in `plugins/calendar/README.md`.
+
 ### Decided
 - **Install by URL** to start. A community plugin index repo comes later.
 - **Event access** is allowed, but only with the explicit `events` permission approved at install.
