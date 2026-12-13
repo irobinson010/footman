@@ -152,10 +152,13 @@ func unitRange(f *field, t Target) (platform.TextRange, bool) {
 	return list[i], true
 }
 
-// rangeSelect is "select from A to B".
+// rangeSelect is "select from A to B", and replacing or deleting such a
+// range, which only the AI's text_replace asks for (ParseTarget).
 func (e *Engine) rangeSelect(ctx context.Context, env Env, f *field, cmd Command) (EditReply, error) {
-	if cmd.Op != OpSelect && cmd.Op != OpFind {
-		return refuse("I can only select a range."), nil
+	switch cmd.Op {
+	case OpSelect, OpFind, OpReplace, OpDelete:
+	default:
+		return refuse("I can only select, replace or delete a range."), nil
 	}
 	a := textedit.Find(f.buf, cmd.Target.Phrase, textedit.Opts{})
 	if len(a.Hits) == 0 {
@@ -174,6 +177,12 @@ func (e *Engine) rangeSelect(ctx context.Context, env Env, f *field, cmd Command
 		return refuse("I can't find " + cmd.Target.To + " after that."), nil
 	}
 	rng := platform.TextRange{Start: ha.Range.Start, End: hb.Range.End}
+	switch cmd.Op {
+	case OpReplace:
+		return e.mutate(ctx, env, f, cmd, textedit.OpReplace, rng, cmd.Text, "Replaced.")
+	case OpDelete:
+		return e.mutate(ctx, env, f, cmd, textedit.OpDelete, rng, "", "Deleted.")
+	}
 	if err := env.A11y.SetSelection(ctx, f.el.Ref, rng); err != nil {
 		return a11yFailure(err)
 	}
@@ -354,6 +363,8 @@ func (e *Engine) ask(ctx context.Context, env Env, f *field, cmd Command, reason
 		target = "the " + unitName(cmd.Target.Unit)
 	case TargetSelection:
 		target = "the selection"
+	case TargetRange:
+		target = "from " + cmd.Target.Phrase + " to " + cmd.Target.To
 	}
 	ok, err := env.Confirm(ctx, Confirmation{Op: cmd.Op.String(), App: f.el.App, Window: f.el.Window, Target: target, Text: text, Reason: reason})
 	if err != nil || !ok {

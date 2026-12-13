@@ -115,16 +115,6 @@ var startTaskDef = llm.ToolDef{
 // converse runs the AI with tools until it replies, hands off a long task, or
 // runs out of rounds.
 func (p *Pipeline) converse(ctx context.Context, id uint64, text string) (string, error) {
-	tools := map[string]plugins.Tool{}
-	var defs []llm.ToolDef
-	for _, t := range p.allTools() {
-		s := t.Spec()
-		tools[s.Name] = t
-		defs = append(defs, llm.ToolDef{Name: s.Name, Description: s.Description, Schema: s.Schema})
-	}
-	if p.d.Worker != nil {
-		defs = append(defs, startTaskDef)
-	}
 	web, webHow := p.webSearching(ctx)
 	system, withSystem := p.systemPrompt(web)
 	// The recent exchanges come first (ADR-0052), then this request. Their
@@ -140,6 +130,22 @@ func (p *Pipeline) converse(ctx context.Context, id uint64, text string) (string
 			histLen = len(msgs)
 			withSystem = false
 		}
+	}
+	// The screen-reading tools go only with requests that look like screen
+	// work (design §5, ADR-0046 section 9).
+	screen := wantsScreenTools(text, msgs)
+	tools := map[string]plugins.Tool{}
+	var defs []llm.ToolDef
+	for _, t := range p.allTools() {
+		s := t.Spec()
+		if !screen && isScreenTool(s.Name) {
+			continue
+		}
+		tools[s.Name] = t
+		defs = append(defs, llm.ToolDef{Name: s.Name, Description: s.Description, Schema: s.Schema})
+	}
+	if p.d.Worker != nil {
+		defs = append(defs, startTaskDef)
 	}
 	msgs = append(msgs, llm.Message{Role: llm.User, Text: p.userTurn(text, withSystem)})
 	ownUntrusted := false // this request brought in untrusted content itself
@@ -322,6 +328,7 @@ func (p *Pipeline) allTools() []plugins.Tool {
 	if _, ok := p.d.Platform.(platform.Accessibility); ok {
 		builtin = append(builtin, textEditTools(p)...)
 		builtin = append(builtin, uiClickTool{p})
+		builtin = append(builtin, screenTools(p)...)
 	}
 	builtin = append(builtin, windowTools(p)...)
 	if _, ok := p.d.Platform.Input().(platform.InputKeys); ok {
