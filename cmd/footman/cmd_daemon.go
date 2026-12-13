@@ -285,6 +285,7 @@ func runDaemon(ctx context.Context, o daemonOptions, logw io.Writer) (err error)
 	pcfg.WakeWords = routerWakeWords(wakeWords)
 	pcfg.FastRules = append([]core.FastRule{
 		core.SettingsRule(settings),
+		core.ProfileRule(settings), // "work mode", "back to normal" (ADR-0085)
 		core.PersonaRule(switcher{w: personas, settings: settings}),
 		core.SettingsUIRule(), // "open settings", "show plugins" (ADR-0072)
 	}, core.DefaultFastRules(nil)...)

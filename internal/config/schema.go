@@ -193,6 +193,8 @@ var schema = []Key{
 	{Path: "web.listen", Type: String, Default: "127.0.0.1:7878", Format: "hostport", Description: "Address of the local web UI and API.", Reload: Restart, Sensitive: true},
 
 	{Path: "ui.tray", Type: Bool, Default: true, Description: "Show the tray icon (a StatusNotifierItem, as KDE Plasma draws it): whether the microphone is off, listening for the wake word or recording, with a menu to switch listening and quiet mode, stop everything, answer pending confirmations and quit (ADR-0071). Without a system tray the icon does not show.", Reload: Restart},
+
+	{Path: "profiles.active", Type: String, Default: "", Description: "The profile in force: a [profiles.<name>] table of settings laid over the rest of this file, such as work, home or gaming (ADR-0085). Empty means none. Switch by voice (\"work mode\", \"back to normal\") or on the Settings page; a switch that would loosen a security-sensitive setting needs a click.", Reload: Live},
 }
 
 var contextItems = []string{"system", "window_title", "clipboard", "selection", "screen", "all"}

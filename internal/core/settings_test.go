@@ -79,8 +79,15 @@ type settingsRigT struct {
 
 func settingsRig(t *testing.T) *settingsRigT {
 	t.Helper()
+	return settingsRigFor(t, settingsFile)
+}
+
+// settingsRigFor is settingsRig with its own config file. The profile rule
+// (ADR-0085) follows the settings rule, as in the daemon.
+func settingsRigFor(t *testing.T, file string) *settingsRigT {
+	t.Helper()
 	path := filepath.Join(t.TempDir(), "config.toml")
-	if err := os.WriteFile(path, []byte(settingsFile), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte(file), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	cfg, err := config.Load(path)
@@ -90,7 +97,7 @@ func settingsRig(t *testing.T) *settingsRigT {
 	sr := &settingsRigT{st: &fileStore{path, cfg}, conf: &fakeConfirmer{}, told: make(chan string, 8)}
 	sr.rig = newRig(t, func(d *core.Deps, c *core.Config) {
 		sr.s = &core.Settings{Store: sr.st, Bus: d.Bus, Confirm: sr.conf, Told: func(s string) { sr.told <- s }}
-		c.FastRules = append([]core.FastRule{core.SettingsRule(sr.s)}, core.DefaultFastRules(nil)...)
+		c.FastRules = append([]core.FastRule{core.SettingsRule(sr.s), core.ProfileRule(sr.s)}, core.DefaultFastRules(nil)...)
 		d.Tools = append(d.Tools, core.SettingsTools(sr.s)...)
 	})
 	return sr

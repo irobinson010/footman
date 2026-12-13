@@ -112,6 +112,24 @@ A plugin's own policy never lifts these, whatever it says:
 
 Details: [ADR-0081](../adr/0081-per-plugin-permission-overrides.md).
 
+## Profiles: work mode, gaming mode
+
+A profile is a named set of settings, such as work, home or gaming. Make one on the settings page (Settings, Profiles) or in `config.toml`:
+
+```toml
+[profiles.work]
+replies.speak = "never"
+notifications.enabled = false
+permissions.act = "confirm"
+
+[profiles.gaming]
+input.wake_word = false
+```
+
+Then say "Alfred, work mode", "switch to gaming mode", "back to normal" or "what profile is on". Settings that apply at once do; Footman says which ones wait for a restart. While a profile is on, changing one of its settings changes it in the profile.
+
+A switch that only changes ordinary settings, or makes Footman stricter, happens at once by voice. One that makes Footman less strict, such as leaving work mode above (its `permissions.act` goes back to your usual one), asks you to click Allow first, like the other security settings. A voice Footman does not know, or a guest, cannot switch profiles. Details: [ADR-0085](../adr/0085-profiles.md).
+
 ## Turning on screen control
 
 Editing the text in an app ("replace brown with red") and, later, clicking things by name need Footman to see what is in other apps. On Linux that goes through the desktop's accessibility service (AT-SPI). It is **off by default**.

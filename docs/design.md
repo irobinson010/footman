@@ -788,7 +788,7 @@ token = "keychain:plugin.troupe.token"
 outward = "deny"                 # tighten by voice, loosen by click; untrusted content, unapproved plugins and speaker limits still apply
 ```
 
-**Profiles (phase 4):** named sets of settings you can switch between by voice ("Alfred, work mode"), for example work, home, and gaming.
+**Profiles (ADR-0085):** named sets of settings you can switch between by voice ("Alfred, work mode", "back to normal"), for example work, home, and gaming. A profile is a `[profiles.<name>]` table of schema keys laid over the rest of the file; `profiles.active` names the one in force. A switch is judged by what it changes, setting by setting: one that only changes ordinary settings or tightens security works by voice at once; one that loosens a security-sensitive setting (leaving a stricter profile included) needs a click. Live settings apply at once and the reply names those that need a restart. Switching automatically (by time, app or network) is later.
 
 ## 29. Security model (draft)
 

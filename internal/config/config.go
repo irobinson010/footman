@@ -24,16 +24,22 @@ func (s SecretRef) String() string { return "keychain:" + s.Name }
 type Config struct {
 	values  map[string]any
 	plugins map[string]map[string]any
+	// base holds the file's own values, before the active profile was laid
+	// over them; profiles holds each [profiles.<name>] table's typed
+	// values by key (ADR-0085).
+	base     map[string]any
+	profiles map[string]map[string]any
 }
 
 // Defaults returns a Config holding every default.
 func Defaults() *Config {
-	c := &Config{values: map[string]any{}, plugins: map[string]map[string]any{}}
+	c := &Config{values: map[string]any{}, plugins: map[string]map[string]any{}, profiles: map[string]map[string]any{}}
 	for _, k := range schema {
 		if k.Default != nil {
 			c.values[k.Path] = cloneValue(k.Default)
 		}
 	}
+	c.overlay()
 	return c
 }
 
@@ -44,7 +50,8 @@ func cloneValue(v any) any {
 	return v
 }
 
-// Get returns the value at a dotted path, or nil if it is not set.
+// Get returns the value at a dotted path, or nil if it is not set. With a
+// profile in force, it is the profile's value where the profile has one.
 func (c *Config) Get(path string) any { return cloneValue(c.values[path]) }
 
 // String returns a string (or secret reference in file form) value, or "".
