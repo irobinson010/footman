@@ -25,6 +25,10 @@ type HandsFreeConfig struct {
 	Edit handsfree.EditConfig
 	// Click is the risky-label list of click by name (handsfree.risky_labels).
 	Click handsfree.ClickConfig
+	// Compose lists the chat and mail apps where a plain Enter in the message
+	// field sends, so the AI's press of it asks (ADR-0046 section 5). The zero
+	// value uses handsfree.DefaultComposeApps.
+	Compose handsfree.ComposeConfig
 	// Numbers is handsfree.max_numbers and handsfree.numbers_timeout.
 	Numbers handsfree.NumbersConfig
 	// Scroll is handsfree.scroll_lines and the "keep scrolling" timing.

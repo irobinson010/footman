@@ -721,6 +721,9 @@ context = { turns = 6, ttl = "10m" }   # remember the last exchanges across comm
 api_key = "keychain:claude"
 model = "claude-haiku-5-5"
 effort = "low"                   # how hard the model thinks before answering: low | medium | high | xhigh | max | default (ADR-0051)
+[ai.providers.gemini]
+api_key = "keychain:gemini"
+model = "gemini-3-flash-preview"   # Google Search grounding is the web search on Gemini 3 models (ADR-0083)
 [ai.providers.ollama]
 url = "http://localhost:11434"
 model = "llama3.2"
