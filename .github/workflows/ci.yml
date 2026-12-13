@@ -36,6 +36,22 @@ jobs:
       - run: go vet ./... && go test ./...
         working-directory: spikes/atspi
 
+  # The Python plugin helper (sdk/python): its offline tests, and the example
+  # plugin started through the real host so the protocol stays compatible.
+  python-sdk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version-file: go.mod
+      - run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install './sdk/python[test]'
+          "$RUNNER_TEMP/venv/bin/python" -m pytest sdk/python
+      - run: |
+          PATH="$RUNNER_TEMP/venv/bin:$PATH" go test -run PythonSDK -v ./internal/plugins/
+
   # The real speech engines (ADR-0027): whisper.cpp built for the CPU
   # (cached), sherpa-onnx from its Go module, and a short real transcription
   # through the daemon.

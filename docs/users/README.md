@@ -20,7 +20,7 @@ While dictating you can also say, as a whole sentence on its own: "new line", "n
 
 ## Pressing keys
 
-Say "Alfred, press control T", "press alt tab", "press escape", "press page down" or "press control shift T then escape". Say a count to repeat a key: "press down five times". You can name the modifiers control, shift, alt and super, the keys a to z, 0 to 9, F1 to F12, the arrows, home, end, page up, page down, tab, enter, escape, delete, backspace, space and some punctuation. Footman only takes a command that starts with "press" or "hit" and is all keys. In a terminal, "press enter" asks "Shall I press enter in the terminal?" first. Some chords are never pressed by voice (`keys.deny`: Control Alt Delete, Control Alt with an F key, Super Space, and Footman's own hotkeys). Details: [ADR-0059](../adr/0059-spoken-key-chords.md).
+Say "Alfred, press control T", "press alt tab", "press escape", "press page down" or "press control shift T then escape". Say a count to repeat a key: "press down five times". You can name the modifiers control, shift, alt and super, the keys a to z, 0 to 9, F1 to F12, the arrows, home, end, page up, page down, tab, enter, escape, delete, backspace, space and some punctuation. Footman only takes a command that starts with "press" or "hit" and is all keys. In a terminal, "press enter" asks "Shall I press enter in the terminal?" first. When you ask the AI to do something that presses keys, Footman asks first before it sends (Control Enter, Control Shift Enter, Alt S, or Enter in a chat or mail message box), opens a run dialog (Super R, Alt F2), or closes a window with unsaved changes (Alt F4, Control W, Control Q; that last one needs a click). Your own spoken "press control enter" is not asked about. Where Footman can't tell whether there is unsaved work, it closes and says so. Some chords are never pressed by voice (`keys.deny`: Control Alt Delete, Control Alt with an F key, Super Space, and Footman's own hotkeys). Details: [ADR-0059](../adr/0059-spoken-key-chords.md).
 
 Say "Alfred, replace brown with red" to edit the text in the field you are in (an app that exposes its text to accessibility tools; it never reads password fields or terminals). It finds whole words nearest the cursor. With two matches it selects the nearest and asks "Replace this one?"; answer "yes", "next", "the second one" or "no". Also: "find brown", "select the last sentence" (or this paragraph, line or word; "select from A to B"), "replace all brown with red", "replace this with red", "delete that", "delete this sentence", "after thanks write kind regards", "insert kind regards after thanks", "go to the end of the paragraph", "go to the end and write see you soon", "undo that" and "put it back". Deleting more than 200 characters, or everything, asks for a click first (`handsfree.large_edit_chars`); "replace all" asks above five matches (`handsfree.replace_all_confirm`); a close but inexact match is never changed without your yes. Details: [ADR-0060](../adr/0060-spoken-text-editing.md).
 
@@ -111,6 +111,24 @@ A plugin's own policy never lifts these, whatever it says:
 - a voice Footman does not know, or a guest, is limited as before ([Your voice](#your-voice-limiting-what-other-voices-can-do)).
 
 Details: [ADR-0081](../adr/0081-per-plugin-permission-overrides.md).
+
+## Profiles: work mode, gaming mode
+
+A profile is a named set of settings, such as work, home or gaming. Make one on the settings page (Settings, Profiles) or in `config.toml`:
+
+```toml
+[profiles.work]
+replies.speak = "never"
+notifications.enabled = false
+permissions.act = "confirm"
+
+[profiles.gaming]
+input.wake_word = false
+```
+
+Then say "Alfred, work mode", "switch to gaming mode", "back to normal" or "what profile is on". Settings that apply at once do; Footman says which ones wait for a restart. While a profile is on, changing one of its settings changes it in the profile.
+
+A switch that only changes ordinary settings, or makes Footman stricter, happens at once by voice. One that makes Footman less strict, such as leaving work mode above (its `permissions.act` goes back to your usual one), asks you to click Allow first, like the other security settings. A voice Footman does not know, or a guest, cannot switch profiles. Details: [ADR-0085](../adr/0085-profiles.md).
 
 ## Turning on screen control
 

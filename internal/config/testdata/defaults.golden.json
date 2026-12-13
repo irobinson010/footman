@@ -121,6 +121,7 @@
   "plugin_host.dev_enabled": [],
   "plugin_host.sandbox": "auto",
   "plugin_host.unsandboxed": [],
+  "profiles.active": "",
   "reading.ai_max_chars": 8000,
   "reading.max_chars": 20000,
   "reading.terminal_lines": 15,

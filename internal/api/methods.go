@@ -116,6 +116,10 @@ func Register(s *Server, d Deps) {
 	s.Handle("config.set", m.configSet)
 	s.Handle("config.unset", m.configUnset)
 	s.Handle("config.schema", m.configSchema)
+	s.Handle("profiles.list", m.profilesList)
+	s.Handle("profiles.create", m.profilesCreate)
+	s.Handle("profiles.delete", m.profilesDelete)
+	s.Handle("profiles.switch", m.profilesSwitch)
 	s.Handle("system.stop_everything", m.stopEverything)
 	s.Handle("system.set_listening", m.setListening)
 	s.Handle("speech.transcribe", m.speechTranscribe)
@@ -603,6 +607,15 @@ func configResult(cfg *config.Config, key string) ConfigSetResult {
 	res := ConfigSetResult{Key: key}
 	if id, rest, ok := pluginKey(key); ok {
 		res.Value = pluginValue(cfg.Plugin(id), rest)
+	} else if name, inner, ok := config.ProfileKey(key); ok {
+		// A profile's setting (ADR-0085): it takes effect now only in
+		// the profile in force.
+		k, _ := config.Lookup(inner)
+		res.Value = apiValue(cfg.Profile(name)[inner])
+		res.Reload = string(config.Live)
+		if cfg.ActiveProfile() == name {
+			res.Reload = string(k.Reload)
+		}
 	} else {
 		k, _ := config.Lookup(key)
 		res.Value = apiValue(cfg.Get(key))
@@ -643,7 +656,8 @@ func (m *methods) configUnset(ctx context.Context, c *Conn, params json.RawMessa
 		return nil, Errorf(CodeInvalidParams, "key is required")
 	}
 	if _, ok := config.Lookup(p.Key); !ok {
-		if _, _, plugin := pluginKey(p.Key); !plugin {
+		_, _, profile := config.ProfileKey(p.Key)
+		if _, _, plugin := pluginKey(p.Key); !plugin && !profile {
 			return nil, Errorf(CodeInvalidParams, "%s is not a setting", p.Key)
 		}
 	}
@@ -810,10 +824,15 @@ func (f *ConfigFile) Replace(cfg *config.Config) {
 	f.mu.Unlock()
 }
 
-// Set edits one key in the file, keeping comments, and reloads it.
+// Set edits one key in the file, keeping comments, and reloads it. A key
+// the profile in force overlays is changed in that profile, so the change
+// takes effect (ADR-0085).
 func (f *ConfigFile) Set(key string, value any) (*config.Config, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.cur != nil {
+		key = f.cur.Target(key)
+	}
 	if err := config.SetFile(f.path, key, value); err != nil {
 		return nil, err
 	}
