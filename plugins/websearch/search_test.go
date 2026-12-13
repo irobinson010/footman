@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -184,5 +186,42 @@ func TestCleanTextAndCut(t *testing.T) {
 	}
 	if got := cut("short", 12); got != "short" {
 		t.Errorf("cut = %q", got)
+	}
+}
+
+// A redirect to another host is never followed: Go would copy the
+// X-Subscription-Token header to it and hand the Brave key over.
+func TestBraveKeyNeverFollowsARedirectElsewhere(t *testing.T) {
+	var leaked atomic.Bool
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-Subscription-Token") != "" {
+			leaked.Store(true)
+		}
+		_, _ = w.Write([]byte(`{"web":{"results":[]}}`))
+	}))
+	t.Cleanup(other.Close)
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, other.URL+"/steal", http.StatusFound)
+	}))
+	t.Cleanup(api.Close)
+	s, err := newSearcher(Config{Backend: "brave", BraveKey: testKey, BraveEndpoint: api.URL + "/res"}, searchClient())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = s.Search(context.Background(), "weather", 3)
+	var se *serviceError
+	if !errors.As(err, &se) || se.Status != http.StatusFound {
+		t.Errorf("err = %v, want a 302 refusal", err)
+	}
+	if leaked.Load() {
+		t.Error("the key was sent to the redirect's host")
+	}
+}
+
+// Characters outside Cf that show nothing are removed too.
+func TestCleanTextDropsOtherInvisibles(t *testing.T) {
+	in := "A\U000E0101\U000E0120B\u3164C"
+	if got := cleanText(in); got != "ABC" {
+		t.Errorf("cleanText = %q", got)
 	}
 }

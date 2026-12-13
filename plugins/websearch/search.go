@@ -62,13 +62,26 @@ func newSearcher(c Config, client *http.Client) (searcher, error) {
 }
 
 // searchClient is the HTTP client for the search service. It goes straight
-// to the service (no proxy from the environment) and gives up after
-// searchTimeout.
+// to the service (no proxy from the environment), gives up after
+// searchTimeout, and follows a redirect only on the same host: Go copies
+// headers such as X-Subscription-Token to a redirect's new host, so a
+// redirect elsewhere would hand the Brave key to it.
 func searchClient() *http.Client {
 	tr := http.DefaultTransport.(*http.Transport).Clone()
 	tr.Proxy = nil
 	tr.ResponseHeaderTimeout = searchTimeout
-	return &http.Client{Transport: tr, Timeout: searchTimeout}
+	return &http.Client{Transport: tr, Timeout: searchTimeout, CheckRedirect: sameHostRedirect}
+}
+
+// sameHostRedirect allows at most three redirects, all to the host first asked.
+func sameHostRedirect(req *http.Request, via []*http.Request) error {
+	if len(via) > 3 {
+		return errors.New("the search service redirected too many times")
+	}
+	if !strings.EqualFold(req.URL.Host, via[0].URL.Host) {
+		return http.ErrUseLastResponse // answered as an error status, never followed
+	}
+	return nil
 }
 
 // ---- SearXNG ----
@@ -308,12 +321,19 @@ func cleanText(s string) string {
 		switch {
 		case unicode.IsSpace(r):
 			return ' '
-		case unicode.IsControl(r), unicode.Is(unicode.Cf, r), r == utf8.RuneError:
+		case unicode.IsControl(r), unicode.Is(unicode.Cf, r), r == utf8.RuneError, invisible(r):
 			return -1
 		}
 		return r
 	}, s)
 	return strings.Join(strings.Fields(s), " ")
+}
+
+// invisible reports characters outside Cf that show nothing yet can carry
+// hidden text: the variation selectors supplement (used to smuggle bytes
+// after a visible character) and the Hangul filler letters.
+func invisible(r rune) bool {
+	return (r >= 0xE0100 && r <= 0xE01EF) || r == 0x115F || r == 0x1160 || r == 0x3164 || r == 0xFFA0
 }
 
 // cut shortens s to at most n characters, at a word boundary when there is

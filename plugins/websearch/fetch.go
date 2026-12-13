@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"syscall"
@@ -270,24 +271,67 @@ var blockTags = map[string]bool{
 	"dd": true, "hr": true, "aside": true, "figure": true, "figcaption": true, "td": true, "th": true,
 }
 
+// voidTags never have an end tag, so they cannot hide what follows them.
+var voidTags = map[string]bool{
+	"area": true, "base": true, "br": true, "col": true, "embed": true, "hr": true, "img": true,
+	"input": true, "link": true, "meta": true, "param": true, "source": true, "track": true, "wbr": true,
+}
+
+// hiddenStyleRe matches inline styles that keep an element off the screen.
+var hiddenStyleRe = regexp.MustCompile(`(?i)display\s*:\s*none|visibility\s*:\s*hidden`)
+
+// hiddenElement reports whether the tag at z is marked as not shown: a
+// hidden attribute, aria-hidden="true" or an inline style that hides it.
+// Text a reader never sees is where a page puts instructions meant only for
+// an AI, so it is left out.
+func hiddenElement(z *html.Tokenizer) bool {
+	for {
+		k, v, more := z.TagAttr()
+		switch strings.ToLower(string(k)) {
+		case "hidden":
+			return true
+		case "aria-hidden":
+			if strings.EqualFold(strings.TrimSpace(string(v)), "true") {
+				return true
+			}
+		case "style":
+			if hiddenStyleRe.Match(v) {
+				return true
+			}
+		}
+		if !more {
+			return false
+		}
+	}
+}
+
 // htmlText returns a page's title and its readable text: one paragraph per
-// line, no markup, no scripts, styles, menus or forms. Links keep their text,
-// never their address.
+// line, no markup, no scripts, styles, menus or forms, and nothing marked
+// hidden. Links keep their text, never their address.
 func htmlText(r io.Reader) (title, text string) {
 	z := html.NewTokenizer(r)
 	var b strings.Builder
 	skip := 0
 	inTitle := false
+	hideTag, hideDepth := "", 0 // the hidden element being skipped, and how deep in it
 	for {
 		tt := z.Next()
 		switch tt {
 		case html.ErrorToken:
 			return cleanText(title), plainText(b.String())
 		case html.StartTagToken, html.SelfClosingTagToken:
-			name, _ := z.TagName()
+			name, hasAttr := z.TagName()
 			tag := string(name)
 			if tag == "title" {
 				inTitle = true
+			}
+			if tt == html.StartTagToken && !voidTags[tag] {
+				switch {
+				case hideDepth > 0 && tag == hideTag:
+					hideDepth++
+				case hideDepth == 0 && hasAttr && hiddenElement(z):
+					hideTag, hideDepth = tag, 1
+				}
 			}
 			if skipTags[tag] && tt == html.StartTagToken {
 				skip++
@@ -301,6 +345,9 @@ func htmlText(r io.Reader) (title, text string) {
 			if tag == "title" {
 				inTitle = false
 			}
+			if hideDepth > 0 && tag == hideTag {
+				hideDepth--
+			}
 			if skipTags[tag] && skip > 0 {
 				skip--
 			}
@@ -311,7 +358,7 @@ func htmlText(r io.Reader) (title, text string) {
 			if inTitle && title == "" {
 				title = string(z.Text())
 			}
-			if skip == 0 {
+			if skip == 0 && hideDepth == 0 {
 				b.Write(z.Text())
 				b.WriteByte(' ')
 			}

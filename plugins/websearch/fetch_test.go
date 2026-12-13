@@ -231,3 +231,26 @@ func TestFetchOnlyTextAndOnlySoMuch(t *testing.T) {
 		t.Errorf("latin1: %+v, %v", p, err)
 	}
 }
+
+// Text a reader never sees (hidden, aria-hidden, display:none) is where a
+// page hides instructions for an AI, so it is left out; nesting the same tag
+// inside does not end the hidden part early.
+func TestFetchLeavesOutHiddenText(t *testing.T) {
+	page := `<p>Visible one.</p>
+<div hidden><div>inner</div>Secret A</div>
+<span aria-hidden="true">Secret B</span>
+<p style="color:red; DISPLAY : none">Secret C</p>
+<div style="visibility:hidden">Secret D</div>
+<img hidden src="x.png"><p>Visible two.</p>`
+	srv, f := pageServer(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = w.Write([]byte(page))
+	})
+	p, err := f.fetch(context.Background(), srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Text != "Visible one.\nVisible two." {
+		t.Errorf("text = %q", p.Text)
+	}
+}

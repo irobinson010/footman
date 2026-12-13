@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -210,7 +212,7 @@ func (a *app) fetchPage(ctx context.Context, raw string, maxChars int) toolResul
 	}
 	// The page cannot close the frame below: a line of dashes inside it is
 	// made shorter.
-	text = strings.ReplaceAll(text, "---", "- -")
+	text = defuseFrame(text)
 	var b strings.Builder
 	fmt.Fprintf(&b, "Page from %s", p.Domain)
 	if p.Title != "" {
@@ -225,4 +227,24 @@ func (a *app) fetchPage(ctx context.Context, raw string, maxChars int) toolResul
 	}
 	b.WriteString("--- end of page text ---")
 	return ok("%s", b.String())
+}
+
+// frameLineRe finds the words of the frame's closing line, however written:
+// any case, and any spacing or dashes around them.
+var frameLineRe = regexp.MustCompile(`(?i)end\s+of\s+page\s+text`)
+
+// defuseFrame keeps a page from closing the frame around it early: a run of
+// three dashes (ASCII or any Unicode dash) is broken up, and the closing
+// line's words are changed, so neither can pass for the real end.
+func defuseFrame(text string) string {
+	text = strings.Map(func(r rune) rune {
+		if unicode.Is(unicode.Pd, r) || r == '\u2212' { // dashes and the minus sign
+			return '-'
+		}
+		return r
+	}, text)
+	for strings.Contains(text, "---") { // "-----" becomes "- ---" in one pass
+		text = strings.ReplaceAll(text, "---", "- -")
+	}
+	return frameLineRe.ReplaceAllString(text, "end of the page's text")
 }
