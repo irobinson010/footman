@@ -152,8 +152,11 @@ func voiceLine(v api.VoiceStatus) string {
 	}
 	if !v.Enrolled {
 		line := "not enrolled (footman voice enroll); every voice is treated as yours"
-		if v.Mismatch != "" {
-			line = fmt.Sprintf("the voice profile was made with %s; enroll again (footman voice enroll)", v.Mismatch)
+		switch {
+		case v.Mismatch != "":
+			line = fmt.Sprintf("the voice profile was made with %s; enroll again (footman voice enroll); until then voices are treated as unknown", v.Mismatch)
+		case v.Problem != "":
+			line = "the voice profile cannot be used: " + v.Problem + "; until then voices are treated as unknown"
 		}
 		return line
 	}
@@ -165,9 +168,12 @@ func voiceLine(v api.VoiceStatus) string {
 	if n := len(v.Guests); n > 0 {
 		line += fmt.Sprintf(", %s until %s", plural(n, "guest"), v.Guests[n-1].Local().Format("15:04"))
 	}
+	if v.Problem != "" {
+		line += "; cannot check voices: " + v.Problem + " (they are treated as unknown)"
+	}
 	if v.Last != "" {
 		line += fmt.Sprintf("; last voice %s", v.Last)
-		if v.Last != speaker.Unverified {
+		if v.Last != speaker.Unverified && v.Last != speaker.Failed {
 			line += fmt.Sprintf(" (score %.2f)", v.LastScore)
 		}
 	}

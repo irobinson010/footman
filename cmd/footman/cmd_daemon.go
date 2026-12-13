@@ -177,7 +177,7 @@ func runDaemon(ctx context.Context, o daemonOptions, logw io.Writer) (err error)
 		deps.Speaker.Live = func() speaker.Settings { return speakerSettings(cfgFile.Current()) }
 		deps.Speaker.Logf = logf
 		if err := deps.Speaker.Load(); err != nil {
-			logf("voice profile not used: %v", err)
+			logf("voice profile not used: %v; with speaker.mode limit or owner-only, every voice is treated as unknown until you enroll again (footman voice enroll) or forget it (footman voice forget)", err)
 		}
 		// The voice profile is Footman's to remove (ADR-0023).
 		if err := install.RecordIn(o.dataDir, install.Entry{Kind: install.KindTree, Group: install.GroupData, Path: filepath.Dir(deps.Speaker.Path)}); err != nil {
@@ -685,6 +685,8 @@ func wire(cfg *config.Config, o daemonOptions, wakeWords []string, logf func(str
 	var why string
 	if d.Speaker, impl["speaker"], why = newRecognizer(name(defaultSpeaker), dirs, o.dataDir, devFakes); d.Speaker == nil {
 		logf("speaker recognition unavailable: %s", why)
+	} else if why != "" {
+		logf("speaker recognition cannot check voices: %s; with a voice profile and speaker.mode limit or owner-only, every voice it cannot check is treated as unknown until this is fixed", why)
 	}
 	// Text-to-speech is built after wiring, for the persona's engine (see
 	// ttsEngines); it is optional, as replies can be shown instead.

@@ -23,17 +23,20 @@ func (v Voice) Empty() bool { return len(v.emb) == 0 }
 type Check struct {
 	Who Who
 	// Score is the best cosine similarity found: against the owner, or
-	// against the matching guest. 0 for Unverified.
+	// against the matching guest. 0 for Unverified and Failed.
 	Score float64
 	// Audio is how long the scored audio was.
 	Audio time.Duration
-	// Voice is the utterance's voice, for AllowGuest. Empty for
-	// Unverified.
+	// Voice is the utterance's voice, for AllowGuest and Adapt. Empty for
+	// Unverified and Failed.
 	Voice Voice
-	// Adapted is true when the utterance was folded into the profile.
-	Adapted bool
-	// Err is why an utterance long enough to score was not scored.
+	// Err is why an utterance long enough to score was not scored (Failed).
 	Err error
+
+	// adapt is true when the utterance may be folded into the profile
+	// (Adapt), and epoch the profile it was scored against.
+	adapt bool
+	epoch uint64
 }
 
 // Recognizer scores utterances against the owner's profile and the allowed
@@ -51,17 +54,34 @@ type Recognizer struct {
 	Now func() time.Time
 	// Logf reports failures to save the adapted profile. May be nil.
 	Logf func(format string, args ...any)
+	// Ready, if set, says why voices cannot be scored now (the model is not
+	// downloaded, say), or nil. While it fails, every utterance long
+	// enough to score is Failed, and Status reports the problem.
+	Ready func() error
 	// Live, if set, returns the current speaker.* settings on every use, so
 	// a config change applies at once; Configure is then ignored.
 	Live func() Settings
+
+	// saveMu orders the writes of the profile file: enrolling, forgetting,
+	// loading and saving an adaptation.
+	saveMu sync.Mutex
+	// beforeSave, if set, runs before an adaptation is saved (tests).
+	beforeSave func()
 
 	mu       sync.Mutex
 	set      Settings
 	prof     *Profile
 	mismatch string // the model of a profile that was not used
-	guests   []guest
-	last     Check
-	lastAt   time.Time
+	// broken says why a profile file exists but cannot be used (another
+	// model, or unreadable): voices are then Failed, not waved through.
+	broken string
+	// gen counts every change of the profile, and epoch every enrollment,
+	// forgetting and load: a save of an older gen is dropped, and an
+	// utterance scored against an older epoch is not adapted from.
+	gen, epoch uint64
+	guests     []guest
+	last       Check
+	lastAt     time.Time
 }
 
 type guest struct {
@@ -77,18 +97,26 @@ func (r *Recognizer) now() time.Time {
 }
 
 // Load reads the profile from Path. A missing file means not enrolled. A
-// profile made with another model is kept on disk but not used.
+// profile made with another model, or one that cannot be read, is kept on
+// disk but not used, and recognition fails closed: every voice long enough
+// to score is Failed until the owner enrolls again or forgets it.
 func (r *Recognizer) Load() error {
+	r.saveMu.Lock()
+	defer r.saveMu.Unlock()
 	p, err := LoadProfile(r.Path)
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.prof, r.mismatch = nil, ""
+	r.prof, r.mismatch, r.broken = nil, "", ""
+	r.gen++
+	r.epoch++
 	if err != nil {
+		r.broken = fmt.Sprintf("the voice profile could not be read (%v): enroll again with footman voice enroll", err)
 		return err
 	}
 	if p != nil && p.Model != r.Model {
 		r.mismatch = p.Model
-		return fmt.Errorf("the voice profile was made with %s, not %s: enroll again with footman voice enroll", p.Model, r.Model)
+		r.broken = fmt.Sprintf("the voice profile was made with %s, not %s: enroll again with footman voice enroll", p.Model, r.Model)
+		return errors.New(r.broken)
 	}
 	r.prof = p
 	return nil
@@ -123,21 +151,27 @@ func (r *Recognizer) Enrolled() bool {
 }
 
 // Mode is the mode in effect: the setting, or ModeOff without a profile.
+// A profile file that exists but cannot be used keeps the setting, so
+// recognition fails closed.
 func (r *Recognizer) Mode() Mode {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.prof == nil {
+	if r.prof == nil && r.broken == "" {
 		return ModeOff
 	}
 	return r.settingsLocked().Mode
 }
 
 func (r *Recognizer) setProfile(p *Profile) error {
+	r.saveMu.Lock()
+	defer r.saveMu.Unlock()
 	if err := SaveProfile(r.Path, p); err != nil {
 		return fmt.Errorf("save voice profile: %w", err)
 	}
 	r.mu.Lock()
-	r.prof, r.mismatch = p, ""
+	r.prof, r.mismatch, r.broken = p, "", ""
+	r.gen++
+	r.epoch++
 	r.mu.Unlock()
 	return nil
 }
@@ -145,36 +179,53 @@ func (r *Recognizer) setProfile(p *Profile) error {
 // Forget deletes the profile and reports whether there was one. Guests stay
 // until they expire, but without a profile no voice is checked.
 func (r *Recognizer) Forget() (bool, error) {
+	r.saveMu.Lock()
+	defer r.saveMu.Unlock()
 	ok, err := RemoveProfile(r.Path)
 	if err != nil {
 		return false, err
 	}
 	r.mu.Lock()
-	had := r.prof != nil || r.mismatch != ""
-	r.prof, r.mismatch = nil, ""
+	had := r.prof != nil || r.broken != ""
+	r.prof, r.mismatch, r.broken = nil, "", ""
+	r.gen++
+	r.epoch++
 	r.last, r.lastAt = Check{}, time.Time{}
 	r.mu.Unlock()
 	return ok || had, nil
 }
 
-// Identify scores the voice in a. Audio shorter than MinSpeech, or that the
-// embedder fails on, is Unverified. A confident owner utterance is folded
-// into the profile when speaker.adapt is on. Without a profile it returns
-// Unverified without embedding anything.
+// Identify scores the voice in a. Audio shorter than MinSpeech is
+// Unverified; audio long enough that cannot be scored (Ready fails, the
+// embedder fails or ctx ends) is Failed, as is every voice while the profile
+// file cannot be used. Without a profile it returns Unverified without
+// embedding anything. A confident owner utterance is marked for Adapt,
+// which the caller calls once the turn is accepted.
 func (r *Recognizer) Identify(ctx context.Context, a speech.Audio) Check {
 	c := Check{Who: Unverified, Audio: a.Duration()}
 	r.mu.Lock()
-	enrolled := r.prof != nil
+	enrolled, broken := r.prof != nil, r.broken
 	r.mu.Unlock()
-	if !enrolled || c.Audio < MinSpeech {
+	switch {
+	case broken != "":
+		c.Who, c.Err = Failed, errors.New(broken)
+		return r.remember(c)
+	case !enrolled || c.Audio < MinSpeech:
 		return r.remember(c)
 	}
-	emb, err := r.Embedder.Embed(ctx, a)
+	var emb []float32
+	err := ctx.Err()
+	if err == nil && r.Ready != nil {
+		err = r.Ready()
+	}
+	if err == nil {
+		emb, err = r.Embedder.Embed(ctx, a)
+	}
 	if err == nil && normalized(emb) == nil {
 		err = errors.New("empty embedding")
 	}
 	if err != nil {
-		c.Err = err
+		c.Who, c.Err = Failed, err
 		return r.remember(c)
 	}
 	c.Voice = Voice{emb: emb}
@@ -186,16 +237,15 @@ func (r *Recognizer) Identify(ctx context.Context, a speech.Audio) Check {
 		return r.remember(Check{Who: Unverified, Audio: c.Audio})
 	}
 	c.Score = Cosine(emb, p.current())
-	var save *Profile
 	switch {
 	case c.Score >= s.Threshold:
 		c.Who = Owner
-		if s.Adapt && c.Audio >= AdaptMinSpeech && c.Score >= s.Threshold+AdaptMargin {
-			np := *p
-			np.Adapted = slices.Clone(p.Adapted)
-			np.adapt(emb)
-			r.prof, save, c.Adapted = &np, &np, true
-		}
+		// Only an utterance that is clearly the owner against both what is
+		// scored now and what was enrolled may move the profile, so it
+		// cannot ratchet away from the enrollment.
+		gate := s.Threshold + AdaptMargin
+		c.adapt = c.Audio >= AdaptMinSpeech && c.Score >= gate && Cosine(emb, p.Centroid) >= gate
+		c.epoch = r.epoch
 	default:
 		c.Who = Unknown
 		r.pruneLocked(now)
@@ -210,12 +260,53 @@ func (r *Recognizer) Identify(ctx context.Context, a speech.Audio) Check {
 		}
 	}
 	r.mu.Unlock()
-	if save != nil {
-		if err := SaveProfile(r.Path, save); err != nil && r.Logf != nil {
-			r.Logf("voice: could not save the adapted profile: %v", err)
-		}
-	}
 	return r.remember(c)
+}
+
+// Adapt folds the owner utterance c into the profile, when Identify found it
+// confident enough, speaker.adapt is on and the profile is still the one it
+// was scored against, and reports whether it did. The caller calls it only
+// for an accepted turn: the wake word verified, the speech transcribed and
+// acted on, so audio that never became a command does not move the profile.
+func (r *Recognizer) Adapt(c Check) bool {
+	if !c.adapt || c.Who != Owner || c.Voice.Empty() {
+		return false
+	}
+	r.mu.Lock()
+	p := r.prof
+	if p == nil || c.epoch != r.epoch || !r.settingsLocked().Adapt {
+		r.mu.Unlock()
+		return false
+	}
+	np := *p
+	np.Adapted = slices.Clone(p.Adapted)
+	np.adapt(c.Voice.emb)
+	r.prof = &np
+	r.gen++
+	gen := r.gen
+	r.mu.Unlock()
+	r.save(&np, gen)
+	return true
+}
+
+// save writes the adapted profile p of generation gen, unless the profile
+// changed meanwhile (forgotten, enrolled again, or adapted further): a
+// stale save is dropped, so it can never bring back a forgotten voice.
+func (r *Recognizer) save(p *Profile, gen uint64) {
+	if r.beforeSave != nil {
+		r.beforeSave()
+	}
+	r.saveMu.Lock()
+	defer r.saveMu.Unlock()
+	r.mu.Lock()
+	stale := r.gen != gen
+	r.mu.Unlock()
+	if stale {
+		return
+	}
+	if err := SaveProfile(r.Path, p); err != nil && r.Logf != nil {
+		r.Logf("voice: could not save the adapted profile: %v", err)
+	}
 }
 
 func (r *Recognizer) remember(c Check) Check {
@@ -289,6 +380,10 @@ type Status struct {
 	// Mismatch names the model of a profile that is not used because it
 	// was made with another model.
 	Mismatch string `json:"mismatch,omitempty"`
+	// Problem says why voices cannot be checked now (the model is
+	// missing, the profile cannot be used); recognition then fails closed,
+	// treating every voice long enough to check as unknown.
+	Problem string `json:"problem,omitempty"`
 	// Mode is the mode in effect (off without a profile).
 	Mode Mode `json:"mode"`
 	// Guests are when each allowed guest's access ends.
@@ -303,9 +398,18 @@ type Status struct {
 func (r *Recognizer) Status() Status {
 	guests := r.Guests()
 	mode := r.Mode()
+	var problem string
+	if r.Ready != nil {
+		if err := r.Ready(); err != nil {
+			problem = err.Error()
+		}
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	st := Status{Mode: mode, Guests: guests, Mismatch: r.mismatch, Last: r.last.Who, LastScore: r.last.Score, LastAt: r.lastAt}
+	if r.broken != "" {
+		problem = r.broken
+	}
+	st := Status{Mode: mode, Guests: guests, Mismatch: r.mismatch, Problem: problem, Last: r.last.Who, LastScore: r.last.Score, LastAt: r.lastAt}
 	if p := r.prof; p != nil {
 		st.Enrolled, st.Model, st.Readings, st.At, st.Adapted = true, p.Model, p.Count, p.Enrolled, p.AdaptCount
 	}

@@ -38,9 +38,11 @@ type Reading struct {
 // Enrollment collects the owner's readings. Make one with
 // Recognizer.Enroll; it is safe for concurrent use.
 type Enrollment struct {
-	r    *Recognizer
-	mu   sync.Mutex
-	embs [][]float32
+	r  *Recognizer
+	mu sync.Mutex
+	// all is every reading long enough to embed, embs those kept: the ones
+	// that sound like the rest (consistent).
+	all, embs [][]float32
 }
 
 // ErrNotEnough is returned by Finish without MinReadings consistent readings.
@@ -74,17 +76,57 @@ func (e *Enrollment) Add(ctx context.Context, a speech.Audio) (Reading, error) {
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if len(e.embs) > 0 && len(emb) != len(e.embs[0]) {
+	if len(e.all) > 0 && len(emb) != len(e.all[0]) {
 		return rd, errors.New("voice: the model changed during enrollment")
 	}
-	if len(e.embs) > 0 && Cosine(emb, mean(e.embs)) < OutlierScore {
-		rd.Count = len(e.embs)
+	e.all = append(e.all, emb)
+	keep := consistent(e.all)
+	e.embs = e.embs[:0]
+	for _, i := range keep {
+		e.embs = append(e.embs, e.all[i])
+	}
+	rd.Count = len(e.embs)
+	if len(keep) == 0 || keep[len(keep)-1] != len(e.all)-1 {
 		rd.Problem = "That did not sound like the other readings. Please read it again, close to the microphone, with no one else talking."
 		return rd, nil
 	}
-	e.embs = append(e.embs, emb)
-	rd.Accepted, rd.Count = true, len(e.embs)
+	rd.Accepted = true
 	return rd, nil
+}
+
+// consistent returns the indices of the readings in all that sound alike,
+// in order. The
+// first is kept until there are two; a second that does not sound like it
+// is left out; from three on, each reading, the first included, is checked
+// against the average of all the others (leave one out), so a first reading
+// by someone else, or a cough, is dropped once the owner's readings
+// outnumber it.
+func consistent(all [][]float32) []int {
+	switch len(all) {
+	case 0:
+		return nil
+	case 1:
+		return []int{0}
+	case 2:
+		if Cosine(all[1], all[0]) < OutlierScore {
+			return []int{0}
+		}
+		return []int{0, 1}
+	}
+	var out []int
+	for i, v := range all {
+		if Cosine(v, mean(others(all, i))) >= OutlierScore {
+			out = append(out, i)
+		}
+	}
+	return out
+}
+
+// others is vs without its i-th element.
+func others(vs [][]float32, i int) [][]float32 {
+	out := make([][]float32, 0, len(vs)-1)
+	out = append(out, vs[:i]...)
+	return append(out, vs[i+1:]...)
 }
 
 // Finish averages the readings into the owner's profile, saves it (replacing
@@ -116,10 +158,7 @@ func keepConsistent(embs [][]float32) [][]float32 {
 	}
 	var out [][]float32
 	for i, v := range embs {
-		rest := make([][]float32, 0, len(embs)-1)
-		rest = append(rest, embs[:i]...)
-		rest = append(rest, embs[i+1:]...)
-		if Cosine(v, mean(rest)) >= OutlierScore {
+		if Cosine(v, mean(others(embs, i))) >= OutlierScore {
 			out = append(out, v)
 		}
 	}

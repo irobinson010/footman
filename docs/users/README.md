@@ -71,6 +71,8 @@ Enrolling sets `speaker.mode` to `limit` (if it was `off`). Then, for each comma
 | You | Everything, as before. | Everything, as before. |
 | A voice Footman does not know | Questions, the time and weather, reading things aloud. Anything that opens, types, clicks, sends, deletes, runs commands or changes settings gets "Sorry, I don't know your voice, so I can only answer questions." | Ignored: no reply at all. |
 | A guest you allowed | Questions and everyday things (open, play, volume), but not sending, deleting, running commands, starting tasks or changing settings. | The same. |
+| Anyone, in under a second (too short to tell who) | The same as a guest. | The same as a guest. |
+| Anyone, when Footman cannot check voices (the speaker model is missing, say) | The same as a voice it does not know. | Ignored. |
 | Anyone | "Stop", "cancel", "never mind", "be quiet", "pause" and "Alfred, stop everything" always work. | The same. |
 
 When Footman refuses someone in `limit` mode it asks you, with a notification (and on the settings page's Permissions tab), whether to let that voice in as a guest for `speaker.guest_minutes` (60 by default). Only a click allows it: a spoken "yes" never does, because the person asking could say it. Guests are kept in memory only and are gone when Footman restarts; "End guest access" on the page or `footman voice guests end` ends it at once.
@@ -81,12 +83,14 @@ What it does **not** do:
 
 - **It is not a defense against recordings or voice clones.** A recording of you, or a cloned voice, sounds like you to it. Everything that needed a click before still needs a click.
 - Someone whose voice is close to yours (a sibling, say) may be taken for you. If that happens, raise `speaker.threshold` to 0.7 or so.
-- A very short command (under about a second, like a bare "yes") cannot be checked, so it is not blocked. A destructive action always needs a click anyway.
+- A very short command (under about a second) cannot be checked, so it gets only what a guest gets. Footman checks the wake word together with the command, so "Alfred, ... send it" usually counts as long enough; if you are refused, say it again with the wake word, in one go. A bare spoken "yes" is short too: it can approve an everyday action, but anything that sends something needs an answer long enough to recognize you ("Alfred, yes please") or a click. A destructive action always needs a click anyway.
+- Only you can clear the conversation ("start over"), and no other voice, short or not, hears what you asked before.
+- If Footman knows your voice but cannot check voices (the speaker model was deleted, say), every voice is treated as one it does not know until you fetch the model again (`footman models fetch titanet-small-en`) or forget your voice; `footman voice status` and the settings page say so.
 - The push-to-talk keys are never checked: pressing a key on your keyboard is like a click. Neither is anything typed into `footman say`.
 - Speech inside a dictation session you started is not checked again.
 - A voice it does not know can still ask Footman to read your notifications aloud, as someone in the room could read your screen.
 
-If Footman refuses you, say it again a little closer to the microphone, use a push-to-talk key, or enroll again. The action log records who was speaking for each action (owner, guest, unknown, or unverified for speech too short to check); audio and voice summaries are never logged. Details: [ADR-0077](../adr/0077-speaker-recognition.md).
+If Footman refuses you, say it again a little closer to the microphone, use a push-to-talk key, or enroll again. The action log records who was speaking for each action (owner, guest, unknown, unverified for speech too short to check, or failed for speech that could not be checked); audio and voice summaries are never logged. Details: [ADR-0077](../adr/0077-speaker-recognition.md).
 
 ## Turning on screen control
 

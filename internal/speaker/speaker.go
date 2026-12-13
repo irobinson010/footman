@@ -16,10 +16,15 @@ const (
 	Guest Who = "guest"
 	// Unknown is a voice that was scored and matched no one.
 	Unknown Who = "unknown"
-	// Unverified is speech too short to score, or that could not be
-	// scored. It is not blocked: it is treated as the owner, and never
-	// used for adaptation.
+	// Unverified is speech too short to score (under MinSpeech). With
+	// recognition on it gets a guest's rights at most: reading and
+	// everyday acts, never outward, destructive or security-sensitive
+	// requests. It is never used for adaptation.
 	Unverified Who = "unverified"
+	// Failed is speech long enough to score that could not be scored: the
+	// model would not load, the embedder failed, or the check took too
+	// long. It is treated as an unknown voice: recognition fails closed.
+	Failed Who = "failed"
 )
 
 // Mode is config speaker.mode.
@@ -55,8 +60,10 @@ const (
 	// MinReadings is how many consistent readings an enrollment needs.
 	MinReadings = 4
 	// OutlierScore is the score below which a reading is taken for someone
-	// else, or for noise, and dropped.
-	OutlierScore = 0.3
+	// else, or for noise, and dropped. Clearly different voices measured
+	// 0.2 to 0.45 against an enrolled voice (ADR-0077), so it sits above
+	// them.
+	OutlierScore = 0.5
 	// AdaptMargin is how far above the threshold an owner utterance must
 	// score to be folded into the profile, and AdaptMinSpeech how long it
 	// must be.

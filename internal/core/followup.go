@@ -66,6 +66,9 @@ type followUp struct {
 	// resolves it (SetConfirmAnswerer).
 	pending string
 	answer  func(id string, allow bool) error
+	// pendingLevel is the pending confirmation's permission level
+	// (ConfirmPrompt.Level), for whose spoken yes counts (ADR-0077).
+	pendingLevel string
 
 	// The capture clock: the session and the offset of the latest frame.
 	capGen atomic.Uint64
@@ -274,7 +277,7 @@ func (p *Pipeline) handleBusySegment(ctx context.Context, c claim) {
 	if pending {
 		// An answer from a voice that is not the owner's does not count
 		// (ADR-0077); the stop below works for any voice.
-		voice = p.startVoiceCheck(ctx, c.trig, c.seg.Audio)
+		voice = p.startVoiceCheck(ctx, c.trig, c.voiceAudio())
 	}
 	t, err := p.d.STT.Transcribe(ctx, c.seg.Audio)
 	text, ok := t.Text, err == nil
@@ -288,8 +291,8 @@ func (p *Pipeline) handleBusySegment(ctx context.Context, c claim) {
 		p.stop(StopVoice)
 		return
 	}
-	if pending && p.answerVoiceOK(voice) {
-		p.voiceAnswer(id, c.trig, text)
+	if pending {
+		p.voiceAnswer(id, c.trig, text, voice)
 	}
 }
 
@@ -300,8 +303,9 @@ func (p *Pipeline) pendingConfirmation() (string, bool) {
 }
 
 // voiceAnswer answers confirmation id with what was said, if it is an
-// answer. The whole utterance has to be one (ParseAnswer).
-func (p *Pipeline) voiceAnswer(id string, trig Trigger, text string) {
+// answer and its voice (voice) may give it (answerVoiceOK). The whole
+// utterance has to be one (ParseAnswer).
+func (p *Pipeline) voiceAnswer(id string, trig Trigger, text string, voice voiceWait) {
 	r := p.cfg.Router.Route(trig, text)
 	if r.Kind != RouteCommand {
 		return
@@ -314,8 +318,14 @@ func (p *Pipeline) voiceAnswer(id string, trig Trigger, text string) {
 		return
 	}
 	p.mu.Lock()
-	answer := p.fu.answer
+	answer, level := p.fu.answer, p.fu.pendingLevel
+	if p.fu.pending != id {
+		level = ""
+	}
 	p.mu.Unlock()
+	if !p.answerVoiceOK(voice, level, a == AnswerYes) {
+		return
+	}
 	if answer != nil {
 		// A refusal (the request is click-only, or already answered) is
 		// not an error here: the owner can still use the notification.
@@ -387,7 +397,7 @@ func (p *Pipeline) promptConfirm(ctx context.Context, sp *speaker, c ConfirmProm
 	}
 	// A spoken "yes" is also heard after the window times out, when it is
 	// said after the wake word.
-	p.fu.pending = c.ID
+	p.fu.pending, p.fu.pendingLevel = c.ID, c.Level
 	p.mu.Unlock()
 	p.openFollowUp(ctx, true)
 	return func() {

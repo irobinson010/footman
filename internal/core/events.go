@@ -150,11 +150,11 @@ type ToolRan struct {
 type SpeakerCheck struct {
 	// Turn is the turn, or 0 for a spoken answer to a confirmation.
 	Turn uint64
-	// Speaker is who the voice was: "owner", "guest", "unknown" or
-	// "unverified" (too short to check).
+	// Speaker is who the voice was: "owner", "guest", "unknown",
+	// "unverified" (too short to check) or "failed" (could not be checked).
 	Speaker string
 	// Score is the cosine similarity against the owner (or the guest
-	// matched); 0 when unverified.
+	// matched); 0 when unverified or failed.
 	Score float64
 	// Audio is how long the checked audio was.
 	Audio time.Duration
@@ -163,7 +163,7 @@ type SpeakerCheck struct {
 	// Answer is true for a spoken answer to a confirmation.
 	Answer bool `json:",omitempty"`
 	// Err is why speech long enough to check could not be checked (the
-	// model would not load, say); the voice is then unverified.
+	// model would not load, say); the voice is then failed.
 	Err string `json:",omitempty"`
 }
 

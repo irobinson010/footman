@@ -18,6 +18,7 @@ import (
 	tfake "github.com/irobinson010/footman/internal/plugins/fake"
 	"github.com/irobinson010/footman/internal/registry"
 	"github.com/irobinson010/footman/internal/speaker"
+	"github.com/irobinson010/footman/internal/speech"
 	sfake "github.com/irobinson010/footman/internal/speech/fake"
 )
 
@@ -345,20 +346,168 @@ func TestStopWorksForAnyVoice(t *testing.T) {
 	}
 }
 
-// Speech too short to check is not blocked, even in owner-only mode, and is
-// recorded as unverified.
-func TestShortUtteranceIsNotBlocked(t *testing.T) {
-	v := newVoiceRig(t, speaker.ModeOwnerOnly, nil)
+// Speech too short to check is unverified and gets a guest's rights at
+// most, even in owner-only mode: everyday acts, but no outward, destructive
+// or sensitive ones.
+func TestShortUtteranceGetsAGuestsRights(t *testing.T) {
+	var tool *tfake.Tool
+	v := newVoiceRig(t, speaker.ModeOwnerOnly, func(d *core.Deps, _ *core.Config) {
+		tool = must(tfake.New(registry.Map{"name": "send_it", "permission": "outward"}))
+		d.Tools = append(d.Tools, tool)
+	})
 	v.wake.Schedule(0)
 	v.sayAs(noahVoice, framesPerSecond/2)
 	v.transcript("open youtube")
 	v.run()
 	equal(t, "opened", v.launcher().URLs(), []string{"https://www.youtube.com"})
-	if chk, _ := v.lastCheck(); chk.Speaker != "unverified" || chk.Action != core.VoiceAllowed {
+	if chk, _ := v.lastCheck(); chk.Speaker != "unverified" || chk.Action != core.VoiceLimited {
 		t.Errorf("check = %+v", chk)
 	}
 	if v.embedded() != 0 {
 		t.Error("a short utterance was embedded")
+	}
+	v.ai.Queue(lfake.Reply{ToolCalls: []llm.ToolCall{{ID: "c1", Name: "send_it", Args: json.RawMessage(`{}`)}}}, lfake.Reply{Text: "I can't."})
+	tool.Queue(plugins.Result{Text: "sent"})
+	v.wake.Schedule(0)
+	v.sayAs(kateVoice, framesPerSecond/2)
+	v.transcript("send it")
+	v.run()
+	if len(tool.Calls()) != 0 {
+		t.Error("a short, unverified request sent something")
+	}
+	msgs := v.ai.Requests()[1].Messages
+	if res := msgs[len(msgs)-1]; !res.IsError || !strings.Contains(res.Text, "too short") {
+		t.Errorf("tool result = %+v", res)
+	}
+}
+
+// speakAs queues frames from a pattern in the voice at level, one 20 ms
+// frame per character: 'x' is speech and '.' silence.
+func (r *rig) speakAs(level float32, pattern string) {
+	frames := make([]audio.Frame, 0, len(pattern))
+	for i, c := range pattern {
+		s := make([]float32, 320)
+		if c == 'x' {
+			for j := range s {
+				s[j] = level
+			}
+		}
+		frames = append(frames, audio.Frame{Format: audio.Speech, Samples: s, Offset: audio.Speech.Duration(i * 320)})
+	}
+	r.speaker().QueueCapture(frames...)
+}
+
+// "Alfred." then a pause, then a short command as a segment of its own: the
+// voice is checked on the wake word and the command together, so the owner
+// is recognized and a stranger is not let through as unverified.
+func TestShortCommandAfterAWakeWordPause(t *testing.T) {
+	for _, c := range []struct {
+		voice float32
+		who   string
+		runs  bool
+	}{{kateVoice, "owner", true}, {noahVoice, "unknown", false}} {
+		var tool *tfake.Tool
+		v := newVoiceRig(t, speaker.ModeLimit, func(d *core.Deps, cfg *core.Config) {
+			cfg.MinCommand = 100 * time.Millisecond
+			tool = must(tfake.New(registry.Map{"name": "send_it", "permission": "outward"}))
+			d.Tools = append(d.Tools, tool)
+		})
+		v.ai.Queue(lfake.Reply{ToolCalls: []llm.ToolCall{{ID: "c1", Name: "send_it", Args: json.RawMessage(`{}`)}}}, lfake.Reply{Text: "Sent."})
+		tool.Queue(plugins.Result{Text: "sent"})
+		// "Alfred" (600 ms), a 200 ms pause, then 600 ms of command.
+		v.speakAs(c.voice, repeat("x", 30)+repeat(".", 10)+repeat("x", 30)+".")
+		v.wake.Schedule(29)
+		v.transcript("send it")
+		v.run()
+		if in := v.stt.Inputs(); len(in) != 1 || len(in[0].Samples) != 30*320 {
+			t.Fatalf("%s: STT heard %d clips, want the command alone", c.who, len(in))
+		}
+		chk, _ := v.lastCheck()
+		if chk.Speaker != c.who || chk.Audio != 1200*time.Millisecond {
+			t.Errorf("%s: check = %+v, want the wake word and the command checked together", c.who, chk)
+		}
+		if ran := len(tool.Calls()) == 1; ran != c.runs {
+			t.Errorf("%s: ran %v, want %v", c.who, ran, c.runs)
+		}
+	}
+}
+
+// blockingEmbedder never finishes an embedding before release is closed.
+type blockingEmbedder struct{ release chan struct{} }
+
+func (b blockingEmbedder) Embed(ctx context.Context, _ speech.Audio) ([]float32, error) {
+	select {
+	case <-b.release:
+	case <-ctx.Done():
+	}
+	return nil, errors.New("released")
+}
+
+// When the voice cannot be checked (the model failed, or the check took
+// too long), recognition fails closed: the voice is treated as unknown, even
+// the owner's.
+func TestVoiceCheckFailureFailsClosed(t *testing.T) {
+	v := newVoiceRig(t, speaker.ModeLimit, nil)
+	v.emb.Fail(errors.New("speaker model: missing"))
+	v.wakeAs(kateVoice, "open youtube")
+	if urls := v.launcher().URLs(); len(urls) != 0 {
+		t.Errorf("opened %v with a failed voice check", urls)
+	}
+	if s := spoken(v.tts); len(s) != 1 || !strings.Contains(s[0], "couldn't check your voice") {
+		t.Errorf("spoken = %v", s)
+	}
+	chk, _ := v.lastCheck()
+	if chk.Speaker != "failed" || chk.Action != core.VoiceLimited || !strings.Contains(chk.Err, "missing") {
+		t.Errorf("check = %+v", chk)
+	}
+	if len(v.guests.requests()) != 0 {
+		t.Error("a failed check offered a guest")
+	}
+
+	// owner-only: ignored.
+	v = newVoiceRig(t, speaker.ModeOwnerOnly, nil)
+	v.emb.Fail(errors.New("speaker model: missing"))
+	v.wakeAs(kateVoice, "what time is it")
+	if len(v.ai.Requests()) != 0 || len(spoken(v.tts)) != 0 {
+		t.Error("a failed check in owner-only mode got an answer")
+	}
+
+	// A check that takes too long fails too.
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	v = newVoiceRig(t, speaker.ModeLimit, func(_ *core.Deps, c *core.Config) { c.VoiceCheckTimeout = 50 * time.Millisecond })
+	v.rec.Embedder = blockingEmbedder{release: release}
+	v.wakeAs(kateVoice, "open youtube")
+	if urls := v.launcher().URLs(); len(urls) != 0 {
+		t.Errorf("opened %v with a voice check that never finished", urls)
+	}
+	if chk, _ := v.lastCheck(); chk.Speaker != "failed" || !strings.Contains(chk.Err, "longer") {
+		t.Errorf("check = %+v", chk)
+	}
+}
+
+// A free phrase (stop, quiet, hush) lets any voice through for the rule that
+// handles it; one no rule handles goes to the AI with the voice's limits.
+func TestFreePhraseDoesNotLiftLimitsForTheAI(t *testing.T) {
+	var tool *tfake.Tool
+	v := newVoiceRig(t, speaker.ModeLimit, func(d *core.Deps, _ *core.Config) {
+		tool = must(tfake.New(registry.Map{"name": "send_it", "permission": "outward"}))
+		d.Tools = append(d.Tools, tool)
+	})
+	v.ai.Queue(lfake.Reply{ToolCalls: []llm.ToolCall{{ID: "c1", Name: "send_it", Args: json.RawMessage(`{}`)}}}, lfake.Reply{Text: "Okay."})
+	tool.Queue(plugins.Result{Text: "sent"})
+	v.wakeAs(noahVoice, "hush")
+	if len(v.ai.Requests()) == 0 {
+		t.Fatal("hush did not reach the AI")
+	}
+	if len(tool.Calls()) != 0 {
+		t.Error("a free phrase let an unknown voice's AI turn send something")
+	}
+	// owner-only: an ignored voice gets no AI turn for it at all.
+	v = newVoiceRig(t, speaker.ModeOwnerOnly, nil)
+	v.wakeAs(noahVoice, "hush")
+	if len(v.ai.Requests()) != 0 || len(spoken(v.tts)) != 0 {
+		t.Errorf("owner-only: hush from an unknown voice reached the AI (%d) or got a reply (%v)", len(v.ai.Requests()), spoken(v.tts))
 	}
 }
 
@@ -409,6 +558,46 @@ func TestUnknownVoiceDoesNotSeeTheOwnersConversation(t *testing.T) {
 	}
 	if n := len(reqs[2].Messages); n != 3 {
 		t.Errorf("the owner's next request carried %d messages, want the owner's last exchange and the new request", n)
+	}
+}
+
+// Guests and unverified voices do not see the owner's conversation either,
+// and only the owner may clear it.
+func TestOwnersMemoryIsTheOwnersOnly(t *testing.T) {
+	v := newVoiceRig(t, speaker.ModeLimit, func(_ *core.Deps, c *core.Config) { c.ContextTurns = 6 })
+	if _, err := v.rec.AllowGuest(v.rec.Identify(context.Background(), sfake.Voice(noahVoice, 3*time.Second)).Voice); err != nil {
+		t.Fatal(err)
+	}
+	v.ai.Queue(lfake.Reply{Text: "Your appointment with Sam Lee is at three."}, lfake.Reply{Text: "I don't know."}, lfake.Reply{Text: "I don't know."}, lfake.Reply{Text: "Yes."})
+	v.wakeAs(kateVoice, "when is my appointment")
+	v.wakeAs(noahVoice, "what did she just ask you")
+	v.wake.Schedule(0)
+	v.sayAs(noahVoice, framesPerSecond/2)
+	v.transcript("what was that")
+	v.run()
+	for i, who := range []string{"guest", "unverified"} {
+		if n := len(v.ai.Requests()[i+1].Messages); n != 1 {
+			t.Errorf("the %s voice's request carried %d messages", who, n)
+		}
+	}
+	// Clearing the owner's conversation is the owner's to do.
+	v.wakeAs(noahVoice, "start over")
+	v.wake.Schedule(0)
+	v.sayAs(noahVoice, framesPerSecond/2)
+	v.transcript("start over")
+	v.run()
+	v.wakeAs(kateVoice, "and after that")
+	reqs := v.ai.Requests()
+	if len(reqs) != 4 {
+		t.Fatalf("AI asked %d times", len(reqs))
+	}
+	if n := len(reqs[3].Messages); n != 3 {
+		t.Errorf("the owner's next request carried %d messages, want the owner's exchange kept and the new request", n)
+	}
+	for _, s := range spoken(v.tts) {
+		if strings.Contains(s, "starting fresh") {
+			t.Errorf("a voice that is not the owner's cleared the conversation: %q", s)
+		}
 	}
 }
 

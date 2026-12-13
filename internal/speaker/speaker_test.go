@@ -154,6 +154,59 @@ func TestEnrollmentRejectsShortAndOddReadings(t *testing.T) {
 	}
 }
 
+// A first reading by someone else does not lock the owner out: once the
+// owner's readings outnumber it, it is dropped (leave one out).
+func TestEnrollmentDropsAnOddFirstReading(t *testing.T) {
+	r, _ := newRecognizer(t)
+	en := r.Enroll()
+	ctx := context.Background()
+	if rd, _ := en.Add(ctx, fake.Voice(noah, 2*time.Second)); !rd.Accepted {
+		t.Fatalf("first reading = %+v", rd)
+	}
+	if rd, _ := en.Add(ctx, fake.Voice(kate, 2*time.Second)); rd.Accepted || rd.Count != 1 {
+		t.Errorf("second reading = %+v, want it set aside", rd)
+	}
+	rd, _ := en.Add(ctx, fake.Voice(kate, 2*time.Second))
+	if !rd.Accepted || rd.Count != 2 {
+		t.Fatalf("third reading = %+v, want Noah's dropped and Kate's two kept", rd)
+	}
+	for range 3 {
+		if rd, _ := en.Add(ctx, fake.Voice(kate, 2*time.Second)); !rd.Accepted {
+			t.Fatalf("reading = %+v", rd)
+		}
+	}
+	if _, err := en.Finish(); err != nil {
+		t.Fatal(err)
+	}
+	if c := r.Identify(ctx, fake.Voice(kate, 3*time.Second)); c.Who != speaker.Owner {
+		t.Errorf("Kate = %+v", c)
+	}
+	if c := r.Identify(ctx, fake.Voice(noah, 3*time.Second)); c.Who != speaker.Unknown {
+		t.Errorf("Noah = %+v", c)
+	}
+}
+
+// A reading that scores like a different speaker (0.2 to 0.45 measured,
+// ADR-0077) is dropped.
+func TestEnrollmentOutlierScoreIsAboveDifferentSpeakers(t *testing.T) {
+	if speaker.OutlierScore < 0.45 {
+		t.Fatalf("OutlierScore %v lets in readings that score like a different speaker", speaker.OutlierScore)
+	}
+	r, e := newRecognizer(t)
+	e.Set(kate, unit(1))
+	e.Set(0.9, unit(0.4, float32(math.Sqrt(1-0.16))))
+	en := r.Enroll()
+	ctx := context.Background()
+	for range 3 {
+		if rd, _ := en.Add(ctx, fake.Voice(kate, 2*time.Second)); !rd.Accepted {
+			t.Fatalf("reading = %+v", rd)
+		}
+	}
+	if rd, _ := en.Add(ctx, fake.Voice(0.9, 2*time.Second)); rd.Accepted {
+		t.Errorf("a reading at cosine 0.4 was kept: %+v", rd)
+	}
+}
+
 func TestReEnrollReplacesAndForgetRemoves(t *testing.T) {
 	r, e := newRecognizer(t)
 	enroll(t, r)
@@ -230,7 +283,9 @@ func TestScoringThresholds(t *testing.T) {
 	}
 }
 
-func TestShortUtterancesAreUnverifiedNotStrangers(t *testing.T) {
+// Speech too short to score is unverified and gets a guest's rights at most:
+// everyday acts, never outward, destructive or sensitive ones.
+func TestShortUtterancesGetAGuestsRights(t *testing.T) {
 	r, e := newRecognizer(t)
 	enroll(t, r)
 	before := e.Calls()
@@ -241,13 +296,56 @@ func TestShortUtterancesAreUnverifiedNotStrangers(t *testing.T) {
 	if e.Calls() != before {
 		t.Error("a short utterance was embedded")
 	}
-	if v := speaker.Decide(speaker.ModeOwnerOnly, c.Who, plugins.Destructive, true); v != speaker.Allow {
-		t.Errorf("an unverified voice is blocked: %v", v)
+	for _, mode := range []speaker.Mode{speaker.ModeLimit, speaker.ModeOwnerOnly} {
+		if v := speaker.Decide(mode, c.Who, plugins.Act, false); v != speaker.Allow {
+			t.Errorf("%s: an unverified everyday act is %v", mode, v)
+		}
+		for _, l := range []plugins.Permission{plugins.Outward, plugins.Destructive} {
+			if v := speaker.Decide(mode, c.Who, l, false); v != speaker.Refuse {
+				t.Errorf("%s: an unverified %v request is %v, want refused", mode, l, v)
+			}
+		}
+		if v := speaker.Decide(mode, c.Who, plugins.Act, true); v != speaker.Refuse {
+			t.Errorf("%s: an unverified sensitive request is %v, want refused", mode, v)
+		}
 	}
-	// An embedder failure is unverified too, with the error kept.
+}
+
+// Scoring fails closed: speech long enough to score that cannot be scored
+// is Failed, which the policy treats as an unknown voice.
+func TestScoringFailureFailsClosed(t *testing.T) {
+	r, e := newRecognizer(t)
+	enroll(t, r)
 	e.Fail(errors.New("model gone"))
-	if c := r.Identify(context.Background(), fake.Voice(noah, 3*time.Second)); c.Who != speaker.Unverified || c.Err == nil {
-		t.Errorf("failed embedding = %+v", c)
+	c := r.Identify(context.Background(), fake.Voice(kate, 3*time.Second))
+	if c.Who != speaker.Failed || c.Err == nil || !c.Voice.Empty() {
+		t.Errorf("failed embedding = %+v, want failed", c)
+	}
+	if v := speaker.Decide(speaker.ModeLimit, c.Who, plugins.Act, false); v != speaker.Refuse {
+		t.Errorf("limit: a failed check may act: %v", v)
+	}
+	if v := speaker.Decide(speaker.ModeOwnerOnly, c.Who, plugins.Read, false); v != speaker.Ignore {
+		t.Errorf("owner-only: a failed check is %v, want ignored", v)
+	}
+	e.Fail(nil)
+	// A cancelled context fails too, as does a recognizer that is not
+	// ready (the model is not downloaded), without embedding anything.
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if c := r.Identify(ctx, fake.Voice(kate, 3*time.Second)); c.Who != speaker.Failed {
+		t.Errorf("cancelled = %+v", c)
+	}
+	r.Ready = func() error { return errors.New("the speaker model is not downloaded") }
+	before := e.Calls()
+	if c := r.Identify(context.Background(), fake.Voice(kate, 3*time.Second)); c.Who != speaker.Failed || e.Calls() != before {
+		t.Errorf("not ready = %+v, embedded %d", c, e.Calls()-before)
+	}
+	if st := r.Status(); !strings.Contains(st.Problem, "not downloaded") || st.Mode != speaker.ModeLimit {
+		t.Errorf("Status = %+v", st)
+	}
+	r.Ready = nil
+	if c := r.Identify(context.Background(), fake.Voice(kate, 3*time.Second)); c.Who != speaker.Owner {
+		t.Errorf("ready again = %+v", c)
 	}
 }
 
@@ -263,11 +361,13 @@ func TestPolicyEveryModeAndLevel(t *testing.T) {
 		{speaker.ModeOff, speaker.Unknown, [4]speaker.Verdict{A, A, A, A}, [4]speaker.Verdict{A, A, A, A}},
 		{speaker.ModeOff, speaker.Guest, [4]speaker.Verdict{A, A, A, A}, [4]speaker.Verdict{A, A, A, A}},
 		{speaker.ModeLimit, speaker.Owner, [4]speaker.Verdict{A, A, A, A}, [4]speaker.Verdict{A, A, A, A}},
-		{speaker.ModeLimit, speaker.Unverified, [4]speaker.Verdict{A, A, A, A}, [4]speaker.Verdict{A, A, A, A}},
+		{speaker.ModeLimit, speaker.Unverified, [4]speaker.Verdict{A, A, R, R}, [4]speaker.Verdict{A, R, R, R}},
+		{speaker.ModeLimit, speaker.Failed, [4]speaker.Verdict{A, R, R, R}, [4]speaker.Verdict{R, R, R, R}},
 		{speaker.ModeLimit, speaker.Guest, [4]speaker.Verdict{A, A, R, R}, [4]speaker.Verdict{A, R, R, R}},
 		{speaker.ModeLimit, speaker.Unknown, [4]speaker.Verdict{A, R, R, R}, [4]speaker.Verdict{R, R, R, R}},
 		{speaker.ModeOwnerOnly, speaker.Owner, [4]speaker.Verdict{A, A, A, A}, [4]speaker.Verdict{A, A, A, A}},
-		{speaker.ModeOwnerOnly, speaker.Unverified, [4]speaker.Verdict{A, A, A, A}, [4]speaker.Verdict{A, A, A, A}},
+		{speaker.ModeOwnerOnly, speaker.Unverified, [4]speaker.Verdict{A, A, R, R}, [4]speaker.Verdict{A, R, R, R}},
+		{speaker.ModeOwnerOnly, speaker.Failed, [4]speaker.Verdict{I, I, I, I}, [4]speaker.Verdict{I, I, I, I}},
 		{speaker.ModeOwnerOnly, speaker.Guest, [4]speaker.Verdict{A, A, R, R}, [4]speaker.Verdict{A, R, R, R}},
 		{speaker.ModeOwnerOnly, speaker.Unknown, [4]speaker.Verdict{I, I, I, I}, [4]speaker.Verdict{I, I, I, I}},
 	} {
@@ -337,8 +437,8 @@ func TestAdaptationDriftIsCapped(t *testing.T) {
 	e.Set(cold, unit(0.85, 0.53))
 	for range 200 {
 		c := r.Identify(context.Background(), fake.Voice(cold, 3*time.Second))
-		if c.Who != speaker.Owner {
-			t.Fatalf("Kate with a cold = %+v", c)
+		if c.Who != speaker.Owner || !r.Adapt(c) {
+			t.Fatalf("Kate with a cold = %+v, not adapted", c)
 		}
 	}
 	p, err := speaker.LoadProfile(r.Path)
@@ -371,19 +471,86 @@ func TestAdaptationNeedsAMarginALengthAndTheSetting(t *testing.T) {
 	enroll(t, r)
 	r.Configure(speaker.Settings{Mode: speaker.ModeLimit, Threshold: 0.5, Adapt: true})
 	e.Set(0.6, unit(0.6, 0.8)) // owner, but only 0.1 above the threshold
-	if c := r.Identify(context.Background(), fake.Voice(0.6, 3*time.Second)); c.Who != speaker.Owner || c.Adapted {
+	if c := r.Identify(context.Background(), fake.Voice(0.6, 3*time.Second)); c.Who != speaker.Owner || r.Adapt(c) {
 		t.Errorf("barely the owner = %+v, want no adaptation", c)
 	}
-	if c := r.Identify(context.Background(), fake.Voice(kate, 1500*time.Millisecond)); c.Adapted {
+	if c := r.Identify(context.Background(), fake.Voice(kate, 1500*time.Millisecond)); r.Adapt(c) {
 		t.Error("a 1.5 s utterance was folded in")
 	}
+	// Identify alone never adapts: only an accepted turn does (Adapt).
+	for range 5 {
+		r.Identify(context.Background(), fake.Voice(kate, 3*time.Second))
+	}
 	r.Configure(speaker.Settings{Mode: speaker.ModeLimit, Threshold: 0.5, Adapt: false})
-	if c := r.Identify(context.Background(), fake.Voice(kate, 3*time.Second)); c.Adapted {
+	if c := r.Identify(context.Background(), fake.Voice(kate, 3*time.Second)); r.Adapt(c) {
 		t.Error("adapted with speaker.adapt off")
 	}
 	p, _ := speaker.LoadProfile(r.Path)
 	if p.AdaptCount != 0 {
 		t.Errorf("AdaptCount = %d", p.AdaptCount)
+	}
+	if st := r.Status(); st.Adapted != 0 {
+		t.Errorf("Status.Adapted = %d", st.Adapted)
+	}
+}
+
+// Adaptation is gated on the enrolled centroid as well as on what is
+// scored now, so the adapted profile cannot ratchet towards a voice that
+// is only close to the adaptation.
+func TestAdaptationIsGatedOnTheEnrolledVoice(t *testing.T) {
+	r, e := newRecognizer(t)
+	e.Set(kate, unit(1))
+	enroll(t, r)
+	r.Configure(speaker.Settings{Mode: speaker.ModeLimit, Threshold: 0.5, Adapt: true})
+	// Pull the adaptation as far as it goes towards the second axis.
+	p, err := speaker.LoadProfile(r.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Adapted, p.AdaptCount = unit(0, 1), speaker.AdaptRamp
+	if err := speaker.SaveProfile(r.Path, p); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Load(); err != nil {
+		t.Fatal(err)
+	}
+	// A voice between the enrolled one and the adaptation scores well
+	// above the gate against the blend, but not against the enrollment.
+	e.Set(0.6, unit(0.62, 0.78))
+	c := r.Identify(context.Background(), fake.Voice(0.6, 3*time.Second))
+	if c.Who != speaker.Owner || c.Score < 0.65 {
+		t.Fatalf("voice near the adaptation = %+v", c)
+	}
+	if r.Adapt(c) {
+		t.Error("adapted from a voice that is not clearly the enrolled one")
+	}
+	// The enrolled voice itself still adapts.
+	if c := r.Identify(context.Background(), fake.Voice(kate, 3*time.Second)); !r.Adapt(c) {
+		t.Errorf("the enrolled voice = %+v, not adapted", c)
+	}
+}
+
+// An adaptation scored against a profile that was forgotten or replaced
+// meanwhile is not applied.
+func TestAdaptAfterForgetOrReEnrollIsDropped(t *testing.T) {
+	r, e := newRecognizer(t)
+	e.Set(kate, unit(1))
+	enroll(t, r)
+	r.Configure(speaker.Settings{Mode: speaker.ModeLimit, Threshold: 0.5, Adapt: true})
+	c := r.Identify(context.Background(), fake.Voice(kate, 3*time.Second))
+	enroll(t, r)
+	if r.Adapt(c) {
+		t.Error("adapted a re-enrolled profile with an utterance scored against the old one")
+	}
+	c = r.Identify(context.Background(), fake.Voice(kate, 3*time.Second))
+	if _, err := r.Forget(); err != nil {
+		t.Fatal(err)
+	}
+	if r.Adapt(c) {
+		t.Error("adapted after Forget")
+	}
+	if _, err := os.Stat(r.Path); !os.IsNotExist(err) {
+		t.Errorf("a forgotten profile is back on disk: %v", err)
 	}
 }
 
@@ -391,11 +558,20 @@ func TestProfileFromAnotherModelIsNotUsed(t *testing.T) {
 	r, e := newRecognizer(t)
 	enroll(t, r)
 	r2 := &speaker.Recognizer{Embedder: e, Path: r.Path, Model: "other-model"}
+	r2.Configure(speaker.Settings{Mode: speaker.ModeLimit})
 	if err := r2.Load(); err == nil || r2.Enrolled() {
 		t.Fatalf("Load = %v, enrolled %v", err, r2.Enrolled())
 	}
-	if st := r2.Status(); st.Mismatch != "fake-model" || st.Enrolled {
+	if st := r2.Status(); st.Mismatch != "fake-model" || st.Enrolled || st.Problem == "" {
 		t.Errorf("Status = %+v", st)
+	}
+	// It fails closed: the mode stays, and every voice is Failed, the
+	// owner's too, until the owner enrolls again or forgets it.
+	if m := r2.Mode(); m != speaker.ModeLimit {
+		t.Errorf("Mode with an unusable profile = %v, want limit", m)
+	}
+	if c := r2.Identify(context.Background(), fake.Voice(kate, 3*time.Second)); c.Who != speaker.Failed {
+		t.Errorf("Kate with an unusable profile = %+v, want failed", c)
 	}
 	// A broken file is an error, not a profile.
 	if err := os.WriteFile(r.Path, []byte(`{"version":1,"dim":3,"centroid":[0,0,0]}`), 0o600); err != nil {
@@ -403,6 +579,12 @@ func TestProfileFromAnotherModelIsNotUsed(t *testing.T) {
 	}
 	if _, err := speaker.LoadProfile(r.Path); err == nil {
 		t.Error("an empty centroid loaded")
+	}
+	if err := r2.Load(); err == nil || r2.Mode() != speaker.ModeLimit {
+		t.Errorf("a broken file: Load = %v, mode %v", err, r2.Mode())
+	}
+	if had, err := r2.Forget(); err != nil || !had || r2.Mode() != speaker.ModeOff {
+		t.Errorf("Forget of a broken profile = %v, %v, mode %v", had, err, r2.Mode())
 	}
 	if p, err := speaker.LoadProfile(filepath.Join(t.TempDir(), "none.json")); p != nil || err != nil {
 		t.Errorf("missing file = %v, %v", p, err)

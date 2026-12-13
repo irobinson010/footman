@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/irobinson010/footman/internal/bus"
@@ -24,11 +25,15 @@ import (
 // are not checked.
 
 // ErrUnknownVoice refuses a request from a voice that is not the owner's
-// (speaker.mode limit), and ErrGuestVoice one from an allowed guest that is
-// beyond a guest's level.
+// (speaker.mode limit), ErrGuestVoice one from an allowed guest that is
+// beyond a guest's level, ErrUnverifiedVoice one said too briefly to tell
+// whose voice it was, beyond a guest's level, and ErrVoiceUnchecked one whose
+// voice could not be checked at all (recognition fails closed).
 var (
-	ErrUnknownVoice = errors.New("the voice is not the owner's, so only questions and reading things aloud are allowed (speaker.mode); do not try it another way")
-	ErrGuestVoice   = errors.New("the voice is a guest's, and guests may not send, delete, run commands, start tasks or change settings; do not try it another way")
+	ErrUnknownVoice    = errors.New("the voice is not the owner's, so only questions and reading things aloud are allowed (speaker.mode); do not try it another way")
+	ErrGuestVoice      = errors.New("the voice is a guest's, and guests may not send, delete, run commands, start tasks or change settings; do not try it another way")
+	ErrUnverifiedVoice = errors.New("the request was too short to recognize the voice, so sending, deleting, running commands, starting tasks and changing settings are not allowed (speaker.mode); the owner can say it again with the wake word in one go; do not try it another way")
+	ErrVoiceUnchecked  = errors.New("the voice could not be checked, so only questions and reading things aloud are allowed (speaker.mode); do not try it another way")
 )
 
 // GuestRequest asks the owner whether to let a voice in as a guest.
@@ -50,9 +55,9 @@ type GuestConfirmer interface {
 
 // Actions of SpeakerCheck.Action.
 const (
-	VoiceAllowed = "allowed" // the owner, a guest, an unverified voice, or a stop
-	VoiceLimited = "limited" // an unknown voice in limit mode: questions and reading only
-	VoiceIgnored = "ignored" // an unknown voice in owner-only mode, or its answer to a confirmation
+	VoiceAllowed = "allowed" // the owner, a guest, or a stop
+	VoiceLimited = "limited" // an unverified voice (a guest's rights), or an unknown or unchecked one in limit mode (questions and reading only)
+	VoiceIgnored = "ignored" // an unknown or unchecked voice in owner-only mode, or an answer to a confirmation that does not count
 )
 
 // turnVoice is the checked voice of a turn, in its context.
@@ -60,6 +65,8 @@ type turnVoice struct {
 	check speakerid.Check
 	mode  speakerid.Mode
 	// free is true for stop, cancel and quiet, which every voice may say.
+	// It lifts the speaker policy for the fast-path rule that handles
+	// them, never for an AI turn (fastRuleKey).
 	free bool
 	// text is the request, for the guest offer.
 	text string
@@ -76,11 +83,17 @@ func voiceFrom(ctx context.Context) *turnVoice {
 	return v
 }
 
-// stranger reports whether the turn's voice is unknown with recognition on:
-// it gets a fresh conversation, so the owner's is not read out to it.
+// fastRuleKey marks the context of a fast-path rule's permission check:
+// only there does a free phrase (stop, cancel, quiet) lift the policy.
+type fastRuleKey struct{}
+
+// stranger reports whether, with recognition on, the turn's voice was not
+// recognized as the owner's (unknown, a guest, unverified or unchecked): it
+// gets a fresh conversation, so the owner's is not read out to it, and may
+// not clear the owner's.
 func stranger(ctx context.Context) bool {
 	v := voiceFrom(ctx)
-	return v != nil && v.mode != speakerid.ModeOff && v.check.Who == speakerid.Unknown
+	return v != nil && v.mode != speakerid.ModeOff && v.check.Who != speakerid.Owner
 }
 
 // voiceWait returns a started check's result: the check, the mode in effect,
@@ -101,9 +114,14 @@ func (p *Pipeline) voiceActive() (speakerid.Mode, bool) {
 	return m, m != speakerid.ModeOff
 }
 
+// defaultVoiceCheckTimeout is Config.VoiceCheckTimeout's default.
+const defaultVoiceCheckTimeout = 2 * time.Second
+
 // startVoiceCheck scores a's voice in the background, for a turn started by
 // trig, so it runs alongside the transcription. Only wake-word and
-// follow-up turns are checked.
+// follow-up turns are checked. Waiting for the result is bounded: a check
+// that has not finished VoiceCheckTimeout after the wait starts, or whose
+// context ends, is Failed, which the policy treats as an unknown voice.
 func (p *Pipeline) startVoiceCheck(ctx context.Context, trig Trigger, a speech.Audio) voiceWait {
 	if trig != TriggerWake && trig != TriggerFollowUp {
 		return noVoiceCheck
@@ -114,7 +132,26 @@ func (p *Pipeline) startVoiceCheck(ctx context.Context, trig Trigger, a speech.A
 	}
 	ch := make(chan speakerid.Check, 1)
 	go func() { ch <- p.d.Speaker.Identify(ctx, a) }()
-	return func() (speakerid.Check, speakerid.Mode, bool) { return <-ch, mode, true }
+	limit := p.cfg.VoiceCheckTimeout
+	if limit <= 0 {
+		limit = defaultVoiceCheckTimeout
+	}
+	var once sync.Once
+	var got speakerid.Check
+	return func() (speakerid.Check, speakerid.Mode, bool) {
+		once.Do(func() {
+			t := time.NewTimer(limit)
+			defer t.Stop()
+			select {
+			case got = <-ch:
+			case <-t.C:
+				got = speakerid.Check{Who: speakerid.Failed, Audio: a.Duration(), Err: fmt.Errorf("the voice check took longer than %v", limit)}
+			case <-ctx.Done():
+				got = speakerid.Check{Who: speakerid.Failed, Audio: a.Duration(), Err: ctx.Err()}
+			}
+		})
+		return got, mode, true
+	}
 }
 
 // anyVoicePhrases are what every voice may say, whatever speaker.mode is:
@@ -139,18 +176,21 @@ func anyVoiceMay(text string) bool {
 // checkVoice waits for the turn's voice check and decides whether the turn
 // goes on. It publishes SpeakerChecked and returns the context to handle
 // the turn in, or false when the voice is ignored (owner-only mode).
-func (p *Pipeline) checkVoice(ctx context.Context, id uint64, wait voiceWait, text string) (context.Context, bool) {
+func (p *Pipeline) checkVoice(ctx context.Context, id uint64, trig Trigger, wait voiceWait, text string) (context.Context, bool) {
 	c, mode, ok := wait()
 	if !ok {
 		return ctx, true
 	}
-	v := &turnVoice{check: c, mode: mode, free: anyVoiceMay(text) || p.cfg.Router.BreakGlass(TriggerWake, text), text: text}
+	v := &turnVoice{check: c, mode: mode, free: anyVoiceMay(text) || p.cfg.Router.BreakGlass(trig, text), text: text}
 	action := VoiceAllowed
-	if c.Who == speakerid.Unknown && !v.free {
+	switch {
+	case v.free || c.Who == speakerid.Owner || c.Who == speakerid.Guest:
+	case c.Who == speakerid.Unverified:
 		action = VoiceLimited
-		if mode == speakerid.ModeOwnerOnly {
-			action = VoiceIgnored
-		}
+	case mode == speakerid.ModeOwnerOnly:
+		action = VoiceIgnored
+	default:
+		action = VoiceLimited
 	}
 	bus.Publish(p.d.Bus, SpeakerChecked, SpeakerCheck{Turn: id, Speaker: string(c.Who), Score: c.Score, Audio: c.Audio, Action: action, Err: errText(c.Err)})
 	if action == VoiceIgnored {
@@ -171,30 +211,67 @@ func voiceSensitive(spec plugins.ToolSpec) bool {
 }
 
 // voiceAllows applies the speaker policy to a request at level: nil when the
-// turn's voice may make it, else ErrUnknownVoice or ErrGuestVoice. A refusal
-// of an unknown voice offers the owner to let it in as a guest.
+// turn's voice may make it, else ErrUnknownVoice, ErrGuestVoice,
+// ErrUnverifiedVoice or ErrVoiceUnchecked. A free phrase (stop, cancel,
+// quiet) lifts it only for the fast-path rule that handles it. A refusal of
+// an unknown voice offers the owner to let it in as a guest.
 func (p *Pipeline) voiceAllows(ctx context.Context, level plugins.Permission, sensitive bool) error {
 	v := voiceFrom(ctx)
-	if v == nil || v.free {
+	if v == nil {
 		return nil
 	}
-	switch speakerid.Decide(v.mode, v.check.Who, level, sensitive) {
-	case speakerid.Allow:
+	if rule, _ := ctx.Value(fastRuleKey{}).(bool); rule && v.free {
 		return nil
 	}
-	if v.check.Who == speakerid.Guest {
+	if speakerid.Decide(v.mode, v.check.Who, level, sensitive) == speakerid.Allow {
+		return nil
+	}
+	switch v.check.Who {
+	case speakerid.Guest:
 		return ErrGuestVoice
+	case speakerid.Unverified:
+		return ErrUnverifiedVoice
+	case speakerid.Unknown:
+		p.offerGuest(v)
+		return ErrUnknownVoice
 	}
-	p.offerGuest(v)
-	return ErrUnknownVoice
+	return ErrVoiceUnchecked
+}
+
+// isVoiceRefusal reports whether err is a refusal by the speaker policy.
+func isVoiceRefusal(err error) bool {
+	return errors.Is(err, ErrUnknownVoice) || errors.Is(err, ErrGuestVoice) ||
+		errors.Is(err, ErrUnverifiedVoice) || errors.Is(err, ErrVoiceUnchecked)
 }
 
 // voiceRefusal is what is said when the voice may not do what it asked.
 func voiceRefusal(err error) string {
-	if errors.Is(err, ErrGuestVoice) {
+	switch {
+	case errors.Is(err, ErrGuestVoice):
 		return "Sorry, guests can't do that. Only the owner can."
+	case errors.Is(err, ErrUnverifiedVoice):
+		return "Sorry, that was too short for me to know your voice. Say it again with my name, in one go."
+	case errors.Is(err, ErrVoiceUnchecked):
+		return "Sorry, I couldn't check your voice, so I can only answer questions."
 	}
 	return "Sorry, I don't know your voice, so I can only answer questions."
+}
+
+// freeForAI drops a turn's free mark before it goes to the AI: a free
+// phrase no fast-path rule handled ("hush") lifts no limit there. In
+// owner-only mode, a voice the policy ignores gets no AI turn at all, and
+// false is returned.
+func freeForAI(ctx context.Context) (context.Context, bool) {
+	v := voiceFrom(ctx)
+	if v == nil || !v.free {
+		return ctx, true
+	}
+	nv := *v
+	nv.free = false
+	if speakerid.Decide(nv.mode, nv.check.Who, plugins.Read, false) == speakerid.Ignore {
+		return ctx, false
+	}
+	return withVoice(ctx, &nv), true
 }
 
 // offerGuest asks the owner, with a click only, whether to let v's voice in
@@ -247,12 +324,19 @@ func (p *Pipeline) EndGuests() int {
 	return n
 }
 
-// answerVoiceOK reports whether a spoken answer to a confirmation, whose
-// voice check wait started, may count: not when the voice is a guest's or
-// unknown. It publishes SpeakerChecked for an answer that does not count.
-func (p *Pipeline) answerVoiceOK(wait voiceWait) bool {
+// answerVoiceOK reports whether a spoken answer (yes when yes is true) to a
+// confirmation at level, whose voice check wait started, may count: always
+// from the owner; from an unverified voice (a bare "yes" is too short to
+// check) only a no, or a yes to a read or act confirmation, never to an
+// outward, destructive or other one; never from a guest, an unknown voice
+// or one that could not be checked. It publishes SpeakerChecked for an
+// answer that does not count.
+func (p *Pipeline) answerVoiceOK(wait voiceWait, level string, yes bool) bool {
 	c, _, ok := wait()
-	if !ok || c.Who == speakerid.Owner || c.Who == speakerid.Unverified {
+	switch {
+	case !ok || c.Who == speakerid.Owner:
+		return true
+	case c.Who == speakerid.Unverified && (!yes || level == plugins.Read.String() || level == plugins.Act.String()):
 		return true
 	}
 	bus.Publish(p.d.Bus, SpeakerChecked, SpeakerCheck{Speaker: string(c.Who), Score: c.Score, Audio: c.Audio, Action: VoiceIgnored, Answer: true, Err: errText(c.Err)})
@@ -325,4 +409,12 @@ func errText(err error) string {
 		return ""
 	}
 	return err.Error()
+}
+
+// adaptVoice folds the owner's voice of an accepted turn into the profile,
+// when its check allows it (speaker.Recognizer.Adapt).
+func (p *Pipeline) adaptVoice(ctx context.Context) {
+	if v := voiceFrom(ctx); v != nil && p.d.Speaker != nil {
+		p.d.Speaker.Adapt(v.check)
+	}
 }

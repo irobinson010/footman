@@ -102,8 +102,8 @@ func (l *Log) handle(turns map[uint64]*turnInfo, data any) {
 			return core.ActorAPI
 		}
 		if t != nil && t.speaker != "" {
-			// The voice recognized: owner, guest, unknown or
-			// unverified (ADR-0077).
+			// The voice recognized: owner, guest, unknown,
+			// unverified or failed (ADR-0077).
 			return t.speaker
 		}
 		return core.ActorOwner

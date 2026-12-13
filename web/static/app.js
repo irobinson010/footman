@@ -661,12 +661,18 @@
         if (st.adapted) text += ', adapted from ' + st.adapted + ' of your commands';
         lines.push(h('p', null, text + '. Mode in effect: ', h('b', null, st.mode), '.'));
       } else if (st.mismatch) {
-        lines.push(h('p', { class: 'warn' }, 'Your voice was learned with another model (' + st.mismatch + '). Teach it again to use it.'));
+        lines.push(h('p', { class: 'warn' }, 'Your voice was learned with another model (' + st.mismatch + '). Teach it again to use it; until then, voices are treated as unknown.'));
+      } else if (st.problem) {
+        lines.push(h('p', { class: 'warn' }, 'Your voice profile cannot be used: ' + st.problem + '. Until then, voices are treated as unknown.'));
       } else {
         lines.push(h('p', null, 'Footman does not know your voice yet, so every voice is treated as yours.'));
       }
+      if (st.enrolled && st.problem) {
+        lines.push(h('p', { class: 'warn' }, 'Footman cannot check voices right now: ' + st.problem + '. Until it can, every voice is treated as unknown.'));
+      }
       if (st.last) {
-        lines.push(h('p', { class: 'small muted' }, 'Last voice heard: ' + st.last + (st.last !== 'unverified' ? ' (score ' + Number(st.last_score).toFixed(2) + ', threshold ' + Number(st.threshold).toFixed(2) + ')' : ' (too short to tell)') + (st.last_at ? ', ' + fmtTime(st.last_at) : '') + '.'));
+        const detail = st.last === 'unverified' ? ' (too short to tell)' : st.last === 'failed' ? ' (could not be checked)' : ' (score ' + Number(st.last_score).toFixed(2) + ', threshold ' + Number(st.threshold).toFixed(2) + ')';
+        lines.push(h('p', { class: 'small muted' }, 'Last voice heard: ' + st.last + detail + (st.last_at ? ', ' + fmtTime(st.last_at) : '') + '.'));
       }
       if (st.guests && st.guests.length) {
         lines.push(h('div', { class: 'row' },
@@ -676,7 +682,7 @@
           } }, 'End guest access')));
       }
       const teach = h('button', { type: 'button', class: 'primary', onclick: () => enroll() }, st.enrolled ? 'Teach it again' : 'Teach Footman your voice');
-      const forget = st.enrolled ? h('button', { type: 'button', class: 'danger', onclick: async () => {
+      const forget = (st.enrolled || st.mismatch || st.problem) ? h('button', { type: 'button', class: 'danger', onclick: async () => {
         const ok = await confirmDialog({ title: 'Forget your voice?', body: [h('p', null, 'Footman deletes what it learned about your voice. Until you teach it again, every voice is treated as yours, whatever the speaker mode says.')], okLabel: 'Forget it', danger: true });
         if (!ok) return;
         try { await api('POST', '/api/voice/forget'); say('Your voice is forgotten.', 'good'); redraw(); } catch (e) { say(e.message, 'bad'); }

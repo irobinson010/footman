@@ -103,6 +103,10 @@ type Config struct {
 	// utterance to count; shorter is a false wake and is passed over (zero
 	// means any; the daemon uses DefaultMinCommand).
 	MinCommand time.Duration
+	// VoiceCheckTimeout is how long a turn waits, once transcribed, for
+	// its speaker check (ADR-0077); a check that takes longer fails
+	// closed. Zero means 2 s.
+	VoiceCheckTimeout time.Duration
 	// MaxCommand caps the audio of one command said after the wake word
 	// (default DefaultMaxCommand).
 	MaxCommand time.Duration
@@ -294,12 +298,17 @@ type Pipeline struct {
 	armGen uint64
 	// headProbed is true once armedHead, as it is now, has been probed.
 	headProbed bool
+	// voiceHead is the audio of a wake word said on its own, with or
+	// without VerifyWake, kept so the speaker is checked on the wake word
+	// and the command together (ADR-0077): a short command after a pause
+	// is then long enough to check.
+	voiceHead speech.Audio
 	// raw is the ring of the microphone session in progress, or nil.
 	raw *rawRing
 	// recent is the last segment nothing claimed, cut to its last
 	// wakeLookback, in case the spotter reports a wake word after the VAD
-	// has ended its segment (VerifyWake). It is never transcribed unless a
-	// wake word follows.
+	// has ended its segment (VerifyWake, and the speaker check). It is
+	// never transcribed unless a wake word follows.
 	recent speech.Segment
 	muted  bool
 	// noticeCancel ends the spoken "the microphone is off" after a stop, if
@@ -492,13 +501,18 @@ func (p *Pipeline) arm(trig Trigger, at time.Duration, timed bool) {
 	p.armed, p.armedAt, p.armedTimed = trig, at, timed
 	p.armedHead = speech.Audio{}
 	p.armedRaw = speech.Segment{}
+	p.voiceHead = speech.Audio{}
 	p.armGen++
 	p.headProbed = false
 	if !p.fu.confirm {
 		p.closeFollowLocked() // a wake word starts a command of its own
 	}
-	if timed && p.cfg.VerifyWake && p.recent.End > at-wakeLookback {
-		p.armedHead = trimFrom(p.recent, at-wakeLookback).Audio
+	if timed && p.recent.End > at-wakeLookback {
+		head := trimFrom(p.recent, at-wakeLookback).Audio
+		p.voiceHead = head // for the speaker check (ADR-0077)
+		if p.cfg.VerifyWake {
+			p.armedHead = head
+		}
 	}
 	if timed && p.cfg.VerifyWake && p.raw != nil {
 		// One copy per wake word, not per frame.
@@ -533,6 +547,7 @@ func (p *Pipeline) clearArmLocked() {
 	p.armed, p.armedTimed = 0, false
 	p.armedHead = speech.Audio{}
 	p.armedRaw = speech.Segment{}
+	p.voiceHead = speech.Audio{}
 	p.armGen++
 }
 
@@ -552,6 +567,18 @@ type claim struct {
 	// context means seg came in a window that belongs to an open context:
 	// only what the context accepts is handled (ADR-0065).
 	context bool
+	// voice, when set, is the audio the speaker is checked on (ADR-0077):
+	// the command with the wake word said before it, when the command
+	// alone (seg) does not hold it.
+	voice speech.Audio
+}
+
+// voiceAudio is the audio c's speaker is checked on.
+func (c claim) voiceAudio() speech.Audio {
+	if len(c.voice.Samples) > 0 {
+		return c.voice
+	}
+	return c.seg.Audio
 }
 
 // claimSegment hands seg to the armed trigger. For a wake word it first cuts
@@ -598,19 +625,22 @@ func (p *Pipeline) claimLocked(seg speech.Segment) (c claim, ok bool) {
 		if c, ok := p.claimFollowUpLocked(seg); ok {
 			return c, true
 		}
-		if p.cfg.VerifyWake {
-			p.recent = trimFrom(seg, seg.End-wakeLookback)
-		}
+		// Kept for the second stage, and for the speaker check (ADR-0077).
+		p.recent = trimFrom(seg, seg.End-wakeLookback)
 		return claim{}, false
 	}
 	if p.armedTimed {
 		verify := p.cfg.VerifyWake
 		if seg.End <= p.armedAt {
-			if verify && seg.End > p.armedAt-wakeLookback {
+			if seg.End > p.armedAt-wakeLookback {
 				// The spotter reports late, so a wake word said alone can
 				// be a segment that ended before it did.
-				p.armedHead = trimFrom(seg, p.armedAt-wakeLookback).Audio
-				p.headProbed = false
+				head := trimFrom(seg, p.armedAt-wakeLookback).Audio
+				p.voiceHead = head
+				if verify {
+					p.armedHead = head
+					p.headProbed = false
+				}
 			}
 			return claim{}, false
 		}
@@ -625,9 +655,13 @@ func (p *Pipeline) claimLocked(seg speech.Segment) (c claim, ok bool) {
 		}
 		cut := p.armedAt - wakePreRoll
 		if seg.End-max(cut, seg.Start) < max(p.cfg.MinCommand, time.Millisecond) {
-			if verify && seg.Start <= p.armedAt {
-				p.armedHead = trimFrom(seg, p.armedAt-wakeLookback).Audio
-				p.headProbed = false
+			if seg.Start <= p.armedAt {
+				head := trimFrom(seg, p.armedAt-wakeLookback).Audio
+				p.voiceHead = head
+				if verify {
+					p.armedHead = head
+					p.headProbed = false
+				}
 			}
 			return claim{}, false
 		}
@@ -639,6 +673,20 @@ func (p *Pipeline) claimLocked(seg speech.Segment) (c claim, ok bool) {
 		// A segment that started well before the wake word was reported
 		// holds it; one that did not needs the wake word kept from before.
 		needHead := seg.Start >= p.armedAt-wakePreRoll
+		// The speaker is checked on the wake word and the command together
+		// (ADR-0077): without the second stage the cut below drops the
+		// wake word, so the voice keeps it, and a wake word said on its
+		// own before the command is put in front, with no gap.
+		var voice speech.Audio
+		if !verify {
+			voice = trimFrom(seg, p.armedAt-wakeLookback).Audio
+			if n := audio.Speech.Samples(limit + wakeLookback); len(voice.Samples) > n {
+				voice.Samples = voice.Samples[:n]
+			}
+			if h := p.voiceHead; needHead && len(h.Samples) > 0 {
+				voice.Samples = append(slices.Clone(h.Samples), voice.Samples...)
+			}
+		}
 		seg = trimFrom(seg, cut)
 		if n := audio.Speech.Samples(limit); len(seg.Audio.Samples) > n {
 			seg.Audio.Samples = seg.Audio.Samples[:n]
@@ -653,7 +701,7 @@ func (p *Pipeline) claimLocked(seg speech.Segment) (c claim, ok bool) {
 				seg.Audio.Samples = append(joined, seg.Audio.Samples...)
 			}
 		}
-		c = claim{trig: p.armed, seg: seg, verify: verify}
+		c = claim{trig: p.armed, seg: seg, verify: verify, voice: voice}
 	} else {
 		c = claim{trig: p.armed, seg: seg}
 	}
@@ -807,7 +855,7 @@ func (p *Pipeline) transcribeAndHandle(ctx context.Context, id uint64, c claim, 
 	p.setState(id, Transcribing)
 	start := time.Now()
 	// Who is speaking is worked out alongside the transcript (ADR-0077).
-	voice := p.startVoiceCheck(ctx, c.trig, c.seg.Audio)
+	voice := p.startVoiceCheck(ctx, c.trig, c.voiceAudio())
 	t, err := p.d.STT.Transcribe(ctx, c.seg.Audio)
 	if err != nil {
 		_ = p.fail(id, fmt.Errorf("transcribe: %w", err))
@@ -850,7 +898,7 @@ func (p *Pipeline) transcribeAndHandle(ctx context.Context, id uint64, c claim, 
 // owner-only mode is ignored here, before its words are published, and the
 // rest carry the voice in the context for the speaker policy (ADR-0077).
 func (p *Pipeline) handleTranscript(ctx context.Context, id uint64, c claim, t speech.Transcript, text string, took time.Duration, ended time.Time, voice voiceWait) {
-	ctx, ok := p.checkVoice(ctx, id, voice, text)
+	ctx, ok := p.checkVoice(ctx, id, c.trig, voice, text)
 	if !ok {
 		return
 	}
@@ -866,6 +914,9 @@ func (p *Pipeline) handleTranscript(ctx context.Context, id uint64, c claim, t s
 		p.closeFollowUp() // "never mind"
 		return
 	}
+	// The turn is accepted: only now may the owner's voice in it adapt the
+	// profile (ADR-0077).
+	p.adaptVoice(ctx)
 	_ = p.handle(ctx, id, Utterance{Trigger: c.trig, Text: text, Ended: ended})
 }
 
@@ -1061,13 +1112,15 @@ func (p *Pipeline) act(ctx context.Context, id uint64, text string) (reply, hand
 			}
 		}
 		p.setState(id, FastPath)
-		how, err := p.decide(ctx, spec, args, false)
+		// A free phrase (stop, cancel, quiet) is let through by the
+		// speaker policy here, for the rule that handles it (ADR-0077).
+		how, err := p.decide(context.WithValue(ctx, fastRuleKey{}, true), spec, args, false)
 		if err != nil {
 			bus.Publish(p.d.Bus, FastPathDone, FastPathRan{Turn: id, Rule: rule.Name, Err: "refused: " + err.Error(), Confirmation: how})
 			if cerr := ctx.Err(); cerr != nil {
 				return "", rule.Name, cerr
 			}
-			if errors.Is(err, ErrUnknownVoice) || errors.Is(err, ErrGuestVoice) {
+			if isVoiceRefusal(err) {
 				return voiceRefusal(err), rule.Name, nil
 			}
 			return "I can't do that: " + err.Error() + ".", rule.Name, nil
@@ -1085,6 +1138,14 @@ func (p *Pipeline) act(ctx context.Context, id uint64, text string) (reply, hand
 			return "", rule.Name, fmt.Errorf("fast path %s: %w", rule.Name, err)
 		}
 		return reply, rule.Name, nil
+	}
+	// A free phrase no rule handled lifts no limit for the AI (ADR-0077).
+	ctx, ok := freeForAI(ctx)
+	if !ok {
+		if s, _ := ctx.Value(silentKey{}).(*bool); s != nil {
+			*s = true
+		}
+		return "", "speaker", nil
 	}
 	if p.d.LLM == nil {
 		return "Sorry, I can't do that without an AI provider.", HandlerNoAI, nil
