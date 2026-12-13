@@ -95,7 +95,7 @@ These run without the AI (fast path) and without a click once the plugin is appr
 - "what is the {name} session doing", "how is the {name} session doing", "what is the {name} claude session doing"
 - "what has the {name} session been up to", "what has the {name} session been doing", "summarize the {name} session"
 
-A session's name is its Claude Code name, its title, its project folder or its branch; a close match ("foot" for "footman", "repot" for "report") is enough, and two sessions that fit equally are a question back to you.
+A session's name is the name you gave it in Claude Code; a session you did not name is called by its title (the AI-written one, cut to six words), else its project folder. Matching also uses the branch; a close match ("foot" for "footman", "repot" for "report") is enough, and two sessions that fit equally are a question back to you.
 
 ## Development
 

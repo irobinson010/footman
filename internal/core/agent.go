@@ -121,7 +121,16 @@ var startTaskDef = llm.ToolDef{
 // runs out of rounds.
 func (p *Pipeline) converse(ctx context.Context, id uint64, text string) (string, error) {
 	web, webHow := p.webSearching(ctx)
-	system, withSystem := p.systemPrompt(web)
+	toolWeb := false // a plugin's web search tool is offered (ADR-0078)
+	if !web {
+		for _, t := range p.allTools() {
+			if t.Spec().WebSearch {
+				toolWeb = true
+				break
+			}
+		}
+	}
+	system, withSystem := p.systemPrompt(web, toolWeb)
 	// The recent exchanges come first (ADR-0052), then this request. Their
 	// untrusted content taints this one: open_url on a page from an earlier
 	// search needs a confirmation (ADR-0047).
@@ -151,6 +160,9 @@ func (p *Pipeline) converse(ctx context.Context, id uint64, text string) (string
 		s := t.Spec()
 		if !screen && isScreenTool(s.Name) {
 			continue
+		}
+		if s.WebSearch && web {
+			continue // the provider searches itself: one way to search, not two
 		}
 		tools[s.Name] = t
 		defs = append(defs, llm.ToolDef{Name: s.Name, Description: s.Description, Schema: s.Schema})

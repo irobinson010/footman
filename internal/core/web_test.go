@@ -228,3 +228,47 @@ func TestLocationReachesTheAI(t *testing.T) {
 		t.Errorf("system prompt lacks the location: %q", sys)
 	}
 }
+
+// A plugin's web search tool (ADR-0078) is for providers that cannot search:
+// with Claude's own search on it is left out, so the model has one way to
+// search; without it, it is offered and the prompt says how to use it instead
+// of saying there is no web access.
+func TestPluginWebSearchToolOnlyWithoutProviderSearch(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		caps       llm.Caps
+		on         bool
+		offered    bool
+		wantText   string
+		wantNoText string
+	}{
+		{"provider searches", searchCaps, true, false, "You can search the web. When", "from a plugin"},
+		{"provider search turned off", searchCaps, false, true, "web search tool from a plugin", "You have no web access"},
+		{"local model", llm.Caps{Tools: true}, true, true, "web search tool from a plugin", "You have no web access"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			search := must(tfake.New(registry.Map{"name": "websearch__web_search", "description": "Search.", "permission": "read", "web_search": true}))
+			other := must(tfake.New(registry.Map{"name": "email__check_mail", "description": "Mail.", "permission": "read"}))
+			r := newRig(t, func(d *core.Deps, c *core.Config) {
+				c.System = "PERSONA"
+				d.Tools = append(d.Tools, search, other)
+			})
+			r.ai.SetCapabilities(tc.caps)
+			r.p.SetWebSearch(tc.on)
+			r.ai.Queue(lfake.Reply{Text: "Hello."})
+			r.submit(core.TriggerWake, "Footman, what's the weather today?")
+			req := r.ai.Requests()[0]
+			var got, mail bool
+			for _, d := range req.Tools {
+				got = got || d.Name == "websearch__web_search"
+				mail = mail || d.Name == "email__check_mail"
+			}
+			if got != tc.offered || !mail {
+				t.Errorf("web search tool offered = %v, want %v (other tool offered = %v)", got, tc.offered, mail)
+			}
+			if !strings.Contains(req.System, tc.wantText) || strings.Contains(req.System, tc.wantNoText) {
+				t.Errorf("system prompt = %q, want %q and not %q", req.System, tc.wantText, tc.wantNoText)
+			}
+		})
+	}
+}

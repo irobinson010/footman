@@ -31,4 +31,4 @@ Anthropic's Messages API runs web search on its own side (a *server tool*): the 
 - Search queries go to Anthropic with the request, as the question already did. The location, when set, goes in the system block. Turning off `ai.web_search` (by voice) stops both the tool and, with `user.location` cleared or `context.cloud = []`, the location.
 - Text before a search ("Let me check.") is still spoken as it streams; the prompt tells the model not to narrate. Citations are kept in the replay but not shown: replies are spoken and shown as one text (ADR-0042), so a source would be read aloud.
 - The Act exposure this note first recorded is closed by ADR-0047: once a search has run, Act tools such as `open_url` and `open_app` need a confirmation too (Read stays automatic).
-- Follow-ups: a search plugin for local models; optional web fetch; showing the source in the notification.
+- Follow-ups: a search plugin for local models (ADR-0078, which also reads pages for those models only); optional web fetch; showing the source in the notification.
