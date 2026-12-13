@@ -136,6 +136,24 @@ func (f *followRig) awaitTurn() core.Outcome {
 	return await(f.t, f.turns, func(core.Outcome) bool { return true })
 }
 
+// awaitTurnEnd is awaitTurn, then waits for the turn to release the
+// pipeline. A turn publishes its outcome first, and speech claimed in
+// between is taken for one said during a busy turn and dropped, so a test
+// that speaks next must wait. A turn that leaves a confirmation pending
+// stays busy: use awaitTurn there.
+func (f *followRig) awaitTurnEnd() core.Outcome {
+	f.t.Helper()
+	out := f.awaitTurn()
+	deadline := time.Now().Add(guard)
+	for f.p.Busy() {
+		if time.Now().After(deadline) {
+			f.t.Fatal("the turn did not end")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	return out
+}
+
 // command says "footman, <text>" at the start of the stream: the wake word
 // after the first frame, then speech.
 func (f *followRig) command(text string, replies ...lfake.Reply) {
@@ -162,7 +180,7 @@ func TestFollowUpAnswerIsRoutedWithoutWakeWord(t *testing.T) {
 	f := newFollowRig(t, nil)
 	f.command("what's the weather", lfake.Reply{Text: "Which city?"}, lfake.Reply{Text: "Sunny in Raleigh."})
 	f.awaitState(core.FollowUp)
-	f.awaitTurn()
+	f.awaitTurnEnd()
 
 	f.transcript("Raleigh")
 	f.speak(2*time.Second, 3)
@@ -170,7 +188,7 @@ func TestFollowUpAnswerIsRoutedWithoutWakeWord(t *testing.T) {
 	if tr.Trigger != core.TriggerFollowUp {
 		t.Errorf("trigger %v, want followup", tr.Trigger)
 	}
-	if out := f.awaitTurn(); out.Err != "" || out.Handler != core.HandlerAI {
+	if out := f.awaitTurnEnd(); out.Err != "" || out.Handler != core.HandlerAI {
 		t.Errorf("outcome %+v", out)
 	}
 	equal(t, "spoken", spoken(f.tts), []string{"Which city?", "Sunny in Raleigh."})
@@ -198,7 +216,7 @@ func TestFollowUpAnswerIsRoutedWithoutWakeWord(t *testing.T) {
 func TestFollowUpNotOpenedAfterStatement(t *testing.T) {
 	f := newFollowRig(t, nil)
 	f.command("what's the weather", lfake.Reply{Text: "It is sunny. Would you like a hat? Never mind, it is sunny."})
-	f.awaitTurn()
+	f.awaitTurnEnd()
 	f.awaitState(core.Idle)
 	f.transcript("ignored")
 	f.speak(2*time.Second, 3)
@@ -215,7 +233,7 @@ func TestFollowUpNotOpenedAfterStatement(t *testing.T) {
 func TestFollowUpSwitch(t *testing.T) {
 	f := newFollowRig(t, func(_ *core.Deps, c *core.Config) { c.FollowUp = false })
 	f.command("what's the weather", lfake.Reply{Text: "Which city?"})
-	f.awaitTurn()
+	f.awaitTurnEnd()
 	f.awaitState(core.Idle)
 	if f.sawState(core.FollowUp) {
 		t.Fatal("a window opened with follow-up off")
@@ -236,7 +254,7 @@ func TestFollowUpTimesOut(t *testing.T) {
 	f := newFollowRig(t, nil)
 	f.command("what's the weather", lfake.Reply{Text: "Which city?"})
 	f.awaitState(core.FollowUp)
-	f.awaitTurn()
+	f.awaitTurnEnd()
 	if got := f.timers.lastAsked(); got != core.DefaultFollowUpTimeout+core.DefaultFollowUpGuard {
 		t.Errorf("window waits %v, want %v", got, core.DefaultFollowUpTimeout+core.DefaultFollowUpGuard)
 	}
@@ -256,7 +274,7 @@ func TestFollowUpHearsSpeechInProgressAtTheDeadline(t *testing.T) {
 	f := newFollowRig(t, nil)
 	f.command("what's the weather", lfake.Reply{Text: "Which city?"}, lfake.Reply{Text: "Sunny."})
 	f.awaitState(core.FollowUp)
-	f.awaitTurn()
+	f.awaitTurnEnd()
 	f.timers.fireLast()
 	f.awaitState(core.Idle)
 	f.transcript("Raleigh")
@@ -300,18 +318,18 @@ func TestFollowUpReopensOnAChainedQuestion(t *testing.T) {
 	f := newFollowRig(t, nil)
 	f.command("what's the weather", lfake.Reply{Text: "Which city?"}, lfake.Reply{Text: "Which state?"}, lfake.Reply{Text: "Sunny in Raleigh, North Carolina."})
 	f.awaitState(core.FollowUp)
-	f.awaitTurn()
+	f.awaitTurnEnd()
 
 	f.transcript("Raleigh")
 	f.speak(2*time.Second, 3)
-	f.awaitTurn()
+	f.awaitTurnEnd()
 	f.awaitState(core.FollowUp) // asked again
 	if f.timers.count() != 2 {
 		t.Errorf("%d windows opened, want 2", f.timers.count())
 	}
 	f.transcript("North Carolina")
 	f.speak(4*time.Second, 3)
-	f.awaitTurn()
+	f.awaitTurnEnd()
 	equal(t, "spoken", spoken(f.tts), []string{"Which city?", "Which state?", "Sunny in Raleigh, North Carolina."})
 	var got []string
 	for _, m := range f.ai.Requests()[2].Messages {
@@ -327,7 +345,7 @@ func TestFollowUpClosesOnNeverMind(t *testing.T) {
 			f := newFollowRig(t, nil)
 			f.command("what's the weather", lfake.Reply{Text: "Which city?"}, lfake.Reply{Text: "should not be asked"})
 			f.awaitState(core.FollowUp)
-			f.awaitTurn()
+			f.awaitTurnEnd()
 			f.transcript(phrase)
 			f.speak(2*time.Second, 3)
 			await(t, f.said, func(tr core.Transcript) bool { return tr.Text == phrase })
@@ -351,7 +369,7 @@ func TestFollowUpClosesOnBreakGlass(t *testing.T) {
 	f := newFollowRig(t, nil)
 	f.command("what's the weather", lfake.Reply{Text: "Which city?"}, lfake.Reply{Text: "should not be asked"})
 	f.awaitState(core.FollowUp)
-	f.awaitTurn()
+	f.awaitTurnEnd()
 	f.p.Stop()
 	f.awaitState(core.Idle)
 	if got := f.p.Mic().State; got != core.MicMuted {
@@ -375,7 +393,7 @@ func TestFollowUpYieldsToTheWakeWord(t *testing.T) {
 	f.wake.Schedule(4) // the first frame of the speech after the first command
 	f.command("what's the weather", lfake.Reply{Text: "Which city?"}, lfake.Reply{Text: "Opened."})
 	f.awaitState(core.FollowUp)
-	f.awaitTurn()
+	f.awaitTurnEnd()
 	f.transcript("footman, open youtube")
 	f.speak(2*time.Second, 3)
 	tr := await(t, f.said, func(tr core.Transcript) bool { return tr.Text == "footman, open youtube" })

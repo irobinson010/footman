@@ -1,0 +1,4 @@
+{"type": "ai-title", "aiTitle": "Old title"}
+{"type": "user", "message": {"role": "user", "content": "Hello"}}
+{"type": "ai-title", "aiTitle": "Add a dark theme to the settings page for Kate and Noah today"}
+{"type": "assistant", "message": {"id": "p1", "role": "assistant", "content": [{"type": "text", "text": "Done."}]}}
