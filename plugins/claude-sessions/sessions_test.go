@@ -253,9 +253,9 @@ func TestLabelPrefersGivenNameThenTitleThenFolder(t *testing.T) {
 		got[s.PID] = s.label()
 	}
 	want := map[int]string{
-		1001: "footman",                 // named by the owner
-		1006: "Add a dark theme to the", // generated name ignored: the latest AI title, shortened
-		1007: "scratch",                 // generated name, no transcript: the folder
+		1001: "footman",          // named by the owner
+		1006: "Add a dark theme", // generated name ignored: the latest AI title, shortened
+		1007: "scratch",          // generated name, no transcript: the folder
 	}
 	for pid, w := range want {
 		if got[pid] != w {
@@ -325,5 +325,18 @@ func TestTitleIsReadOnlyWhenTheTranscriptChanges(t *testing.T) {
 	st.enrich(s4)
 	if s4.Title != "Second title" {
 		t.Errorf("title lost: %q", s4.Title)
+	}
+}
+
+func TestSpeakableTitleDoesNotEndOnADanglingWord(t *testing.T) {
+	for in, want := range map[string]string{
+		"Add a dark theme to the settings page": "Add a dark theme",
+		"Fix the flaky follow-up test in core":  "Fix the flaky follow-up test",
+		"Short title.":                          "Short title",
+		"Review the PR for the sandbox plugin":  "Review the PR for the sandbox",
+	} {
+		if got := speakableTitle(in); got != want {
+			t.Errorf("speakableTitle(%q) = %q, want %q", in, got, want)
+		}
 	}
 }

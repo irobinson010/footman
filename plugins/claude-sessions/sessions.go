@@ -180,10 +180,27 @@ func (s *Session) label() string {
 func speakableTitle(s string) string {
 	s = speakableLabel(s)
 	if w := strings.Fields(s); len(w) > maxTitleWords {
-		s = strings.Join(w[:maxTitleWords], " ")
+		w = w[:maxTitleWords]
+		// A cut title should not end on a word that needs the next one
+		// ("Add a dark theme to the").
+		for len(w) > 1 && danglingWords[strings.ToLower(strings.TrimRight(w[len(w)-1], " .,;:!-"))] {
+			w = w[:len(w)-1]
+		}
+		s = strings.Join(w, " ")
 	}
 	return strings.TrimRight(s, " .,;:!-")
 }
+
+// danglingWords are the words a shortened title is not left ending on.
+var danglingWords = map[string]bool{
+	"a": true, "an": true, "the": true, "to": true, "of": true, "for": true, "and": true,
+	"or": true, "in": true, "on": true, "with": true, "from": true, "into": true, "by": true,
+	"at": true, "as": true, "is": true, "my": true, "our": true, "your": true, "this": true, "that": true,
+}
+
+// maxCachedTails bounds the transcript cache; sessions come and go, so it
+// is emptied when it grows past this.
+const maxCachedTails = 256
 
 // speakableLabel cleans a name for speech: one line, no markup, at most
 // eight words.
@@ -404,7 +421,7 @@ func (st *store) cachedTail(path string, fi os.FileInfo) (tail, error) {
 		t.Title = c.tail.Title
 	}
 	st.mu.Lock()
-	if st.tails == nil {
+	if st.tails == nil || len(st.tails) >= maxCachedTails {
 		st.tails = map[string]cachedTail{}
 	}
 	st.tails[path] = cachedTail{size: fi.Size(), mtime: fi.ModTime(), tail: t}
