@@ -1,0 +1,184 @@
+# The calendar plugin (ADR-0079): hear what is on your calendar, read only.
+# Works with calendar feed addresses (.ics: Google Calendar's secret address,
+# exported Nextcloud, Fastmail or Outlook calendars) and with CalDAV servers
+# (Nextcloud, Fastmail, iCloud with an app password).
+# Build it first:
+#   go build -o plugins/calendar/bin/calendar-plugin ./plugins/calendar
+# Then read README.md.
+
+[plugin]
+id = "calendar"
+name = "Calendar"
+version = "0.1.0"
+description = "Hear what is on your calendar (Google, iCloud, Fastmail, Nextcloud and other CalDAV or .ics calendars), read only"
+license = "Apache-2.0"
+footman = ">=0.1"
+
+[run]
+command = ["./bin/calendar-plugin"]
+# Started with Footman and kept running, so it can remind you of an event
+# before it starts when reminders are on (ADR-0079, section 6). With
+# reminders off (the default) it does nothing until asked. Calendars are kept
+# in memory only, and fetched again after five minutes.
+background = true
+platforms = ["linux", "darwin", "windows"]
+
+[permissions]
+# The plugin connects only to the calendar addresses the owner gives (for
+# Google, calendar.google.com; for iCloud, caldav.icloud.com and the
+# pNN-caldav.icloud.com server it points to). Which hosts those are depends on
+# the addresses, which a manifest cannot say, so the permission is "any"
+# (ADR-0079, section 8).
+network = ["any"]
+sandbox = "auto"
+# No folders: nothing is read from or written to disk.
+
+# The install flow asks for these and passes each to the plugin as
+# FOOTMAN_CONFIG_<KEY> (ADR-0056). The address is a secret: a calendar feed
+# address is all anyone needs to read the calendar, so it is kept in the
+# keychain like a password.
+[config.url]
+type = "secret"
+required = true
+prompt = "Your calendar's address: a secret .ics address (Google: \"Secret address in iCal format\") or a CalDAV server address"
+description = "The calendar's address: a calendar feed (.ics, webcal://) or a CalDAV server such as https://caldav.fastmail.com/ (kept as a secret)"
+
+# More calendars, as numbered slots like the email plugin's accounts
+# (ADR-0074). account1_name names the first (it is called "main" when left
+# out). The keys of a slot are named so the install flow asks them in order:
+# name, address, user name, password.
+[config.account1_name]
+type = "string"
+offer = true
+prompt = "A short name for this calendar, such as personal (optional; it is called main if you skip this)"
+description = "A short name for the first calendar, such as personal. Used when you say which calendar (optional; default main)"
+
+[config.account1_user]
+type = "string"
+offer = true
+prompt = "Your CalDAV user name, usually your email address (press Enter to skip if the address is an .ics feed)"
+description = "The CalDAV user name for the first calendar. Leave it empty for an .ics feed address"
+
+[config.account1_user_password]
+type = "secret"
+needs = "account1_user"
+prompt = "The app password for that CalDAV account (see the README)"
+description = "The CalDAV app password for the first calendar"
+
+[config.account2_name]
+type = "string"
+offer = true
+prompt = "Add a second calendar? Give it a short name such as work (optional; press Enter to skip)"
+description = "A short name for the second calendar, such as work. Leave blank for no second calendar"
+
+[config.account2_url]
+type = "secret"
+needs = "account2_name"
+prompt = "The second calendar's address (.ics or CalDAV)"
+description = "The second calendar's address: a calendar feed (.ics) or a CalDAV server (kept as a secret)"
+
+[config.account2_user]
+type = "string"
+needs = "account2_name"
+prompt = "Its CalDAV user name (type none if the address is an .ics feed)"
+description = "The CalDAV user name of the second calendar, or none for an .ics feed"
+
+[config.account2_user_password]
+type = "secret"
+needs = "account2_name"
+prompt = "Its CalDAV app password (type none if the address is an .ics feed)"
+description = "The CalDAV app password of the second calendar, or none for an .ics feed"
+
+[config.account3_name]
+type = "string"
+offer = true
+prompt = "Add a third calendar? Give it a short name such as work (optional; press Enter to skip)"
+description = "A short name for the third calendar, such as work. Leave blank for no third calendar"
+
+[config.account3_url]
+type = "secret"
+needs = "account3_name"
+prompt = "The third calendar's address (.ics or CalDAV)"
+description = "The third calendar's address: a calendar feed (.ics) or a CalDAV server (kept as a secret)"
+
+[config.account3_user]
+type = "string"
+needs = "account3_name"
+prompt = "Its CalDAV user name (type none if the address is an .ics feed)"
+description = "The CalDAV user name of the third calendar, or none for an .ics feed"
+
+[config.account3_user_password]
+type = "secret"
+needs = "account3_name"
+prompt = "Its CalDAV app password (type none if the address is an .ics feed)"
+description = "The CalDAV app password of the third calendar, or none for an .ics feed"
+
+[config.account4_name]
+type = "string"
+offer = true
+prompt = "Add a fourth calendar? Give it a short name such as work (optional; press Enter to skip)"
+description = "A short name for the fourth calendar, such as work. Leave blank for no fourth calendar"
+
+[config.account4_url]
+type = "secret"
+needs = "account4_name"
+prompt = "The fourth calendar's address (.ics or CalDAV)"
+description = "The fourth calendar's address: a calendar feed (.ics) or a CalDAV server (kept as a secret)"
+
+[config.account4_user]
+type = "string"
+needs = "account4_name"
+prompt = "Its CalDAV user name (type none if the address is an .ics feed)"
+description = "The CalDAV user name of the fourth calendar, or none for an .ics feed"
+
+[config.account4_user_password]
+type = "secret"
+needs = "account4_name"
+prompt = "Its CalDAV app password (type none if the address is an .ics feed)"
+description = "The CalDAV app password of the fourth calendar, or none for an .ics feed"
+
+[config.reminders]
+type = "string"
+default = "off"
+description = "Say each timed event this long before it starts, such as 10m (\"Team sync in 10 minutes\"), or off"
+
+# The install flow runs this in the user's terminal, with the settings above in
+# the environment, once after asking for them. It reads every calendar once,
+# explains any problem in plain words, and exits 0 only when all work. It
+# never changes a calendar.
+[setup]
+command = ["./bin/calendar-plugin", "setup"]
+description = "checks that every calendar address (and CalDAV sign-in) works, and changes nothing"
+
+# Everything is a read: the plugin never changes a calendar. Every tool takes
+# an optional "calendar" (an account's name, or a calendar's name inside it).
+[[tools]]
+name = "calendar_events"
+permission = "read"
+# {range} is today, tomorrow, this week, next week, a weekday or a date.
+phrases = [
+  "what's on my calendar",
+  "what is on my calendar",
+  "what's on my calendar {range}",
+  "what is on my calendar {range}",
+  "what's on my calendar for {range}",
+  "what is on my calendar for {range}",
+  "what's in my calendar {range}",
+  "what do i have on my calendar {range}",
+]
+
+[[tools]]
+name = "next_event"
+permission = "read"
+phrases = [
+  "what's my next meeting",
+  "what is my next meeting",
+  "what's my next event",
+  "what is my next event",
+  "what's next on my calendar",
+  "what is next on my calendar",
+]
+
+[[tools]]
+name = "calendar_free"
+permission = "read"

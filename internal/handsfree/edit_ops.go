@@ -152,17 +152,35 @@ func unitRange(f *field, t Target) (platform.TextRange, bool) {
 	return list[i], true
 }
 
-// rangeSelect is "select from A to B".
+// rangeSelect is "select from A to B", and replacing or deleting such a
+// range, which only the AI's text_replace asks for (ParseTarget).
 func (e *Engine) rangeSelect(ctx context.Context, env Env, f *field, cmd Command) (EditReply, error) {
-	if cmd.Op != OpSelect && cmd.Op != OpFind {
-		return refuse("I can only select a range."), nil
+	switch cmd.Op {
+	case OpSelect, OpFind, OpReplace, OpDelete:
+	default:
+		return refuse("I can only select, replace or delete a range."), nil
 	}
 	a := textedit.Find(f.buf, cmd.Target.Phrase, textedit.Opts{})
 	if len(a.Hits) == 0 {
 		return refuse("I can't find " + cmd.Target.Phrase + "."), nil
 	}
+	if cmd.Op == OpReplace || cmd.Op == OpDelete {
+		// Changing a range is done in one go, with no candidate list to
+		// step through, so its start must be one exact place: a guess at
+		// the nearest of several, or a close spelling, would change a
+		// passage nobody named.
+		if a.Tier != textedit.TierExact {
+			return refuse("I can't find " + cmd.Target.Phrase + " exactly. Give the first words as they are written."), nil
+		}
+		if len(a.Hits) > 1 {
+			return refuse(fmt.Sprintf("%s is in %d places. Give more of the first words.", cmd.Target.Phrase, len(a.Hits))), nil
+		}
+	}
 	ha, _ := textedit.NewCandidates(a.Hits, f.anchor()).Current()
 	b := textedit.Find(f.buf, cmd.Target.To, textedit.Opts{})
+	if (cmd.Op == OpReplace || cmd.Op == OpDelete) && len(b.Hits) > 0 && b.Tier != textedit.TierExact {
+		return refuse("I can't find " + cmd.Target.To + " exactly. Give the last words as they are written."), nil
+	}
 	var hb *textedit.Hit
 	for i := range b.Hits {
 		if b.Hits[i].Range.Start >= ha.Range.End {
@@ -174,6 +192,12 @@ func (e *Engine) rangeSelect(ctx context.Context, env Env, f *field, cmd Command
 		return refuse("I can't find " + cmd.Target.To + " after that."), nil
 	}
 	rng := platform.TextRange{Start: ha.Range.Start, End: hb.Range.End}
+	switch cmd.Op {
+	case OpReplace:
+		return e.mutate(ctx, env, f, cmd, textedit.OpReplace, rng, cmd.Text, "Replaced.")
+	case OpDelete:
+		return e.mutate(ctx, env, f, cmd, textedit.OpDelete, rng, "", "Deleted.")
+	}
 	if err := env.A11y.SetSelection(ctx, f.el.Ref, rng); err != nil {
 		return a11yFailure(err)
 	}
@@ -354,6 +378,8 @@ func (e *Engine) ask(ctx context.Context, env Env, f *field, cmd Command, reason
 		target = "the " + unitName(cmd.Target.Unit)
 	case TargetSelection:
 		target = "the selection"
+	case TargetRange:
+		target = "from " + cmd.Target.Phrase + " to " + cmd.Target.To
 	}
 	ok, err := env.Confirm(ctx, Confirmation{Op: cmd.Op.String(), App: f.el.App, Window: f.el.Window, Target: target, Text: text, Reason: reason})
 	if err != nil || !ok {

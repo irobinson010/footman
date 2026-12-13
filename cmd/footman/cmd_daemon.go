@@ -853,7 +853,8 @@ func readingConfig(cfg *config.Config) core.ReadingConfig {
 
 // handsFreeConfig maps the handsfree.* keys for spoken text editing (ADR-0046,
 // ADR-0060): the sensitive-field guard is built fresh from the config, so a
-// change to the secret words or the denied apps applies at once.
+// change to the secret words or the denied apps applies at once, and so is
+// whether the AI's context policy includes the screen item (section 9.3).
 func handsFreeConfig(cfg *config.Config) core.HandsFreeConfig {
 	// The recipes of ADR-0069: the built-in ones with the owner's file laid
 	// over them. A bad file is reported and ignored, not a reason to fail.
@@ -872,6 +873,8 @@ func handsFreeConfig(cfg *config.Config) core.HandsFreeConfig {
 		Numbers:    numbersConfig(cfg),
 		Guard:      permissions.NewGuard(cfg),
 		IsTerminal: permissions.IsTerminal,
+		AIScreen:   config.ContextAllows(cfg.Strings(aiContextKey(cfg)), "screen"),
+		Redact:     permissions.Redact,
 	}
 }
 
