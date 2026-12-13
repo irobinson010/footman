@@ -398,7 +398,7 @@ func TestReplaceRangeNeedsOneExactStart(t *testing.T) {
 	for _, c := range []struct{ target, why string }{
 		{"from the budget to review it", "two places"},
 		{"from the budgit is high to review it", "close spelling of the start"},
-		{"from the budget is high to reveiw it", "close spelling of the end"},
+		{"from the budget is high to reviev it", "close spelling of the end"},
 	} {
 		r := newRig(t, doc)
 		tgt, ok := handsfree.ParseTarget(c.target)
