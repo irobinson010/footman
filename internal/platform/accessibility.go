@@ -100,6 +100,18 @@ type Accessibility interface {
 	ScrollTo(ctx context.Context, ref ElementRef) error
 }
 
+// UnsavedChanges is an optional extension of Accessibility: whether the
+// document or window that has focus holds work that is not saved, when the
+// toolkit says so (a modified flag, a title that starts with an asterisk). It
+// lets a closing chord such as Alt+F4 be weighed by what it would lose
+// (ADR-0046 section 5).
+type UnsavedChanges interface {
+	// FocusedUnsaved reports whether the focused window has unsaved changes.
+	// known is false when the backend cannot tell, which is not the same as
+	// false.
+	FocusedUnsaved(ctx context.Context) (unsaved, known bool)
+}
+
 // PointerClick is an optional extension, separate from Accessibility because
 // it needs a pointer device that the user granted separately (ADR-0046
 // section 4, owner decision 1). A backend without the grant either does not
