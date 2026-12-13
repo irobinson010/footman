@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"encoding/json"
+	"io"
 	"testing"
 	"time"
 )
@@ -64,5 +66,20 @@ END:VCALENDAR
 	r.look(context.Background())
 	if len(said) != 1 || said[0] != "Review with Sam Lee in 5 minutes, and Call with Noah in 10 minutes." {
 		t.Fatalf("said %v", said)
+	}
+}
+
+// Reminders start once per process, however many handshakes offer
+// footman/notify, so no reminder is said twice.
+func TestRemindersStartOnceAcrossHandshakes(t *testing.T) {
+	started := 0
+	s := &server{app: &app{}, out: io.Discard, onNotify: func() { started++ }}
+	with := request{ID: json.RawMessage(`1`), Method: "initialize", Params: json.RawMessage(`{"capabilities":{"experimental":{"footman":{"extensions":["footman/notify"]}}}}`)}
+	without := request{ID: json.RawMessage(`2`), Method: "initialize", Params: json.RawMessage(`{}`)}
+	s.initialize(with)
+	s.initialize(without)
+	s.initialize(with)
+	if started != 1 {
+		t.Errorf("reminders started %d times, want 1", started)
 	}
 }

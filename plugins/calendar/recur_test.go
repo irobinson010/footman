@@ -1,8 +1,10 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -255,5 +257,116 @@ func TestSameEventInTwoCalendarsIsReadOnce(t *testing.T) {
 	got := expand(append(a, b...), from, from.AddDate(0, 0, 1), ny)
 	if len(got) != 3 {
 		t.Errorf("got %v", brief(got, ny))
+	}
+}
+
+const customEastern = "BEGIN:VTIMEZONE\nTZID:My Eastern\n" +
+	"BEGIN:STANDARD\nDTSTART:16011104T020000\nRRULE:FREQ=YEARLY;BYDAY=1SU;BYMONTH=11\nTZOFFSETFROM:-0400\nTZOFFSETTO:-0500\nEND:STANDARD\n" +
+	"BEGIN:DAYLIGHT\nDTSTART:16010311T020000\nRRULE:FREQ=YEARLY;BYDAY=2SU;BYMONTH=3\nTZOFFSETFROM:-0500\nTZOFFSETTO:-0400\nEND:DAYLIGHT\n" +
+	"END:VTIMEZONE\n"
+
+// A zone known only from the file's VTIMEZONE reads a time in the
+// spring-forward gap as goZone does: 2:30 becomes 3:30 in the new time.
+func TestVTimezoneGapIsReadWithTheOffsetBefore(t *testing.T) {
+	src := "BEGIN:VCALENDAR\n" + customEastern +
+		"BEGIN:VEVENT\nUID:a\nSUMMARY:Before\nDTSTART;TZID=My Eastern:20260308T013000\nEND:VEVENT\n" +
+		"BEGIN:VEVENT\nUID:b\nSUMMARY:Gap\nDTSTART;TZID=My Eastern:20260308T023000\nEND:VEVENT\n" +
+		"BEGIN:VEVENT\nUID:c\nSUMMARY:After\nDTSTART;TZID=My Eastern:20260308T033000\nEND:VEVENT\n" +
+		"BEGIN:VEVENT\nUID:d\nSUMMARY:Summer\nDTSTART;TZID=My Eastern:20260701T090000\nEND:VEVENT\n" +
+		"END:VCALENDAR\n"
+	root, err := parseICS(strings.NewReader(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	evs := readEvents(root, time.UTC, "c")
+	got := map[string]string{}
+	for _, e := range expand(evs, time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 8, 1, 0, 0, 0, 0, time.UTC), time.UTC) {
+		got[e.Title] = e.Start.UTC().Format("01-02 15:04Z")
+	}
+	want := map[string]string{"Before": "03-08 06:30Z", "Gap": "03-08 07:30Z", "After": "03-08 07:30Z", "Summer": "07-01 13:00Z"}
+	for k, v := range want {
+		if got[k] != v {
+			t.Errorf("%s = %q, want %q", k, got[k], v)
+		}
+	}
+}
+
+// A VTIMEZONE whose observance recurs daily from 1601 is not a time zone;
+// its rule is ignored rather than searched from 1601 for every time read.
+func TestVTimezoneWithADailyRuleIsCheap(t *testing.T) {
+	src := "BEGIN:VCALENDAR\nBEGIN:VTIMEZONE\nTZID:Odd\n" +
+		"BEGIN:STANDARD\nDTSTART:16010101T000000\nRRULE:FREQ=DAILY\nTZOFFSETFROM:+0100\nTZOFFSETTO:+0100\nEND:STANDARD\n" +
+		"BEGIN:DAYLIGHT\nDTSTART:16010101T120000\nRRULE:FREQ=HOURLY\nTZOFFSETFROM:+0100\nTZOFFSETTO:+0200\nEND:DAYLIGHT\n" +
+		"END:VTIMEZONE\n" +
+		"BEGIN:VEVENT\nUID:a\nSUMMARY:Daily\nDTSTART;TZID=Odd:20260101T090000\nRRULE:FREQ=DAILY\nEND:VEVENT\nEND:VCALENDAR\n"
+	root, err := parseICS(strings.NewReader(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	evs := readEvents(root, time.UTC, "c")
+	start := time.Now()
+	from := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	got := expand(evs, from, from.AddDate(0, 0, 31), time.UTC)
+	if d := time.Since(start); d > 2*time.Second {
+		t.Errorf("took %s", d)
+	}
+	if len(got) != 31 {
+		t.Errorf("got %d occurrences, want 31", len(got))
+	}
+}
+
+// Many rules that can never match again (each searched to the year 9999
+// by rrule-go) stop at the time budget, and an ordinary event is still read.
+func TestManyImpossibleRulesStopAtTheBudget(t *testing.T) {
+	old := expandBudget
+	expandBudget = 300 * time.Millisecond
+	defer func() { expandBudget = old }()
+	var b strings.Builder
+	b.WriteString("BEGIN:VCALENDAR\n")
+	for i := range 200 {
+		fmt.Fprintf(&b, "BEGIN:VEVENT\nUID:never-%d\nSUMMARY:Never\nDTSTART:19000101T090000Z\nRRULE:FREQ=HOURLY;BYMONTH=2;BYMONTHDAY=30\nEND:VEVENT\n", i)
+	}
+	b.WriteString("BEGIN:VEVENT\nUID:once\nSUMMARY:Dentist\nDTSTART:20261214T150000Z\nDTEND:20261214T153000Z\nEND:VEVENT\nEND:VCALENDAR\n")
+	root, err := parseICS(strings.NewReader(b.String()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	evs := readEvents(root, time.UTC, "c")
+	start := time.Now()
+	from := time.Date(2026, 12, 14, 0, 0, 0, 0, time.UTC)
+	got := expand(evs, from, from.AddDate(0, 0, 1), time.UTC)
+	if d := time.Since(start); d > 3*time.Second {
+		t.Errorf("took %s", d)
+	}
+	if len(got) != 1 || got[0].Title != "Dentist" {
+		t.Errorf("got %v", brief(got, time.UTC))
+	}
+}
+
+// Events read once (a feed's copy in memory) are expanded by a question and
+// the reminders at the same time; a zone from the file's VTIMEZONE must be
+// safe for that (run with -race).
+func TestVTimezoneZoneIsSafeToShare(t *testing.T) {
+	// An old rule that ended (UNTIL) is the case where rrule-go writes to
+	// the rule as it reads it.
+	src := "BEGIN:VCALENDAR\n" + strings.Replace(customEastern, "END:VTIMEZONE\n",
+		"BEGIN:DAYLIGHT\nDTSTART:19870405T020000\nRRULE:FREQ=YEARLY;BYDAY=1SU;BYMONTH=4;UNTIL=20060402T070000Z\nTZOFFSETFROM:-0500\nTZOFFSETTO:-0400\nEND:DAYLIGHT\nEND:VTIMEZONE\n", 1) +
+		"BEGIN:VEVENT\nUID:w\nSUMMARY:Weekly\nDTSTART;TZID=My Eastern:20260105T090000\nRRULE:FREQ=WEEKLY\nEND:VEVENT\nEND:VCALENDAR\n"
+	root, err := parseICS(strings.NewReader(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	evs := readEvents(root, time.UTC, "c")
+	from := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
+	var wg sync.WaitGroup
+	counts := make([]int, 4)
+	for i := range counts {
+		wg.Go(func() { counts[i] = len(expand(evs, from, from.AddDate(0, 1, 0), time.UTC)) })
+	}
+	wg.Wait()
+	for i, n := range counts {
+		if n != 5 {
+			t.Errorf("expand %d: %d occurrences, want 5", i, n)
+		}
 	}
 }

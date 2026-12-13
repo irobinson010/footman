@@ -26,7 +26,7 @@ func clean(s string, n int) string {
 		case unicode.IsSpace(r):
 			space = true
 			continue
-		case unicode.IsControl(r), unicode.Is(unicode.Cf, r), r == '�':
+		case unicode.IsControl(r), unicode.Is(unicode.Cf, r), r == '\uFFFD':
 			continue
 		}
 		if space && b.Len() > 0 {

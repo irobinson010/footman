@@ -6,11 +6,14 @@ import (
 	"encoding/xml"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
 	"sync"
 	"time"
+
+	"golang.org/x/net/publicsuffix"
 )
 
 // A minimal CalDAV client (RFC 4791): it finds the owner's calendars from
@@ -176,6 +179,11 @@ func (s *caldavSource) resolve(from *url.URL, href string) (*url.URL, error) {
 		return nil, err
 	}
 	u := from.ResolveReference(ref)
+	// Never downgrade: the password goes only over https (or plain http to
+	// this machine, as the address itself may).
+	if u.Scheme != "https" && (u.Scheme != "http" || !isLoopback(u.Hostname())) {
+		return nil, fmt.Errorf("the server pointed to an address that is not encrypted (%s), which Footman does not follow", u.Hostname())
+	}
 	if strings.EqualFold(u.Host, s.base.Host) {
 		return u, nil
 	}
@@ -185,16 +193,19 @@ func (s *caldavSource) resolve(from *url.URL, href string) (*url.URL, error) {
 	return nil, fmt.Errorf("the server pointed to another site (%s), which Footman does not follow", u.Hostname())
 }
 
-// sameDomain compares the last two labels of two host names.
+// sameDomain reports whether two host names belong to the same registered
+// domain (caldav.icloud.com and p42-caldav.icloud.com), by the public
+// suffix list: two names under co.uk or github.io are not the same domain,
+// and IP addresses never match another address.
 func sameDomain(a, b string) bool {
-	last2 := func(h string) string {
-		parts := strings.Split(strings.ToLower(strings.TrimSuffix(h, ".")), ".")
-		if len(parts) < 2 {
-			return h
-		}
-		return strings.Join(parts[len(parts)-2:], ".")
+	a = strings.ToLower(strings.TrimSuffix(a, "."))
+	b = strings.ToLower(strings.TrimSuffix(b, "."))
+	if net.ParseIP(a) != nil || net.ParseIP(b) != nil {
+		return false
 	}
-	return last2(a) == last2(b) && strings.Contains(a, ".")
+	da, err1 := publicsuffix.EffectiveTLDPlusOne(a)
+	db, err2 := publicsuffix.EffectiveTLDPlusOne(b)
+	return err1 == nil && err2 == nil && da == db
 }
 
 // calendars finds the calendars behind the address, and keeps the list

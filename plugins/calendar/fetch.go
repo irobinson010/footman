@@ -161,7 +161,9 @@ func classify(host string, err error) error {
 		return nil
 	}
 	if errors.Is(err, context.Canceled) {
-		return err
+		// Not err itself: a *url.Error carries the whole address, which
+		// may be the calendar's only secret.
+		return context.Canceled
 	}
 	var (
 		recErr  tls.RecordHeaderError

@@ -558,8 +558,16 @@ func TestAnnouncementsStayQuietWhenNotWanted(t *testing.T) {
 	r.p.Unmute()
 	r.plat.SetDoNotDisturb(false)
 
-	if len(spoken(r.tts)) != 0 {
-		t.Fatalf("spoke %v", spoken(r.tts))
+	// The break-glass stop's own notice (ADR-0073) is spoken in the
+	// background and may or may not have been said yet; it is not an
+	// announcement.
+	notAnnounced := func() []string {
+		return slices.DeleteFunc(spoken(r.tts), func(s string) bool {
+			return strings.HasPrefix(s, "Stopped.") || strings.Contains(s, "turned the microphone off")
+		})
+	}
+	if got := notAnnounced(); len(got) != 0 {
+		t.Fatalf("spoke %v", got)
 	}
 	// The first one allowed is announced alone; the others were dropped, not
 	// queued, but they are all still in the inbox.
@@ -567,7 +575,7 @@ func TestAnnouncementsStayQuietWhenNotWanted(t *testing.T) {
 	if a := r.awaitAnnounced(); a.Result != core.AnnouncedSpoken || a.Count != 1 {
 		t.Errorf("after: %+v", a)
 	}
-	if got := said(r.tts); got != "New Teams message from Robin Poe. Read it?" {
+	if got := strings.Join(notAnnounced(), " "); got != "New Teams message from Robin Poe. Read it?" {
 		t.Errorf("spoken = %q", got)
 	}
 	if c := r.awaitKept(5); c.Unread != 5 {

@@ -32,6 +32,8 @@ type server struct {
 	// hasNotify is set when the core's initialize listed the notify
 	// extension.
 	hasNotify bool
+	// remindersStarted is set once onNotify has been called.
+	remindersStarted bool
 }
 
 type request struct {
@@ -172,9 +174,14 @@ func (s *server) initialize(req request) {
 	}
 	s.mu.Lock()
 	exts := p.Capabilities.Experimental.Footman.Extensions
-	first := !s.hasNotify
 	s.hasNotify = slices.Contains(exts, "footman/notify") || slices.Contains(exts, "notify")
-	start := first && s.hasNotify && s.onNotify != nil
+	// The reminders start once per process, however many handshakes come
+	// (one without the extension between two with it must not start a
+	// second loop that says every reminder twice).
+	start := !s.remindersStarted && s.hasNotify && s.onNotify != nil
+	if start {
+		s.remindersStarted = true
+	}
 	s.mu.Unlock()
 	s.reply(req.ID, map[string]any{
 		"protocolVersion": proto,

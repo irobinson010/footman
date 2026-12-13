@@ -302,9 +302,41 @@ func TestSameDomain(t *testing.T) {
 		{"caldav.fastmail.com", "evil.example.com", false},
 		{"icloud.com.evil.net", "caldav.icloud.com", false},
 		{"localhost", "localhost", false},
+		// Two names under a public suffix are different owners.
+		{"mine.co.uk", "evil.co.uk", false},
+		{"kate.github.io", "evil.github.io", false},
+		{"cal.example.co.uk", "dav.example.co.uk", true},
+		// Addresses share no domain, whatever their last numbers.
+		{"10.0.3.4", "192.168.3.4", false},
 	} {
 		if got := sameDomain(c.a, c.b); got != c.want {
 			t.Errorf("sameDomain(%s, %s) = %v", c.a, c.b, got)
+		}
+	}
+}
+
+// An href never takes the password to plain http, even on the same host,
+// nor to another owner's site.
+func TestCalDAVResolveNeverDowngradesOrLeaves(t *testing.T) {
+	base, err := url.Parse("https://dav.example.com/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &caldavSource{base: base}
+	for _, c := range []struct {
+		href string
+		ok   bool
+	}{
+		{"/kate/home/", true},
+		{"https://p42-dav.example.com/kate/", true},
+		{"http://dav.example.com/kate/home/", false},
+		{"http://p42-dav.example.com/kate/", false},
+		{"https://dav.example.net/kate/", false},
+		{"ftp://dav.example.com/kate/", false},
+	} {
+		_, err := s.resolve(base, c.href)
+		if (err == nil) != c.ok {
+			t.Errorf("resolve(%s): err = %v, want ok %v", c.href, err, c.ok)
 		}
 	}
 }
@@ -387,5 +419,17 @@ func TestRedirectToPlainHTTPIsRefused(t *testing.T) {
 	s := &icsSource{url: u, client: newHTTPClient(nil), local: time.UTC, refresh: time.Minute, now: time.Now}
 	if _, err := s.get(context.Background()); err == nil {
 		t.Fatal("followed a redirect to plain http")
+	}
+}
+
+// A cancelled fetch's error never carries the address (a *url.Error does).
+func TestCancelledFetchErrorHasNoAddress(t *testing.T) {
+	const secret = "https://cal.example.com/private-abc123/basic.ics"
+	err := classify("cal.example.com", &url.Error{Op: "Get", URL: secret, Err: context.Canceled})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v, want context.Canceled", err)
+	}
+	if strings.Contains(err.Error(), "private-abc123") {
+		t.Errorf("the error carries the address: %v", err)
 	}
 }

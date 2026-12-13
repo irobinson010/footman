@@ -250,6 +250,14 @@ const (
 	wallMargin = 26 * time.Hour
 )
 
+// expandBudget is the most time one expand spends searching recurrence
+// rules. A rule that can never match again (February 30) is searched by
+// rrule-go to the year 9999 inside one step, a fraction of a second each;
+// a feed or an invitation with thousands of them must not hold a question
+// for minutes. Past the budget, the remaining recurring events show only
+// their first occurrence. A variable so tests can shorten it.
+var expandBudget = 5 * time.Second
+
 // occKeys are the keys an occurrence (or an EXDATE or RECURRENCE-ID) is
 // matched by: its instant, and for a date its day.
 func instantKey(t time.Time) string { return "i" + strconv.FormatInt(t.Unix(), 10) }
@@ -290,6 +298,7 @@ func expand(evs []vevent, from, to time.Time, local *time.Location) []event {
 		}
 	}
 	var out []event
+	deadline := time.Now().Add(expandBudget)
 	for _, key := range order {
 		g := groups[key]
 		replaced := map[string]bool{}
@@ -297,7 +306,7 @@ func expand(evs []vevent, from, to time.Time, local *time.Location) []event {
 			replaced[o.recurID.key(local)] = true
 		}
 		for _, m := range g.masters {
-			out = append(out, occurrences(m, replaced, from, to, local)...)
+			out = append(out, occurrences(m, replaced, from, to, local, deadline)...)
 		}
 		for _, o := range g.overrides {
 			if o.cancelled {
@@ -317,7 +326,7 @@ func expand(evs []vevent, from, to time.Time, local *time.Location) []event {
 }
 
 // occurrences expands one master.
-func occurrences(m *vevent, replaced map[string]bool, from, to time.Time, local *time.Location) []event {
+func occurrences(m *vevent, replaced map[string]bool, from, to time.Time, local *time.Location, deadline time.Time) []event {
 	if m.cancelled {
 		return nil
 	}
@@ -342,6 +351,9 @@ func occurrences(m *vevent, replaced map[string]bool, from, to time.Time, local 
 
 	walls := map[time.Time]bool{m.start.wall: true} // DTSTART is always the first
 	for _, rv := range m.rrules {
+		if time.Now().After(deadline) {
+			break // out of time: DTSTART and the RDATEs still count
+		}
 		r, err := buildRule(rv, m.start.wall, func(u time.Time, utc bool) time.Time {
 			if utc && !m.start.date {
 				return z.wall(u)
@@ -363,6 +375,9 @@ func occurrences(m *vevent, replaced map[string]bool, from, to time.Time, local 
 		n := 0
 		for w, ok := next(); ok && n < maxIterations; w, ok = next() {
 			n++
+			if n%4096 == 0 && time.Now().After(deadline) {
+				break
+			}
 			if w.Before(wFrom) {
 				continue
 			}

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/teambition/rrule-go"
@@ -52,7 +53,11 @@ func asWall(t time.Time) time.Time {
 // onsets (DTSTART, then its RRULE or RDATEs, all in the wall time before
 // the change) the offset is TZOFFSETTO.
 type observance struct {
-	start      time.Time // wall time of the first onset
+	start time.Time // wall time of the first onset
+	// ruleMu guards rule: rrule-go writes to a rule as it reads it, and a
+	// feed's events (and their zones) are read by a question and the
+	// reminders at once.
+	ruleMu     sync.Mutex
 	rule       *rrule.RRule
 	rdates     []time.Time
 	offsetFrom int // seconds east of UTC
@@ -67,7 +72,10 @@ func (o *observance) lastOnset(w time.Time) (time.Time, bool) {
 		best, found = o.start, true
 	}
 	if o.rule != nil {
-		if t := o.rule.Before(w, true); !t.IsZero() && (!found || t.After(best)) {
+		o.ruleMu.Lock()
+		t := o.rule.Before(w, true)
+		o.ruleMu.Unlock()
+		if !t.IsZero() && (!found || t.After(best)) {
 			best, found = t, true
 		}
 	}
@@ -92,6 +100,12 @@ func (z *vtzZone) offset(w time.Time) int {
 		}
 	}
 	if best != nil {
+		// A wall time in the gap the clocks skip (2:30 on the night they go
+		// forward at 2 to 3) is read with the offset before the change, as
+		// goZone does (RFC 5545 section 3.3.5): it becomes 3:30.
+		if gap := best.offsetTo - best.offsetFrom; gap > 0 && w.Before(bestAt.Add(time.Duration(gap)*time.Second)) {
+			return best.offsetFrom
+		}
 		return best.offsetTo
 	}
 	// Before every onset: the offset in force before the earliest one.
@@ -149,6 +163,12 @@ func parseVTimezone(c *component) *vtzZone {
 		}
 		o := &observance{start: start, offsetFrom: from, offsetTo: to}
 		for _, rp := range ch.all("RRULE") {
+			// A real change of clocks happens once a year. Any other rule is
+			// not a time zone, and a daily or hourly one from 1601 would be
+			// searched from 1601 at every time read in this zone.
+			if !strings.Contains(strings.ToUpper(strings.ReplaceAll(rp.Value, " ", "")), "FREQ=YEARLY") {
+				continue
+			}
 			// An observance's UNTIL is in UTC; as a wall time it is close
 			// enough (within a day) for a zone that ended years ago.
 			if r, err := buildRule(rp.Value, start, func(u time.Time, _ bool) time.Time { return u }); err == nil {
