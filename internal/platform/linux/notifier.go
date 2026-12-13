@@ -147,6 +147,10 @@ func (nt *Notifier) dispatch(s *dbus.Signal) {
 			case w.ch <- key:
 			default:
 			}
+			// Clicked: the channel is done, and nothing is left on screen
+			// to withdraw (or to leak a map entry for).
+			delete(nt.waiters, id)
+			w.close()
 		}
 	case notifIface + ".NotificationClosed":
 		if len(s.Body) < 1 {

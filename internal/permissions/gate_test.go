@@ -307,4 +307,11 @@ func TestGateTighteningSkipsPolicy(t *testing.T) {
 			}
 		}
 	}
+
+	// Untrusted content in the task: tightening needs the gate like any act.
+	cfg := mustParse(t, "version = 1\n[permissions]\nact = \"deny\"\n")
+	g := &permissions.Gate{Config: func() *config.Config { return cfg }}
+	if _, err := g.Decide(context.Background(), set, json.RawMessage(`{"key":"permissions.destructive","value":"deny"}`), true); err == nil {
+		t.Error("a tightening call in a tainted task skipped the gate")
+	}
 }

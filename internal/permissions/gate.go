@@ -77,8 +77,11 @@ func (g *Gate) Decide(ctx context.Context, spec plugins.ToolSpec, args json.RawM
 		// AI open links and apps on the act policy whatever is in the task.
 		untrusted = false
 	}
-	if tightensSetting(spec, args, cfg) {
-		// Tightening by voice is never stopped by the policy (#98).
+	if !untrusted && tightensSetting(spec, args, cfg) {
+		// Tightening by voice is never stopped by the policy (#98). Not
+		// once untrusted content is in the task: a web page must not be
+		// able to make the AI silently lock the owner out (deny every
+		// action, raise speaker.threshold, empty commands.allow).
 		return HowAuto, nil
 	}
 	level := EffectiveLevel(spec, untrusted)
