@@ -1,0 +1,88 @@
+# The web search plugin (ADR-0078): web answers for AI providers that cannot
+# search the web themselves, such as Ollama and other local models. It searches
+# through a SearXNG server you run, or the Brave Search API with your own key.
+# Claude searches the web on Anthropic's side (ADR-0044), so the core does not
+# offer these tools while that is on.
+# Build it first:
+#   go build -o plugins/websearch/bin/websearch-plugin ./plugins/websearch
+# Then read README.md.
+
+[plugin]
+id = "websearch"
+name = "Web search"
+version = "0.1.0"
+description = "Web answers for local AI models, through your own SearXNG server or the Brave Search API"
+license = "Apache-2.0"
+footman = ">=0.1"
+
+[run]
+command = ["./bin/websearch-plugin"]
+# Nothing is kept between calls except one HTTP client, so the plugin can stop
+# soon after a conversation.
+idle_timeout = "10m"
+platforms = ["linux", "darwin", "windows"]
+
+[permissions]
+# A search goes to one host: api.search.brave.com, or the owner's own SearXNG
+# server, whose address a manifest cannot know. fetch_page reads a public web
+# page the AI picks from the results, which can be on any host. So the
+# permission is "any" (ADR-0078, section 5). fetch_page never connects to this
+# computer, the local network or other private addresses: every address is
+# checked after the name is looked up, and again for every redirect.
+network = ["any"]
+sandbox = "auto"
+# No folders: nothing is read from or written to disk.
+
+# The install flow asks for these and passes each to the plugin as
+# FOOTMAN_CONFIG_<KEY>. The backend is asked first; then the key and the
+# address are both offered, and only the one for the chosen backend is needed.
+[config.backend]
+type = "string"
+required = true
+default = "searxng"
+prompt = "Which search service: searxng (a SearXNG server you run) or brave (the Brave Search API, needs a key)"
+description = "The search service: searxng or brave"
+
+[config.searxng_url]
+type = "string"
+offer = true
+prompt = "The address of your SearXNG server, such as http://localhost:8888 (only if you chose searxng)"
+description = "The address of your SearXNG server, such as http://localhost:8888. Its JSON output must be switched on (see README.md)"
+
+[config.brave_api_key]
+type = "secret"
+offer = true
+prompt = "Your Brave Search API key (only if you chose brave)"
+description = "Your Brave Search API key, from https://api-dashboard.search.brave.com"
+
+[config.safe_search]
+type = "string"
+default = "moderate"
+description = "Filtering of adult results: off, moderate or strict"
+
+[config.fetch_pages]
+type = "bool"
+default = true
+description = "Let the AI read a whole page from the results (fetch_page). Set to false to allow search results only"
+
+# The install flow runs this once after asking for the settings. It runs one
+# test search and explains any problem in plain words; it exits 0 only when
+# the search worked.
+[setup]
+command = ["./bin/websearch-plugin", "setup"]
+description = "runs one test search to check the server address or the API key"
+
+# Both tools only read, so they are Read: an approved plugin runs them without
+# asking. Their results are web content and always untrusted (ADR-0015), so
+# anything other than reading after a search asks first (ADR-0047).
+# web_search = true: the core leaves these out while the AI provider runs its
+# own web search (ADR-0044, ADR-0078).
+[[tools]]
+name = "web_search"
+permission = "read"
+web_search = true
+
+[[tools]]
+name = "fetch_page"
+permission = "read"
+web_search = true

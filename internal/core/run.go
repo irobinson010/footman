@@ -305,6 +305,7 @@ func (p *Pipeline) listen(ctx context.Context, turns *sync.WaitGroup) (ended boo
 		}
 	}
 	var wakeAt time.Time // when the last wake word was heard
+	var probes sync.WaitGroup
 	for segs != nil || wakes != nil {
 		select {
 		case <-expire:
@@ -333,7 +334,7 @@ func (p *Pipeline) listen(ctx context.Context, turns *sync.WaitGroup) (ended boo
 			p.warmUp()
 			expire = time.After(p.cfg.WakeWindow)
 			wakeAt = time.Now()
-			p.startHeadProbe(ctx, turns, wakeAt) // "Alfred, play" said in one breath
+			p.startHeadProbe(ctx, turns, &probes, wakeAt) // "Alfred, play" said in one breath
 			p.earcon(mctx)
 			capturing = true
 			p.setMic(platform.Recording)
@@ -345,8 +346,8 @@ func (p *Pipeline) listen(ctx context.Context, turns *sync.WaitGroup) (ended boo
 			segAt := time.Now()
 			c, ok := p.claimSegment(seg)
 			if !ok {
-				p.startHeadProbe(ctx, turns, wakeAt) // a short command kept as the head
-				continue                             // not addressed to Footman, or only the wake word
+				p.startHeadProbe(ctx, turns, &probes, wakeAt) // a short command kept as the head
+				continue                                      // not addressed to Footman, or only the wake word
 			}
 			expire = nil
 			idle()
@@ -355,6 +356,12 @@ func (p *Pipeline) listen(ctx context.Context, turns *sync.WaitGroup) (ended boo
 			}
 			turns.Go(func() { p.handleSegment(ctx, c, segAt) })
 		}
+	}
+	if mctx.Err() == nil {
+		// The stream ended: a head probe may still be transcribing the
+		// command said in one breath with the wake word, and the deferred
+		// disarm would make it drop that command as expired.
+		probes.Wait()
 	}
 	return mctx.Err() == nil, nil
 }

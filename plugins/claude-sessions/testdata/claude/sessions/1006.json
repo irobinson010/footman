@@ -1,0 +1,15 @@
+{
+ "pid": 1006,
+ "sessionId": "aaaaaaaa-1111-4111-8111-000000000006",
+ "cwd": "/home/sam/projects/personalprojects",
+ "startedAt": 1764996400000,
+ "procStart": "12345",
+ "version": "9.9.9",
+ "kind": "interactive",
+ "entrypoint": "cli",
+ "name": "personalprojects-ce",
+ "nameSource": "auto",
+ "updatedAt": 1765000100000,
+ "status": "idle",
+ "statusUpdatedAt": 1765000100000
+}

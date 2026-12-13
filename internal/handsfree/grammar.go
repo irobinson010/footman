@@ -290,8 +290,20 @@ func parseTarget(ts []tok) (Target, bool) {
 }
 
 // ParseTarget reads a target phrase given to a tool: "this sentence", "the
-// last paragraph", "everything", or the words to find.
-func ParseTarget(s string) (Target, bool) { return parseTarget(tokenize(s)) }
+// last paragraph", "everything", "from A to B", or the words to find. The
+// range lets the AI replace a passage it found with screen_find in one call
+// (ADR-0046 section 9); the spoken grammar takes a range only after "select".
+func ParseTarget(s string) (Target, bool) {
+	ts := tokenize(s)
+	if ws := tokWords(ts); has(ws, 0, "from") {
+		if to := indexOf(ts, 1, "to", "through", "until"); to > 1 && to < len(ts)-1 {
+			if a, b := join(ts[1:to]), join(ts[to+1:]); a != "" && b != "" {
+				return Target{Kind: TargetRange, Phrase: a, To: b}, true
+			}
+		}
+	}
+	return parseTarget(ts)
+}
 
 var boundaryWords = map[string]bool{
 	"start": true, "beginning": true, "top": true, "front": true,

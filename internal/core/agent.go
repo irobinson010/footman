@@ -91,7 +91,7 @@ type CallSpecer interface {
 func (p *Pipeline) decide(ctx context.Context, spec plugins.ToolSpec, args json.RawMessage, untrusted bool) (string, error) {
 	// Who is speaking comes first: a voice that may not ask for this is
 	// refused before anyone is asked to confirm it (ADR-0077).
-	if err := p.voiceAllows(ctx, spec.Permission, voiceSensitive(spec)); err != nil {
+	if err := p.voiceAllows(ctx, voiceLevel(spec, untrusted), voiceSensitive(spec)); err != nil {
 		return howPolicy, err
 	}
 	if d, ok := p.d.Gate.(Decider); ok {
@@ -120,18 +120,17 @@ var startTaskDef = llm.ToolDef{
 // converse runs the AI with tools until it replies, hands off a long task, or
 // runs out of rounds.
 func (p *Pipeline) converse(ctx context.Context, id uint64, text string) (string, error) {
-	tools := map[string]plugins.Tool{}
-	var defs []llm.ToolDef
-	for _, t := range p.allTools() {
-		s := t.Spec()
-		tools[s.Name] = t
-		defs = append(defs, llm.ToolDef{Name: s.Name, Description: s.Description, Schema: s.Schema})
-	}
-	if p.d.Worker != nil {
-		defs = append(defs, startTaskDef)
-	}
 	web, webHow := p.webSearching(ctx)
-	system, withSystem := p.systemPrompt(web)
+	toolWeb := false // a plugin's web search tool is offered (ADR-0078)
+	if !web {
+		for _, t := range p.allTools() {
+			if t.Spec().WebSearch {
+				toolWeb = true
+				break
+			}
+		}
+	}
+	system, withSystem := p.systemPrompt(web, toolWeb)
 	// The recent exchanges come first (ADR-0052), then this request. Their
 	// untrusted content taints this one: open_url on a page from an earlier
 	// search needs a confirmation (ADR-0047).
@@ -151,6 +150,25 @@ func (p *Pipeline) converse(ctx context.Context, id uint64, text string) (string
 			histLen = len(msgs)
 			withSystem = false
 		}
+	}
+	// The screen-reading tools go only with requests that look like screen
+	// work (design §5, ADR-0046 section 9).
+	screen := wantsScreenTools(text, msgs)
+	tools := map[string]plugins.Tool{}
+	var defs []llm.ToolDef
+	for _, t := range p.allTools() {
+		s := t.Spec()
+		if !screen && isScreenTool(s.Name) {
+			continue
+		}
+		if s.WebSearch && web {
+			continue // the provider searches itself: one way to search, not two
+		}
+		tools[s.Name] = t
+		defs = append(defs, llm.ToolDef{Name: s.Name, Description: s.Description, Schema: s.Schema})
+	}
+	if p.d.Worker != nil {
+		defs = append(defs, startTaskDef)
 	}
 	msgs = append(msgs, llm.Message{Role: llm.User, Text: p.userTurn(text, withSystem)})
 	ownUntrusted := false // this request brought in untrusted content itself
@@ -340,6 +358,7 @@ func (p *Pipeline) allTools() []plugins.Tool {
 	if _, ok := p.d.Platform.(platform.Accessibility); ok {
 		builtin = append(builtin, textEditTools(p)...)
 		builtin = append(builtin, uiClickTool{p})
+		builtin = append(builtin, screenTools(p)...)
 	}
 	builtin = append(builtin, windowTools(p)...)
 	if _, ok := p.d.Platform.Input().(platform.InputKeys); ok {
