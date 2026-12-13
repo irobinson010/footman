@@ -240,3 +240,54 @@ func TestProjectKeys(t *testing.T) {
 		t.Errorf("path = %q", p)
 	}
 }
+
+// In Footman's sandbox the processes cannot be seen, so a session counts as
+// running until its file and its recorded times are older than staleAfter.
+func TestSessionsWithoutProcessesUseAge(t *testing.T) {
+	dir := t.TempDir()
+	src := filepath.Join(fixture, "sessions")
+	ents, err := os.ReadDir(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "sessions"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range ents {
+		b, err := os.ReadFile(filepath.Join(src, e.Name()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := filepath.Join(dir, "sessions", e.Name())
+		if err := os.WriteFile(p, b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(p, fixtureT, fixtureT); err != nil {
+			t.Fatal(err)
+		}
+	}
+	later := fixtureT.Add(staleAfter + time.Hour)
+	if err := os.Chtimes(filepath.Join(dir, "sessions", "1003.json"), later, later); err != nil {
+		t.Fatal(err)
+	}
+	pidsAt := func(now time.Time) string {
+		st := &store{dir: dir, staleAfter: staleAfter, now: func() time.Time { return now }}
+		all, err := st.sessions()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var pids []int
+		for _, s := range all {
+			pids = append(pids, s.PID)
+		}
+		return fmtInts(pids)
+	}
+	// Five minutes on, the ended 1002 cannot be told from the others.
+	if got := pidsAt(testNow); !strings.Contains(got, "1002") || !strings.Contains(got, "1001") {
+		t.Errorf("soon after: %s, want every readable session", got)
+	}
+	// A day on, only the file that changed since is left.
+	if got := pidsAt(later); got != "[1003]" {
+		t.Errorf("a day on: %s, want [1003]", got)
+	}
+}

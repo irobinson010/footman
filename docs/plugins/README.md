@@ -160,8 +160,23 @@ Footman's own `initialize` carries `capabilities.experimental.footman.extensions
 | `footman/events.subscribe` | `events`: a list of `wake`, `inbox.changed` | `{"subscribed": [...]}`. Needs `[permissions] events = true`, which you approve at install. Events come as `footman/event` notifications `{"event", "data"}` while the plugin runs. |
 | `footman/job` | | Not offered yet: `-32601`. |
 
+## The sandbox (Linux)
+
+On Linux, with bubblewrap installed and working, every plugin runs in a sandbox made from its manifest (ADR-0080):
+
+- It sees the system's programs and libraries, the parts of `/etc` needed for name lookups, TLS certificates and a Java runtime, its own folder (read-only), its `deps/` folder (read-only), its data folder (read-write, its `HOME`) and a private `/tmp`. Nothing else of the owner's home folder, no D-Bus session bus, no keychain, no display.
+- `[permissions.filesystem]` adds folders: `read` read-only, `write` read-write. Each is `~/...` (the owner's home folder) or an absolute path; `~` alone, `/`, a `..` or `.` part, a relative path, `/proc`, `/sys` and `/dev` are refused when the manifest is read. A path that leads (through links) to the home folder or above, or into Footman's own folders, keeps the plugin from loading. A path that does not exist is left out with a journal line.
+- `network`: any entry shares the network; an empty list means no network at all. Per-host filtering is not done yet (a local proxy is planned), so list the hosts anyway: the owner approves that list.
+- `desktop` and `events` are requests over the plugin's own stdio (`footman/*`), so they need nothing in the sandbox. Secrets come as `FOOTMAN_CONFIG_*` variables at start.
+- `FOOTMAN_SANDBOX=bwrap` is set inside, so a plugin can explain what is out of its reach.
+- A program your plugin starts runs in the same sandbox. A `uvx` or `npx` server's caches (`~/.cache/uv`, `~/.npm`) must be listed in `filesystem` to be seen.
+- `[permissions] sandbox = "always"` keeps the plugin from running unsandboxed; `"never"` asks to run outside it, which only the owner can allow with `plugin_host.unsandboxed`.
+
+The owner chooses with `plugin_host.sandbox` (`auto`, `always`, `never`) and `plugin_host.unsandboxed`; `footman plugin list` says whether the sandbox works and, if not, how to fix it.
+
 ## Coming soon
 
 - Lifecycle: lazy start, idle shutdown, and crash restart
-- Installing from a URL or a git address, and the sandbox
+- Installing from a URL or a git address
+- Per-host network filtering for sandboxed plugins
 - Examples and the SDKs: `sdk/go`, and a Python helper later on

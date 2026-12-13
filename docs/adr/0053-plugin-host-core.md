@@ -61,6 +61,6 @@ None of these methods exist yet; #132 builds `confirm`, `notify`, `job` and `eve
 ## Consequences
 - A plugin author can write an MCP server in any language, point `dev_dir` at it, and talk to it by voice, with a click before every call.
 - Plain MCP servers work unchanged; Footman plugins differ only in what the handshake announces.
-- Nothing is sandboxed yet: a dev plugin runs with the user's rights, minus the environment. That is why the load is limited to a folder the user names, and why #131 (sandbox, approval click, receipt entries) must replace the dev gate rather than extend it.
+- Nothing is sandboxed yet: a dev plugin runs with the user's rights, minus the environment. *(ADR-0080 adds the bubblewrap sandbox on Linux, for development and installed plugins alike.)* That is why the load is limited to a folder the user names, and why #131 (sandbox, approval click, receipt entries) must replace the dev gate rather than extend it.
 - Rebuilt dev plugins are re-listed automatically (program size and time are part of the cache key); a plugin that changes its tools at run time is not noticed until then (`tools/list_changed` is logged only).
 - Tests start child processes (the test binary itself) but never the desktop, audio, network or a real API.

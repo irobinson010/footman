@@ -74,6 +74,12 @@ with the messages on its input. No tools, no MCP servers, no hooks, nothing save
 
 If the `claude` program is not on Footman's `PATH`, the plugin says so; set `claude_cli` to its full path.
 
+**Summaries do not run in Footman's plugin sandbox** (ADR-0080, Linux with bubblewrap): there the plugin has no network and sees `~/.claude` read-only, and Claude Code needs both. `summarize` then says so. To use summaries, let this plugin run outside the sandbox: add `claude-sessions` to `plugin_host.unsandboxed` (on the settings page, or in `config.toml`) and restart Footman. It then runs with your full rights.
+
+## In the sandbox
+
+In Footman's plugin sandbox the plugin sees Claude Code's folder read-only and nothing else of your home folder, and has no network. It also cannot see other processes, so it cannot tell that a session's process has ended: a session counts as running until its file has gone a day without a change. A session left behind by a crash can therefore show for up to a day, and one that has waited for you for more than a day is not listed. A `claude_dir` outside `~/.claude` is not visible in the sandbox.
+
 ## Settings
 
 Set with `footman plugin setup claude-sessions`, on the settings page, or in `[plugins.claude-sessions]` of Footman's config. All are optional.

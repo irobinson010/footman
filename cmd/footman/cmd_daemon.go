@@ -230,6 +230,7 @@ func runDaemon(ctx context.Context, o daemonOptions, logw io.Writer) (err error)
 		Approve:  plugininstall.DirVerifier(pluginState),
 		EnvFor:   plugininstall.EnvFunc(cfg, deps.Platform.Secrets()),
 		StateDir: pluginState, CoreVersion: version, Logf: logf,
+		Sandbox: pluginSandbox(cfg, o.dataDir, o.configPath, o.cacheDir, logf),
 		Confirm: permissions.PluginConfirm(broker),
 		Announce: pluginAnnounce(func(text string) bool {
 			if p := pipeline.Load(); p != nil {
