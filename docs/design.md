@@ -527,7 +527,7 @@ Annotations are hints from the plugin, so they can only be trusted as far as the
 - **Manifest:** `[[requires]]` (a program, how to check it, and per-platform downloads with a pinned sha256), `[setup]` (an interactive command the plugin owns) and `prompt` on `[config]` keys. See docs/plugins/README.md.
 - **Folders:** `<data>/plugins/<id>/{app,deps,data}`, `tools.json`, `install.json`. Required programs live only in `deps/`, which the host puts first on the plugin's `PATH`: never `~/.local/bin`, never `sudo`, never a system package.
 - **Settings contract:** secrets go to the OS keychain as `plugin.<id>.<key>`, the rest to `[plugins.<id>]`; at start the host gives the plugin only its own keys as `FOOTMAN_CONFIG_<KEY>` environment variables.
-- **Not built:** the sandbox, install from a URL or git address. (Approval changing how tools are confirmed is built: ADR-0058.)
+- **Not built:** install from a URL or git address. (Approval changing how tools are confirmed is built: ADR-0058; the sandbox: ADR-0080.)
 
 ### Built: the Signal plugin (ADR-0055)
 - `plugins/signal/`: a first-party plugin over signal-cli's JSON-RPC mode, linked to the owner's phone as a secondary device. Tools `list_contacts` and `read_messages` (Read) and `send_message` and `reply` (Outward). Messages are cached in memory only, for what arrives while it runs; signal-cli keeps its own store.
@@ -553,6 +553,13 @@ Annotations are hints from the plugin, so they can only be trusted as far as the
 - `plugins/calendar/`: a first-party, read-only plugin for calendar feeds (ICS: Google's secret address, exported Nextcloud, Fastmail or Outlook calendars) and CalDAV servers (Nextcloud, Fastmail, iCloud with an app password). Up to four calendars as numbered slots, like email; every address is a keychain secret. Tools `calendar_events`, `next_event` and `calendar_free` (all Read), with short answers ready to speak.
 - Its own iCalendar parser plus `rrule-go` for RRULE; recurrence is expanded on wall times, with EXDATE, RDATE, RECURRENCE-ID overrides and cancellations, all-day events, and TZIDs resolved through IANA names, Windows names and the file's VTIMEZONE. Floating times and all-day dates are in the owner's zone.
 - Optional reminders ("Team sync in 10 minutes", `reminders = "10m"`, off by default) through `footman/notify` from a background plugin. Setup and the privacy model are in `plugins/calendar/README.md`.
+
+### Built: the sandbox (ADR-0080)
+- **Linux, bubblewrap:** `internal/plugins/sandbox` turns the manifest into bwrap's arguments: every namespace unshared, the network shared only when `network` is not empty, `--die-with-parent`, `--new-session`, the system read-only, only the `/etc` files for names, TLS, libraries, time and Java, a generated `/etc/passwd` with the owner alone, a private `/tmp`, the plugin's folder and `deps/` read-only, its data folder read-write, and the manifest's `filesystem` paths with their mode. Footman's own folders are hidden inside a granted one. No D-Bus, keychain or display; the environment stays off the command line.
+- **Settings:** `plugin_host.sandbox = auto | always | never` and `plugin_host.unsandboxed` (ids allowed outside), both sensitive and restart-only. The manifest's `sandbox = "always"` refuses to run unsandboxed; `"never"` needs the owner's listing.
+- **Paths:** `~/...` or absolute, no `..`, not `~` or `/` themselves, not `/proc`, `/sys`, `/dev`; links are followed and may not lead above the home folder or into Footman's folders.
+- **When it does not work** (bwrap missing, Ubuntu's AppArmor user-namespace restriction, user namespaces switched off) `footman plugin list` and the journal say why and give the fix; `auto` runs plugins without it.
+- **Not built:** per-host network filtering (a local proxy), seccomp, resource limits, macOS and Windows.
 
 ### Decided
 - **Install by URL** to start. A community plugin index repo comes later.
@@ -823,7 +830,7 @@ Anything that enters the AI's context from outside (web pages, messages, emails,
 - **Remote and phone access (later):** pairing by QR code, one revocable token per device, and only over a tunnel or private network.
 
 ### Plugins and workers
-- **Sandbox (Linux: bubblewrap).** File access is limited to the manifest's paths plus the plugin's data folder. Network is on or off. Per-host filtering through a local proxy comes later.
+- **Sandbox (Linux: bubblewrap, ADR-0080).** File access is limited to the manifest's paths plus the plugin's own folders. Network is on or off. Per-host filtering through a local proxy comes later. `plugin_host.sandbox` (`auto`, `always`, `never`) and the per-plugin `plugin_host.unsandboxed` are security-sensitive: loosening them needs a click.
 - **Plugins never see the user's secrets** except the ones in their own config, injected at start.
 - **The owner's policy per plugin** (`[plugins.<id>.permissions]`, ADR-0081) can trust one plugin more or less than the rest, at each level. It replaces only the policy step of the gate: a voice that is not the owner's is limited before it (Who is speaking), and the untrusted content rule, the question an unapproved plugin's tools always ask and click-only Destructive apply after it. A plugin never sees the table and cannot declare it.
 - **A plugin that fetches a URL the AI chose guards against request forgery itself**, since the sandbox cannot filter hosts: the web search plugin checks the address at connect time, after DNS and for every redirect, and refuses loopback, private, link-local, VPN and reserved ranges (ADR-0078).

@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/irobinson010/footman/internal/config"
+	"github.com/irobinson010/footman/internal/plugins/sandbox"
 	"github.com/irobinson010/footman/internal/plugins/testplugin"
 )
 
@@ -19,6 +20,8 @@ func TestMain(m *testing.M) {
 	// Tests never see or restart the owner's real service.
 	serviceActive = func(context.Context) bool { return false }
 	restartService = func(context.Context) error { return errors.New("tests do not restart services") }
+	// Tests run plugins as they are, with or without bubblewrap here.
+	pluginSandbox = func(*config.Config, string, string, string, func(string, ...any)) *sandbox.Policy { return nil }
 	os.Exit(m.Run())
 }
 
@@ -179,5 +182,45 @@ func TestPluginCommandRestartsTheService(t *testing.T) {
 	}
 	if code, _, errs = runCmd("plugin", "disable", "mail"); code != 0 || restarted != 2 {
 		t.Errorf("disable = %d, restarted %d times: %s", code, restarted, errs)
+	}
+}
+
+// `footman plugin list` ends with whether plugins run in the sandbox, and
+// how to fix it when bubblewrap does not work (ADR-0080).
+func TestPrintSandbox(t *testing.T) {
+	found := func(string) (string, error) { return "/usr/bin/bwrap", nil }
+	runOK := func(context.Context, []string) (string, error) { return "bubblewrap 0.9.0\n", nil }
+	runFail := func(_ context.Context, argv []string) (string, error) {
+		if argv[1] == "--version" {
+			return "bubblewrap 0.9.0\n", nil
+		}
+		return "bwrap: setting up uid map: Permission denied\n", errors.New("exit status 1")
+	}
+	cases := []struct {
+		name string
+		p    *sandbox.Policy
+		want []string
+	}{
+		{"works", &sandbox.Policy{Mode: sandbox.Auto, Prober: sandbox.Prober{GOOS: "linux", LookPath: found, Run: runOK}},
+			[]string{"Sandbox: on (bubblewrap 0.9.0)"}},
+		{"broken", &sandbox.Policy{Mode: sandbox.Auto, Prober: sandbox.Prober{GOOS: "linux", LookPath: found, Run: runFail, Root: t.TempDir()}},
+			[]string{"Sandbox: off, so plugins run with your full rights", "setting up uid map"}},
+		{"required", &sandbox.Policy{Mode: sandbox.Always, Prober: sandbox.Prober{GOOS: "linux", LookPath: func(string) (string, error) { return "", errors.New("no") }}},
+			[]string{"no plugin starts", "sudo apt install bubblewrap"}},
+		{"never", &sandbox.Policy{Mode: sandbox.Never}, []string{"plugin_host.sandbox is never"}},
+	}
+	for _, c := range cases {
+		var b strings.Builder
+		printSandbox(context.Background(), c.p, &b)
+		for _, w := range c.want {
+			if !strings.Contains(b.String(), w) {
+				t.Errorf("%s: %q lacks %q", c.name, b.String(), w)
+			}
+		}
+	}
+	var b strings.Builder
+	printSandbox(context.Background(), nil, &b)
+	if b.Len() != 0 {
+		t.Errorf("no policy printed %q", b.String())
 	}
 }

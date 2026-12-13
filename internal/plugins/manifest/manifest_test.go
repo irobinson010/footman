@@ -126,6 +126,9 @@ func TestParseErrors(t *testing.T) {
 		{"needs a secret", head + "[config]\ng = { type = \"secret\" }\nk = { type = \"string\", needs = \"g\" }\n", 0, "optional, non-secret"},
 		{"needs a chain", head + "[config]\na = { type = \"string\" }\nb = { type = \"string\", needs = \"a\" }\nc = { type = \"string\", needs = \"b\" }\n", 0, "one level"},
 		{"empty phrase", head + "[[tools]]\nname = \"t\"\nphrases = [\" \"]\n", 0, "empty phrase"},
+		{"path traversal", head + "[permissions.filesystem]\nread = [\"~/notes/../.ssh\"]\n", 7, `".." part`},
+		{"relative path", head + "[permissions.filesystem]\nwrite = [\"notes\"]\n", 7, "not absolute"},
+		{"whole home", head + "[permissions]\nfilesystem = { read = [\"~\"] }\n", 0, "whole home folder"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -200,5 +203,37 @@ func TestAskedKeysOrder(t *testing.T) {
 	got := strings.Join(m.AskedKeys(), ",")
 	if got != "zed,add,add_a,add_b" {
 		t.Errorf("AskedKeys = %s", got)
+	}
+}
+
+func TestCheckPath(t *testing.T) {
+	ok := []string{"~/.claude", "~/notes/", "/srv/shared", "/run/user/1000/bus", "~/.local/share/app"}
+	for _, p := range ok {
+		if err := CheckPath(p); err != nil {
+			t.Errorf("CheckPath(%q) = %v", p, err)
+		}
+	}
+	bad := map[string]string{
+		"":              "empty",
+		"~":             "whole home folder",
+		"~/":            "whole home folder",
+		"~//":           "whole home folder",
+		"/":             "whole computer",
+		"//":            "whole computer",
+		"~kate/notes":   `only "~/"`,
+		"notes":         "not absolute",
+		"./notes":       "not absolute",
+		"~/a/../../etc": `".." part`,
+		"/srv/./x":      `"." part`,
+		"/proc/self":    "sets up /proc",
+		"/sys":          "sets up /sys",
+		"/dev/snd":      "sets up /dev",
+		"~/notes\nx":    "control character",
+		"/srv/x\x00y":   "control character",
+	}
+	for p, want := range bad {
+		if err := CheckPath(p); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("CheckPath(%q) = %v, want %q", p, err, want)
+		}
 	}
 }

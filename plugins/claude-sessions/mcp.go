@@ -11,7 +11,7 @@ import (
 )
 
 // version is the plugin's version, also in footman.toml.
-const version = "0.1.0"
+const version = "0.2.0"
 
 // supportedProtocols are the MCP protocol versions this server can speak,
 // newest first.

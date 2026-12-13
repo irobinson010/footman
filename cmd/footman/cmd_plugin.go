@@ -11,12 +11,15 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 
 	"golang.org/x/term"
 
+	"github.com/irobinson010/footman/internal/config"
 	coreinstall "github.com/irobinson010/footman/internal/install"
 	"github.com/irobinson010/footman/internal/plugins/install"
+	"github.com/irobinson010/footman/internal/plugins/sandbox"
 )
 
 func init() {
@@ -105,6 +108,13 @@ func cmdPlugin(ctx context.Context, args []string, stdout, stderr io.Writer) int
 		Stdin:       stdin,
 		PluginDirs:  pluginDirs(),
 	}
+	cfg, err := config.Load(ins.ConfigPath)
+	if err != nil {
+		return fail(stderr, err)
+	}
+	ins.Sandbox = pluginSandbox(cfg, ins.DataDir, ins.ConfigPath, paths.Cache(), func(format string, args ...any) {
+		_, _ = fmt.Fprintf(stderr, format+"\n", args...)
+	})
 	if runtime.GOOS == "linux" {
 		ins.RestartHint = "systemctl --user restart footman"
 	}
@@ -123,7 +133,7 @@ func cmdPlugin(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	var runErr error
 	switch sub {
 	case "list":
-		runErr = printPlugins(ins, stdout)
+		runErr = printPlugins(ctx, ins, cfg, stdout)
 	case "install":
 		_, runErr = ins.Install(ctx, fs.Arg(0), install.Options{Yes: yes})
 	case "setup":
@@ -172,7 +182,7 @@ func pluginDirs() []string {
 	return dirs
 }
 
-func printPlugins(ins *install.Installer, w io.Writer) error {
+func printPlugins(ctx context.Context, ins *install.Installer, cfg *config.Config, w io.Writer) error {
 	list, err := ins.List()
 	if err != nil {
 		return err
@@ -180,8 +190,10 @@ func printPlugins(ins *install.Installer, w io.Writer) error {
 	if len(list) == 0 {
 		_, _ = fmt.Fprintln(w, "No plugins are installed, and none came with this Footman.")
 		_, _ = fmt.Fprintln(w, "To install one from a folder: footman plugin install ./path/to/plugin")
+		printSandbox(ctx, ins.Sandbox, w)
 		return nil
 	}
+	unsandboxed := cfg.Strings("plugin_host.unsandboxed")
 	section := func(title string, avail bool) {
 		first := true
 		for _, e := range list {
@@ -204,12 +216,46 @@ func printPlugins(ins *install.Installer, w io.Writer) error {
 			if e.Description != "" {
 				_, _ = fmt.Fprintf(w, "  %-14s %s\n", "", strings.TrimSpace(e.Description))
 			}
+			if !avail && ins.Sandbox != nil && slices.Contains(unsandboxed, e.ID) {
+				_, _ = fmt.Fprintf(w, "  %-14s %s\n", "", "Runs outside the sandbox, with your full rights (plugin_host.unsandboxed).")
+			}
 		}
 	}
 	section("Installed:", false)
 	section("You can install:", true)
+	printSandbox(ctx, ins.Sandbox, w)
 	_, _ = fmt.Fprintln(w, "\nInstall one with: footman plugin install <name>")
 	return nil
+}
+
+// printSandbox says whether plugins run in the sandbox (ADR-0080) and, when
+// bubblewrap does not work, why and how to fix it.
+func printSandbox(ctx context.Context, sb *sandbox.Policy, w io.Writer) {
+	if sb == nil {
+		return
+	}
+	_, _ = fmt.Fprintln(w)
+	if sb.Mode == sandbox.Never {
+		_, _ = fmt.Fprintln(w, "Sandbox: off (plugin_host.sandbox is never), so plugins run with your full rights.")
+		return
+	}
+	st := sb.Status(ctx)
+	switch {
+	case st.OK:
+		ver := ""
+		if st.Version != "" {
+			ver = " " + st.Version
+		}
+		_, _ = fmt.Fprintf(w, "Sandbox: on (bubblewrap%s). Each plugin sees only its own folders, the folders it asked for, and the network only if it asked for it.\n", ver)
+		return
+	case sb.Mode == sandbox.Always:
+		_, _ = fmt.Fprintf(w, "Sandbox: needed (plugin_host.sandbox is always) but it does not work, so no plugin starts: %s.\n", st.Problem)
+	default:
+		_, _ = fmt.Fprintf(w, "Sandbox: off, so plugins run with your full rights: %s.\n", st.Problem)
+	}
+	if st.Fix != "" {
+		_, _ = fmt.Fprintln(w, st.Fix)
+	}
 }
 
 // serviceActive reports whether Footman runs as the systemd user service, the

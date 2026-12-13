@@ -57,6 +57,9 @@ func Describe(man *manifest.Manifest, goos, goarch string) []string {
 	if man.Permissions.Events {
 		add("  - It can listen to what Footman is doing.")
 	}
+	if man.Permissions.Sandbox == "never" {
+		add("  - It asks to run outside Footman's sandbox, with your full rights. Footman runs it only once you add it to plugin_host.unsandboxed.")
+	}
 	if man.Run.Background {
 		add("  - It keeps running in the background while Footman runs, so it can tell you when something happens.")
 	}

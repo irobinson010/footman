@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -86,18 +87,23 @@ type Run struct {
 	Background bool `toml:"background"`
 }
 
-// Permissions are what the plugin asks for. The host does not grant or
-// enforce them yet (install, approval and the sandbox are P-02).
+// Permissions are what the plugin asks for; the user approves them at
+// install. On Linux the sandbox enforces Network (on or off) and Filesystem
+// (ADR-0080).
 type Permissions struct {
 	Network    []string   `toml:"network"`
 	Filesystem Filesystem `toml:"filesystem"`
 	Desktop    bool       `toml:"desktop"`
 	Events     bool       `toml:"events"`
-	// Sandbox is "auto" (default), "always" or "never".
+	// Sandbox is "auto" (default), "always" or "never" (ADR-0080): always
+	// means the plugin must not run without the sandbox; never asks to run
+	// outside it, which only the owner can allow.
 	Sandbox string `toml:"sandbox"`
 }
 
-// Filesystem lists the folders the plugin may read and write.
+// Filesystem lists the folders the plugin may read and write, besides its
+// own. Each is "~/..." (the owner's home folder) or an absolute path; see
+// CheckPath.
 type Filesystem struct {
 	Read  []string `toml:"read"`
 	Write []string `toml:"write"`
@@ -348,6 +354,16 @@ func (m *Manifest) validate(src []byte) error {
 	for _, h := range m.Permissions.Network {
 		if strings.TrimSpace(h) == "" || strings.ContainsAny(h, " \t/") {
 			return fail("network", "[permissions].network: %q is not a host, host:port or \"any\"", h)
+		}
+	}
+	for _, list := range []struct {
+		key   string
+		paths []string
+	}{{"read", m.Permissions.Filesystem.Read}, {"write", m.Permissions.Filesystem.Write}} {
+		for _, p := range list.paths {
+			if err := CheckPath(p); err != nil {
+				return fail(list.key, "[permissions.filesystem].%s: %v", list.key, err)
+			}
 		}
 	}
 	for name, k := range m.Config {
@@ -695,4 +711,47 @@ func parseVersion(s string) ([3]int, bool) {
 		v[i] = n
 	}
 	return v, true
+}
+
+// CheckPath reports whether a [permissions.filesystem] entry is one the
+// sandbox can grant (ADR-0080): "~/..." in the owner's home folder, or an
+// absolute path, with no "." or ".." part. The whole home folder, "/", and
+// /proc, /sys and /dev (which the sandbox sets up itself) are refused.
+func CheckPath(p string) error {
+	switch {
+	case strings.TrimSpace(p) == "":
+		return errors.New("an empty path")
+	case strings.ContainsAny(p, "\x00\n\r"):
+		return fmt.Errorf("%q has a control character", p)
+	case p == "~" || p == "~/":
+		return errors.New("\"~\" is the whole home folder; name the folders the plugin needs")
+	case strings.HasPrefix(p, "~") && !strings.HasPrefix(p, "~/"):
+		return fmt.Errorf("%q: only \"~/\" (the owner's home folder) is understood", p)
+	}
+	rest := p
+	if strings.HasPrefix(p, "~/") {
+		rest = p[1:]
+	} else if !strings.HasPrefix(p, "/") {
+		return fmt.Errorf("%q is not absolute (start it with / or ~/)", p)
+	}
+	for _, part := range strings.Split(strings.Trim(rest, "/"), "/") {
+		if part == ".." || part == "." {
+			return fmt.Errorf("%q has a %q part", p, part)
+		}
+	}
+	clean := path.Clean(rest)
+	if clean == "/" {
+		if rest == p {
+			return errors.New("\"/\" is the whole computer")
+		}
+		return errors.New("\"~/\" is the whole home folder; name the folders the plugin needs")
+	}
+	if rest == p {
+		for _, sys := range []string{"/proc", "/sys", "/dev"} {
+			if clean == sys || strings.HasPrefix(clean, sys+"/") {
+				return fmt.Errorf("%q: the sandbox sets up %s itself", p, sys)
+			}
+		}
+	}
+	return nil
 }

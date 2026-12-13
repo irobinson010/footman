@@ -38,12 +38,16 @@ No markdown, no lists, no code, no URLs, no long file paths, and never repeat an
 // summarizer runs the Claude Code CLI.
 type summarizer struct {
 	enabled bool
-	cli     string // the program: a path, or a name on PATH
-	model   string
-	home    string // the owner's real home, for Claude Code's login
-	cfgDir  string // CLAUDE_CONFIG_DIR to pass, "" for the default
-	workDir string // where it runs, so no project's CLAUDE.md is read
-	timeout time.Duration
+	// sandboxed: the plugin runs in Footman's sandbox (ADR-0080), which
+	// has no network and shows Claude Code's folder read-only, so Claude
+	// Code cannot run from here.
+	sandboxed bool
+	cli       string // the program: a path, or a name on PATH
+	model     string
+	home      string // the owner's real home, for Claude Code's login
+	cfgDir    string // CLAUDE_CONFIG_DIR to pass, "" for the default
+	workDir   string // where it runs, so no project's CLAUDE.md is read
+	timeout   time.Duration
 
 	mu       sync.Mutex
 	children map[int]bool // running summary processes, kept out of the list

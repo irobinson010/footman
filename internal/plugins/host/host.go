@@ -23,6 +23,7 @@ import (
 
 	"github.com/irobinson010/footman/internal/plugins"
 	"github.com/irobinson010/footman/internal/plugins/manifest"
+	"github.com/irobinson010/footman/internal/plugins/sandbox"
 )
 
 // Defaults for the zero values in Config.
@@ -75,6 +76,11 @@ type Config struct {
 	// CoreVersion is this Footman's version, checked against a manifest's
 	// `footman` range and sent to plugins.
 	CoreVersion string
+
+	// Sandbox runs plugins in bubblewrap (ADR-0080). It decides at load
+	// whether each plugin is sandboxed; a plugin it refuses does not load.
+	// Nil runs every plugin as it is.
+	Sandbox *sandbox.Policy
 
 	// ExtraEnv is added to every plugin's environment ("KEY=value"). It is
 	// the hook P-02 uses to inject a plugin's own config; tests use it too.
@@ -273,6 +279,16 @@ func (h *Host) loadOne(ctx context.Context, id string, installed bool) (*Plugin,
 	} else if h.cfg.Approve != nil {
 		p.approved = h.cfg.Approve(id, dir, data) == nil
 	}
+	if p.sandbox, err = h.cfg.Sandbox.Decide(ctx, man); err != nil {
+		return nil, err
+	}
+	if p.sandbox.Sandboxed {
+		if err := h.cfg.Sandbox.Check(p.sandboxTarget(nil)); err != nil {
+			return nil, err
+		}
+	} else if h.cfg.Sandbox != nil {
+		p.logf("runs without the sandbox: %s", p.sandbox.Why)
+	}
 	if h.cfg.EnvFor != nil {
 		if p.extraEnv, err = h.cfg.EnvFor(ctx, man); err != nil {
 			return nil, err
@@ -314,7 +330,11 @@ type Status struct {
 	// Approved: its install approval matches what is on disk, so its tools
 	// run at their declared levels (ADR-0058).
 	Approved bool
-	Tools    []string
+	// Sandboxed: it runs in bubblewrap (ADR-0080). Otherwise Unsandboxed
+	// says why not.
+	Sandboxed   bool
+	Unsandboxed string
+	Tools       []string
 }
 
 // Status lists the loaded plugins.
@@ -328,6 +348,7 @@ func (h *Host) Status() []Status {
 			ID: p.ID(), Name: p.man.Plugin.Name, Version: p.man.Plugin.Version, Approved: p.approved,
 			Running: p.proc != nil && p.proc.ready.Load(), Disabled: p.disabled,
 			Crashes: p.crashes, Footman: p.info.Footman,
+			Sandboxed: p.sandbox.Sandboxed, Unsandboxed: p.sandbox.Why,
 		}
 		p.mu.Unlock()
 		for _, t := range p.tools {

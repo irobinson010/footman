@@ -18,6 +18,7 @@ import (
 
 	"github.com/irobinson010/footman/internal/plugins"
 	"github.com/irobinson010/footman/internal/plugins/manifest"
+	"github.com/irobinson010/footman/internal/plugins/sandbox"
 )
 
 // Errors a call can fail with. They are written for the AI to read, so it can
@@ -48,6 +49,8 @@ type Plugin struct {
 
 	// approved: the install approval matches the files (see Config.Approve).
 	approved bool
+	// sandbox: whether it runs in bubblewrap (Config.Sandbox, ADR-0080).
+	sandbox sandbox.Decision
 	// ctx ends when the plugin is closed; confirmations ask under it.
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -136,6 +139,24 @@ func (p *Plugin) env() []string {
 	})
 }
 
+// sandboxTarget describes the plugin's process to the sandbox, with every
+// path absolute. A nil argv stands for the plugin's program, for a check
+// before anything runs.
+func (p *Plugin) sandboxTarget(argv []string) sandbox.Target {
+	abs := func(d string) string {
+		if a, err := filepath.Abs(d); err == nil {
+			return a
+		}
+		return d
+	}
+	if argv == nil {
+		argv = []string{filepath.Join(abs(p.dir), "footman.toml")}
+	}
+	argv = slices.Clone(argv)
+	argv[0] = abs(argv[0])
+	return sandbox.Target{Manifest: p.man, Command: argv, AppDir: abs(p.dir), DataDir: abs(p.dataDir), DepsDir: abs(p.depsDir)}
+}
+
 // lookPath finds a bare program name in the deps folder first, then on PATH.
 func lookPath(name, depsDir string) (string, error) {
 	if depsDir != "" {
@@ -163,9 +184,17 @@ func (p *Plugin) launch(ctx context.Context) (*proc, handshakeInfo, error) {
 	if err := os.MkdirAll(p.dataDir, 0o700); err != nil {
 		return failed(fmt.Errorf("data folder: %w", err))
 	}
-	cmd := exec.Command(exe, p.man.Run.Command[1:]...)
+	argv := append([]string{exe}, p.man.Run.Command[1:]...)
+	env := p.env()
+	if p.sandbox.Sandboxed {
+		if argv, err = p.h.cfg.Sandbox.Command(ctx, p.sandboxTarget(argv)); err != nil {
+			return failed(err)
+		}
+		env = append(env, sandbox.EnvVar+"=bwrap")
+	}
+	cmd := exec.Command(argv[0], argv[1:]...) //nolint:gosec // the plugin's own program, or bwrap running it
 	cmd.Dir = p.dir
-	cmd.Env = p.env()
+	cmd.Env = env
 	errLog := &lineWriter{emit: func(l string) { p.logf("%s", l) }}
 	cmd.Stderr = errLog
 	cmd.WaitDelay = p.h.cfg.StopGrace

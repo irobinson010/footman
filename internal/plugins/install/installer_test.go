@@ -931,6 +931,16 @@ func TestDescribeWithNothingRisky(t *testing.T) {
 	}
 }
 
+func TestDescribeSaysWhenThePluginAsksToRunUnsandboxed(t *testing.T) {
+	w := newWorld(t, worldOpts{noRequires: true, noSetup: true})
+	w.write("footman.toml", "[plugin]\nid = \"mail\"\nversion = \"1\"\n[run]\ncommand = [\"x\"]\n[permissions]\nsandbox = \"never\"\n")
+	man, _, err := manifest.Load(w.src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustContain(t, strings.Join(Describe(man, "linux", "amd64"), "\n"), "outside Footman's sandbox", "plugin_host.unsandboxed")
+}
+
 // A development copy is approved only when its own files match the record:
 // the same manifest with a different program is not.
 func TestDirVerifierChecksTheFolderItIsGiven(t *testing.T) {

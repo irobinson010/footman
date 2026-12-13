@@ -129,8 +129,18 @@ func run(ctx context.Context, args []string, in io.Reader, out, errOut io.Writer
 	if home == "" || filepath.Clean(dir) != filepath.Join(home, ".claude") {
 		cfgDir = dir
 	}
-	sum := &summarizer{enabled: sumOn, cli: *cli, model: *model, home: home, cfgDir: cfgDir, workDir: work, timeout: summaryTimeout}
+	// In Footman's sandbox (ADR-0080) the plugin has its own process
+	// namespace, so Claude Code's processes cannot be seen; a session then
+	// counts as running until its file has gone unchanged for staleAfter.
+	sandboxed := os.Getenv("FOOTMAN_SANDBOX") != ""
+	sum := &summarizer{enabled: sumOn, sandboxed: sandboxed, cli: *cli, model: *model, home: home, cfgDir: cfgDir, workDir: work, timeout: summaryTimeout}
 	st := &store{dir: dir, alive: pidAlive, now: time.Now, skip: sum.child}
+	if sandboxed {
+		st.alive, st.staleAfter = nil, staleAfter
+		if sumOn {
+			logf("summaries cannot run in Footman's sandbox; add claude-sessions to plugin_host.unsandboxed to use them")
+		}
+	}
 
 	srv := &server{out: out}
 	srv.app = &app{st: st, sum: sum, now: time.Now, logf: logf}
