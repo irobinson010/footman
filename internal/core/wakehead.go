@@ -35,13 +35,19 @@ func (p *Pipeline) takeHeadProbe() (speech.Audio, uint64, bool) {
 }
 
 // startHeadProbe probes the armed wake's head in the background, if there is
-// a new one. wakeAt is when the wake word was heard.
-func (p *Pipeline) startHeadProbe(ctx context.Context, turns *sync.WaitGroup, wakeAt time.Time) {
+// a new one. wakeAt is when the wake word was heard. The probe is counted in
+// turns, and in probes too, which listen waits on when the stream ends, so
+// that the wake is not disarmed under a probe still on its way to claim it.
+func (p *Pipeline) startHeadProbe(ctx context.Context, turns, probes *sync.WaitGroup, wakeAt time.Time) {
 	head, gen, ok := p.takeHeadProbe()
 	if !ok {
 		return
 	}
-	turns.Go(func() { p.probeHead(ctx, head, gen, wakeAt) })
+	probes.Add(1)
+	turns.Go(func() {
+		defer probes.Done()
+		p.probeHead(ctx, head, gen, wakeAt)
+	})
 }
 
 // probeHead transcribes head and, if it holds a command after the wake word
