@@ -61,7 +61,7 @@ type Config struct {
 	Approve func(id, dir string, manifest []byte) error
 	// Override returns the user's own level for a tool (0 for none); it
 	// ranks after the manifest and before MCP annotations (design §26). The
-	// per-plugin policy override (#89) is read by the permission gate, not
+	// per-plugin policy override (ADR-0081) is read by the permission gate, not
 	// here. Nil means no overrides.
 	Override func(plugin, tool string) plugins.Permission
 	// EnvFor returns the plugin's own config as FOOTMAN_CONFIG_<KEY>

@@ -476,3 +476,76 @@ func TestSpeakerSettingsByVoice(t *testing.T) {
 		}
 	}
 }
+
+// A plugin's own policy (ADR-0081) by voice: tightening it works at once,
+// loosening it, judged against the policy in force (the global one while
+// the plugin has none of its own), needs a click.
+func TestPluginPolicyByVoice(t *testing.T) {
+	sr := settingsRig(t)
+	r, st := sr.rig, sr.st
+	if err := os.WriteFile(st.path, []byte(settingsFile+"\n[plugins.email]\nenabled = true\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.Load(st.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.cur = cfg
+	rep := bus.Subscribe(r.bus, core.Replied, 8)
+	changed := bus.Subscribe(r.bus, core.SettingChanged, 8)
+	const key = "plugins.email.permissions.outward"
+	policy := func() (string, bool) { return st.cur.PluginPolicy("email", "outward") }
+
+	r.submit(core.TriggerWake, "set the email plugin's outward actions to never")
+	if ev := await(t, rep, func(core.Reply) bool { return true }); !strings.Contains(ev.Text, "changed from confirm to deny") {
+		t.Errorf("reply %q", ev.Text)
+	}
+	if p, own := policy(); p != "deny" || !own {
+		t.Fatalf("email outward = %q, own %v", p, own)
+	}
+	if c := await(t, changed, func(core.SettingChange) bool { return true }); c.Key != key || c.Old != "confirm" || c.New != "deny" || c.How != "voice" {
+		t.Errorf("setting change %+v", c)
+	}
+	r.submit(core.TriggerWake, "what are the outward actions for the email plugin")
+	if ev := await(t, rep, func(core.Reply) bool { return true }); !strings.Contains(ev.Text, "deny, its own setting") {
+		t.Errorf("reply %q", ev.Text)
+	}
+	if n := len(sr.conf.requests()); n != 0 {
+		t.Fatalf("tightening asked for %d clicks", n)
+	}
+
+	// Loosening asks for a click and changes nothing until then.
+	if _, s := sr.s.Set(key, "auto"); s != core.Refused {
+		t.Fatalf("loosening: %v", s)
+	}
+	reqs := sr.conf.requests()
+	if len(reqs) != 1 || reqs[0].Key != key || reqs[0].Old != "deny" || reqs[0].New != "auto" || !strings.Contains(reqs[0].Reason, "email") {
+		t.Fatalf("requests %+v", reqs)
+	}
+	if p, _ := policy(); p != "deny" {
+		t.Errorf("changed before the click: %q", p)
+	}
+	sr.conf.answer(t, 0, true, "click")
+	if p, own := policy(); p != "auto" || !own {
+		t.Errorf("after Allow: %q, own %v", p, own)
+	}
+	<-sr.told
+
+	// With no own policy, the global one is what a change is judged by:
+	// permissions.destructive is confirm, so auto loosens and deny tightens.
+	if _, s := sr.s.Set("plugins.email.permissions.destructive", "auto"); s != core.Refused {
+		t.Errorf("loosening from the global policy: %v", s)
+	}
+	if _, s := sr.s.Set("plugins.email.permissions.destructive", "deny"); s != core.Changed {
+		t.Errorf("tightening from the global policy: %v", s)
+	}
+	// Without the word "plugin", "outward actions" is still the global
+	// policy.
+	r.submit(core.TriggerWake, "what are outward actions")
+	if ev := await(t, rep, func(core.Reply) bool { return true }); !strings.Contains(ev.Text, "Permissions outward is confirm") {
+		t.Errorf("reply %q", ev.Text)
+	}
+	if reply, s := sr.s.Set("plugins.email.permissions.root", "deny"); s != core.Invalid {
+		t.Errorf("an unknown level: %v %q", s, reply)
+	}
+}

@@ -4,6 +4,7 @@
 - Date: 2026-11-30
 - Implements: design §26 ("Protocol", "Permission mapping"); issue #132 (P-03); the per-plugin policy override of #89
 - Amends: 0053 section 6 (the Act floor and `AlwaysConfirm` for every plugin tool)
+- Amended by: 0081 (changing and removing an override, voice, the reserved `[config]` names)
 
 ## Context
 ADR-0053 floored every plugin tool at Act and made the gate ask on every call, because nothing vouched for a plugin's claim that a tool only reads. That made "do I have new email?" and "read my Signal messages" ask for a click each time. Since then `footman plugin install` (ADR-0056) shows the user what a plugin and each tool can do, asks y/N, and records the approval with the SHA-256 of the manifest and the program in `<data>/plugins/<id>/install.json`; the host already refuses to load an installed plugin whose files changed. That approval is the thing 0053 was waiting for.

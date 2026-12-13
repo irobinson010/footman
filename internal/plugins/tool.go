@@ -86,7 +86,7 @@ type ToolSpec struct {
 	Permission Permission `json:"permission"`
 	// Plugin is the id of the plugin the tool came from, or "" for a
 	// built-in tool. The permission gate reads the user's per-plugin policy
-	// override from `plugins.<id>.permissions` (#89, ADR-0058). Only the
+	// override from `plugins.<id>.permissions` (ADR-0058, ADR-0081). Only the
 	// plugin host sets it.
 	Plugin string `json:"plugin,omitempty"`
 	// Phrases are optional simple-tier fast-path triggers, such as

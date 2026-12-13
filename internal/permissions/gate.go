@@ -81,9 +81,10 @@ func (g *Gate) Decide(ctx context.Context, spec plugins.ToolSpec, args json.RawM
 	key := "permissions." + level.String()
 	policy := cfg.String(key)
 	if p, ok := PluginPolicy(cfg, spec.Plugin, level); ok {
-		// The user's per-plugin policy for this level (#89, ADR-0058). The
-		// untrusted-content rule and the not-approved rule still apply on
-		// top of it.
+		// The user's per-plugin policy for this level (ADR-0058, ADR-0081).
+		// It only replaces the global policy: the untrusted-content rule,
+		// the not-approved rule and click-only Destructive below still
+		// apply on top of it, and the speaker policy ran before the gate.
 		policy, key = p, "plugins."+spec.Plugin+".permissions."+level.String()
 	}
 	reason := fmt.Sprintf("%s actions need confirmation (%s = %q)", level, key, policy)
@@ -348,17 +349,16 @@ func DriveDetail(name string, args json.RawMessage) string {
 
 // PluginPolicy is the user's own policy for one plugin's tools at a level:
 // the value of plugins.<id>.permissions.<level> ("auto", "confirm" or
-// "deny"). The second result is false when there is none, or the plugin id is
-// empty (a built-in tool), so the global permissions.<level> applies.
+// "deny", ADR-0058, ADR-0081). The second result is false when there is
+// none, or the plugin id is empty (a built-in tool), so the global
+// permissions.<level> applies.
 func PluginPolicy(cfg *config.Config, plugin string, level plugins.Permission) (string, bool) {
 	if plugin == "" || cfg == nil {
 		return "", false
 	}
-	table, _ := cfg.Plugin(plugin)["permissions"].(map[string]any)
-	p, _ := table[level.String()].(string)
-	switch p {
-	case PolicyAuto, PolicyConfirm, PolicyDeny:
-		return p, true
+	p, own := cfg.PluginPolicy(plugin, level.String())
+	if !own {
+		return "", false
 	}
-	return "", false
+	return p, true
 }

@@ -91,16 +91,7 @@ func (s *Server) permissions(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	v := PermissionsView{Options: PolicyOptions, Levels: []LevelView{}, Plugins: []PluginPolicyView{}, Pending: []permissions.Pending{}}
-	for _, l := range levels {
-		key := "permissions." + l.level
-		pol, _ := values[key].(string)
-		k, _ := config.Lookup(key)
-		if pol == "" {
-			pol, _ = k.Default.(string)
-		}
-		v.Levels = append(v.Levels, LevelView{Level: l.level, Key: key, Title: l.title, Explain: l.explain, Policy: pol, Sensitive: k.Sensitive})
-	}
+	v := PermissionsView{Options: PolicyOptions, Levels: levelViews(values), Plugins: []PluginPolicyView{}, Pending: []permissions.Pending{}}
 	// Only when this Footman has the key (another change adds it).
 	for _, e := range settingEntries(keys, values) {
 		if e.Path == "permissions.trusted_opens" {
@@ -146,20 +137,8 @@ func (s *Server) permissions(w http.ResponseWriter, r *http.Request) {
 		}
 		cancel()
 	}
-	over := map[string]map[string]string{}
-	for k, val := range values {
-		id, ok := pluginPermissionsID(k)
-		if !ok {
-			continue
-		}
-		tbl, _ := val.(map[string]any)
-		m := map[string]string{}
-		for lvl, p := range tbl {
-			if ps, _ := p.(string); ps != "" {
-				m[lvl] = ps
-			}
-		}
-		over[id] = m
+	over := pluginOverrides(values)
+	for id := range over {
 		if _, ok := names[id]; !ok {
 			names[id] = id
 		}
@@ -187,6 +166,65 @@ func (s *Server) permissions(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, v)
 }
 
+// levelViews are the four levels with their global policies, from config
+// values as config.get returns them.
+func levelViews(values map[string]any) []LevelView {
+	out := []LevelView{}
+	for _, l := range levels {
+		key := "permissions." + l.level
+		pol, _ := values[key].(string)
+		k, _ := config.Lookup(key)
+		if pol == "" {
+			pol, _ = k.Default.(string)
+		}
+		out = append(out, LevelView{Level: l.level, Key: key, Title: l.title, Explain: l.explain, Policy: pol, Sensitive: k.Sensitive})
+	}
+	return out
+}
+
+// pluginOverrides maps each plugin id that has its own policies
+// ([plugins.<id>.permissions], ADR-0081) to them, level to policy, from
+// config values as config.get returns them.
+func pluginOverrides(values map[string]any) map[string]map[string]string {
+	over := map[string]map[string]string{}
+	for k, val := range values {
+		id, ok := pluginPermissionsID(k)
+		if !ok {
+			continue
+		}
+		tbl, _ := val.(map[string]any)
+		m := map[string]string{}
+		for lvl, p := range tbl {
+			if ps, _ := p.(string); ps != "" {
+				m[lvl] = ps
+			}
+		}
+		over[id] = m
+	}
+	return over
+}
+
+// PluginPolicies is what the Plugins page needs for each plugin's own
+// permission controls (ADR-0081): the levels with their global policies, the
+// choices, and each plugin's own policies by id.
+type PluginPolicies struct {
+	Levels    []LevelView                  `json:"levels"`
+	Options   []PolicyOption               `json:"options"`
+	Overrides map[string]map[string]string `json:"overrides"`
+}
+
+// pluginPolicies reads PluginPolicies from the daemon, or returns nil when
+// it does not answer: the Plugins page then shows no permission controls.
+func (s *Server) pluginPolicies(ctx context.Context) *PluginPolicies {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	var cv api.ConfigValues
+	if s.o.RPC.Call(ctx, "config.get", api.ConfigGetParams{}, &cv) != nil {
+		return nil
+	}
+	return &PluginPolicies{Levels: levelViews(cv.Values), Options: PolicyOptions, Overrides: pluginOverrides(cv.Values)}
+}
+
 // pluginPermissionsID returns the plugin id of a "plugins.<id>.permissions"
 // key.
 func pluginPermissionsID(key string) (string, bool) {
@@ -204,14 +242,17 @@ var (
 
 // permissionOverrideRequest is the body of POST /api/permissions/override.
 type permissionOverrideRequest struct {
-	Plugin           string `json:"plugin"`
-	Level            string `json:"level"`
+	Plugin string `json:"plugin"`
+	Level  string `json:"level"`
+	// Policy is "auto", "confirm" or "deny", or "" to remove the plugin's
+	// own policy so it follows the global one again.
 	Policy           string `json:"policy"`
 	ConfirmSensitive bool   `json:"confirm_sensitive"`
 }
 
-// permissionOverride sets plugins.<id>.permissions.<level>. It is security
-// relevant, so it needs the same extra confirm as the global policies.
+// permissionOverride sets plugins.<id>.permissions.<level>, or removes it
+// (policy ""). It is security relevant, so it needs the same extra confirm
+// as the global policies (ADR-0081).
 func (s *Server) permissionOverride(w http.ResponseWriter, r *http.Request) {
 	var req permissionOverrideRequest
 	if !decode(w, r, &req) {
@@ -225,8 +266,8 @@ func (s *Server) permissionOverride(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "level must be read, act, outward or destructive")
 		return
 	}
-	if !slices.Contains([]string{"auto", "confirm", "deny"}, req.Policy) {
-		writeError(w, http.StatusBadRequest, "policy must be auto, confirm or deny")
+	if !slices.Contains([]string{"", "auto", "confirm", "deny"}, req.Policy) {
+		writeError(w, http.StatusBadRequest, "policy must be auto, confirm, deny or empty (follow the global policy)")
 		return
 	}
 	if !req.ConfirmSensitive {
@@ -234,8 +275,14 @@ func (s *Server) permissionOverride(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	key := "plugins." + req.Plugin + ".permissions." + req.Level
-	raw := []byte(`"` + req.Policy + `"`)
 	var res api.ConfigSetResult
+	if req.Policy == "" {
+		if s.call(w, r, "config.unset", api.ConfigUnsetParams{Key: key}, &res) {
+			writeJSON(w, http.StatusOK, map[string]any{"key": key, "policy": ""})
+		}
+		return
+	}
+	raw := []byte(`"` + req.Policy + `"`)
 	if s.call(w, r, "config.set", api.ConfigSetParams{Key: key, Value: raw}, &res) {
 		writeJSON(w, http.StatusOK, map[string]any{"key": key, "policy": req.Policy})
 	}

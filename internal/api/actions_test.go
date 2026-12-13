@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/irobinson010/footman/internal/config"
 	"github.com/irobinson010/footman/internal/store"
 )
 
@@ -87,5 +88,48 @@ func TestConfigSetPublishesChange(t *testing.T) {
 	want := `{"key":"dictation.insert","old":"auto","new":"paste","actor":"api","how":"auto","reason":"config.set"}`
 	if string(ev.Data) != want {
 		t.Errorf("settings.changed = %s, want %s", ev.Data, want)
+	}
+}
+
+// A plugin's own policy is set and removed with config.set and config.unset
+// (ADR-0081), and each is one settings.changed for that level.
+func TestConfigUnsetPluginPolicy(t *testing.T) {
+	f := newFixture(t)
+	f.mustCall("events.subscribe", SubscribeParams{Topics: []string{"settings.changed"}}, nil)
+	const key = "plugins.email.permissions.outward"
+	var set ConfigSetResult
+	f.mustCall("config.set", ConfigSetParams{Key: key, Value: json.RawMessage(`"deny"`)}, &set)
+	if set.Value != "deny" {
+		t.Errorf("config.set = %+v", set)
+	}
+	ev := f.nextOn("settings.changed")
+	if want := `{"key":"plugins.email.permissions.outward","old":"","new":"deny","actor":"api","how":"auto","reason":"config.set"}`; string(ev.Data) != want {
+		t.Errorf("settings.changed = %s, want %s", ev.Data, want)
+	}
+	f.mustCall("config.unset", ConfigUnsetParams{Key: key}, &set)
+	if set.Value != nil {
+		t.Errorf("config.unset = %+v", set)
+	}
+	ev = f.nextOn("settings.changed")
+	if want := `{"key":"plugins.email.permissions.outward","old":"deny","new":"","actor":"api","how":"auto","reason":"config.unset"}`; string(ev.Data) != want {
+		t.Errorf("settings.changed = %s, want %s", ev.Data, want)
+	}
+	cfg, err := config.Load(f.cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, own := cfg.PluginPolicy("email", "outward"); own {
+		t.Error("the plugin's own policy is still in the file")
+	}
+	// A schema key goes back to its default.
+	f.mustCall("config.set", ConfigSetParams{Key: "dictation.insert", Value: json.RawMessage(`"paste"`)}, nil)
+	f.mustCall("config.unset", ConfigUnsetParams{Key: "dictation.insert"}, &set)
+	if set.Value != "auto" || set.Reload != "live" {
+		t.Errorf("config.unset dictation.insert = %+v", set)
+	}
+	for _, bad := range []ConfigUnsetParams{{}, {Key: "no.such"}} {
+		if err := f.call("config.unset", bad, nil); code(err) != CodeInvalidParams {
+			t.Errorf("config.unset %+v = %v, want invalid params", bad, err)
+		}
 	}
 }

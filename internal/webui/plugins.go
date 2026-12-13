@@ -165,7 +165,11 @@ func (s *Server) pluginsList(w http.ResponseWriter, r *http.Request) {
 	if list == nil {
 		list = []PluginView{}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"plugins": list, "restart_needed": s.restartList()})
+	out := map[string]any{"plugins": list, "restart_needed": s.restartList()}
+	if pp := s.pluginPolicies(r.Context()); pp != nil {
+		out["policies"] = pp
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 // pluginID returns the plugin id of the request, refusing anything that is

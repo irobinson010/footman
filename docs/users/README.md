@@ -92,6 +92,26 @@ What it does **not** do:
 
 If Footman refuses you, say it again a little closer to the microphone, use a push-to-talk key, or enroll again. The action log records who was speaking for each action (owner, guest, unknown, unverified for speech too short to check, or failed for speech that could not be checked); audio and voice summaries are never logged. Details: [ADR-0077](../adr/0077-speaker-recognition.md).
 
+## One plugin's own permissions
+
+Each kind of action (reading, doing things on this computer, sending things out, deleting) has one policy on the settings page's Permissions tab: just do it, ask me first, or never. A plugin can have its own policy at any of those levels, for example "the email plugin may send without asking me", or "never let the Signal plugin delete anything". Set it on the Plugins tab, under the plugin's "Its permissions", or in `config.toml`:
+
+```toml
+[plugins.email.permissions]
+outward = "auto"     # auto | confirm | deny; a level left out follows [permissions]
+```
+
+By voice you can make a plugin stricter at once: "Alfred, set the email plugin's outward actions to never" (or "to ask me first"). Making it less strict by voice asks you to click Allow first, like the other security settings. "What are the outward actions for the email plugin?" says what applies.
+
+A plugin's own policy never lifts these, whatever it says:
+
+- once something untrusted (a web page, a message, a plugin's own output) is in the conversation, anything but reading asks you first;
+- a plugin you have not approved asks before every call;
+- deleting needs a click, never a spoken yes;
+- a voice Footman does not know, or a guest, is limited as before ([Your voice](#your-voice-limiting-what-other-voices-can-do)).
+
+Details: [ADR-0081](../adr/0081-per-plugin-permission-overrides.md).
+
 ## Turning on screen control
 
 Editing the text in an app ("replace brown with red") and, later, clicking things by name need Footman to see what is in other apps. On Linux that goes through the desktop's accessibility service (AT-SPI). It is **off by default**.
@@ -150,7 +170,7 @@ To turn the icon off, set `ui.tray = false` (it applies at the next start). With
 Say "Alfred, open settings" (or "open Footman settings", "show plugins") and your browser opens a page with five sections, or run `footman ui` in a terminal. `footman ui --print` prints the link instead of opening it.
 
 - **Status**: whether Footman is running, the microphone, quiet mode, the persona and the engines. "Turn listening on" also reopens the microphone after a stop. Screen control is shown with how to turn it on in a terminal (`footman a11y enable`, then restart).
-- **Plugins**: what is installed and what you can install. Before an install it shows what the plugin will do, what it asks for, and what it will download (each address and its fixed checksum); nothing happens until you tick the box and press Install. Passwords go straight to your keychain and are never shown again. The Signal link code appears on the page for you to scan.
+- **Plugins**: what is installed and what you can install. Each installed plugin has an "Its permissions" section: whether its tools may just go ahead, must ask you first or may never run, at each level, or "Follow global" for your choice on the Permissions page (see [One plugin's own permissions](#one-plugins-own-permissions)). Before an install it shows what the plugin will do, what it asks for, and what it will download (each address and its fixed checksum); nothing happens until you tick the box and press Install. Passwords go straight to your keychain and are never shown again. The Signal link code appears on the page for you to scan.
 - **Permissions**: for each kind of action, whether Footman just does it, asks you first, or never does it, with a plain explanation, plus a policy for each plugin and anything waiting for your Allow or Deny.
 - **Settings**: every setting, with its description, default and limits. Changes keep the comments in `config.toml`. Settings that affect security or privacy ask you to confirm, and those that need a restart say so, with a Restart button when Footman runs as its service.
 - **Action log**: what Footman has done, newest first. It is read-only.

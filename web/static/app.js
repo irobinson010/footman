@@ -403,7 +403,20 @@
         h('p', null, p.description),
         p.missing && p.missing.length && p.installed ? h('p', { class: 'warn small' }, 'Missing settings: ' + p.missing.join(', ')) : null,
         details(p),
+        p.installed && data.policies ? policyDetails(p) : null,
         h('div', { class: 'row' }, ...btns));
+    };
+
+    // policyDetails is the plugin's own permission policy (ADR-0081),
+    // folded away like "What it can do".
+    const policyDetails = (p) => {
+      const pol = data.policies;
+      const own = pol.overrides[p.id] || {};
+      const n = Object.keys(own).length;
+      return h('details', null,
+        h('summary', null, 'Its permissions' + (n ? ' (' + n + ' of its own)' : '')),
+        h('p', { class: 'small muted' }, 'What ' + p.name + '’s tools may do without asking, per level. "Follow global" uses your choice on the Permissions page. Its own policy cannot lift the rule for untrusted content, the limits on voices Footman does not know, or the question every call asks while the plugin is not approved.'),
+        pluginPolicyGrid(p, { levels: pol.levels, options: pol.options, overrides: own }, msg, reload));
     };
 
     async function removeFlow(p) {
@@ -565,6 +578,41 @@
     return r;
   }
 
+  // pluginPolicyGrid is one plugin's own policy per level (ADR-0081): a
+  // select for each level, "Follow global" or one of the policies. Every
+  // change asks for an extra confirm first, as the global policies do.
+  // pol is { levels, options, overrides } with overrides for this plugin;
+  // saved runs after a change is stored.
+  function pluginPolicyGrid(p, pol, msg, saved) {
+    const word = (x) => (pol.options.find((o) => o.value === x) || { label: x }).label;
+    const own = pol.overrides || {};
+    return h('div', { class: 'grid' }, pol.levels.map((l) => {
+      const cur = own[l.level] || '';
+      const id = 'pp-' + p.id + '-' + l.level;
+      const sel = h('select', { id },
+        h('option', { value: '' }, 'Follow global (' + word(l.policy) + ')'),
+        pol.options.map((o) => h('option', { value: o.value }, o.label)));
+      sel.value = cur;
+      sel.addEventListener('change', async () => {
+        const next = sel.value;
+        const becomes = next === '' ? 'the global setting (' + word(l.policy) + ')' : word(next);
+        const ok = await confirmDialog({
+          title: 'Change ' + p.name + '?',
+          body: [h('p', null, l.title + ' for ' + p.name + ' becomes: ' + becomes + '.'),
+            h('p', { class: 'small muted' }, 'Footman still asks once something untrusted is in the conversation, and voices it does not know stay limited, whatever this says.')],
+          okLabel: 'Change it', danger: true,
+        });
+        if (!ok) { sel.value = cur; return; }
+        try {
+          await api('POST', '/api/permissions/override', { plugin: p.id, level: l.level, policy: next, confirm_sensitive: true });
+          msg.className = 'status-line good'; msg.textContent = p.name + ': ' + l.title.toLowerCase() + ' saved.';
+          if (saved) await saved();
+        } catch (e) { sel.value = cur; msg.className = 'status-line bad'; msg.textContent = e.message; }
+      });
+      return h('div', null, h('label', { for: id }, l.title), sel);
+    }));
+  }
+
   async function permissionsPage(root) {
     let pollPending = async () => {};
     async function draw() {
@@ -600,28 +648,11 @@
       fillPending(v.pending);
       pollPending = refreshPending;
 
-      const policyWord = (p) => (v.options.find((o) => o.value === p) || { label: p }).label;
       const overrides = v.plugins.length ? h('div', { class: 'card' },
         h('h3', null, 'Per-plugin policy'),
-        h('p', { class: 'muted' }, 'A plugin can have its own policy at a level. Without one it follows the settings above. (A plugin’s own policy can never lift the rule for untrusted content.)'),
+        h('p', { class: 'muted' }, 'A plugin can have its own policy at a level. Without one it follows the settings above. (A plugin’s own policy can never lift the rule for untrusted content, the limits on voices Footman does not know, or the question every call of a plugin you have not approved asks.)'),
         v.plugins.map((p) => h('div', { class: 'setting' }, h('div', { class: 'path' }, p.name),
-          h('div', { class: 'grid' }, v.levels.map((l) => {
-            const cur = p.overrides[l.level] || '';
-            const sel = h('select', { 'aria-label': p.name + ' ' + l.title },
-              h('option', { value: '' }, 'Follow global (' + policyWord(l.policy) + ')'),
-              v.options.map((o) => h('option', { value: o.value }, o.label)));
-            sel.value = cur;
-            sel.addEventListener('change', async () => {
-              if (sel.value === '') { sel.value = cur; msg.className = 'status-line warn'; msg.textContent = 'Removing a plugin’s own policy: edit config.toml (a plugin’s [plugins.' + p.id + '.permissions] table).'; return; }
-              const ok = await confirmDialog({ title: 'Change ' + p.name + '?', body: [h('p', null, l.title + ' for ' + p.name + ' becomes: ' + policyWord(sel.value) + '.')], okLabel: 'Change it', danger: true });
-              if (!ok) { sel.value = cur; return; }
-              try {
-                await api('POST', '/api/permissions/override', { plugin: p.id, level: l.level, policy: sel.value, confirm_sensitive: true });
-                msg.className = 'status-line good'; msg.textContent = p.name + ' saved.';
-              } catch (e) { sel.value = cur; msg.className = 'status-line bad'; msg.textContent = e.message; }
-            });
-            return h('div', null, h('label', null, l.title), sel);
-          }))))) : null;
+          pluginPolicyGrid(p, { levels: v.levels, options: v.options, overrides: p.overrides }, msg, () => draw().catch((e) => fill(root, errorCard(e))))))) : null;
 
       const trusted = v.trusted_opens ? h('div', { class: 'card' }, h('h3', null, 'Trusted opens'), settingRow(v.trusted_opens, msg)) : null;
       const cmds = v.commands && v.commands.length ? h('div', { class: 'card', id: 'running-commands' }, h('h3', null, 'Running commands'),

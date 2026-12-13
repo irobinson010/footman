@@ -116,6 +116,8 @@ func TestParseErrors(t *testing.T) {
 		{"secret default", head + "[config]\nk = { type = \"secret\", default = \"x\" }\n", 7, "cannot have a default"},
 		{"default mismatch", head + "[config]\nk = { type = \"int\", default = \"x\" }\n", 7, "does not match"},
 		{"bad config name", head + "[config]\nBad = { type = \"string\" }\n", 7, "lowercase"},
+		{"reserved permissions", head + "[config]\npermissions = { type = \"string\" }\n", 7, "Footman's own"},
+		{"reserved enabled", head + "[config]\nenabled = { type = \"bool\" }\n", 7, "Footman's own"},
 		{"bad footman range", "[plugin]\nid = \"a\"\nversion = \"1\"\nfootman = \"newer\"\n[run]\ncommand = [\"x\"]\n", 4, "version constraint"},
 		{"duplicate tool", head + "[[tools]]\nname = \"t\"\n[[tools]]\nname = \"t\"\n", 0, "listed twice"},
 		{"bad tool name", head + "[[tools]]\nname = \"has space\"\n", 0, "must be 1 to 48"},

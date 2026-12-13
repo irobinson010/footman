@@ -258,7 +258,7 @@ Reaching the desktop from outside the home network needs a tunnel or private net
 ## 14. Permissions and the action log
 
 Both are configurable in settings:
-- **Confirmation policy per permission level** (Read, Act, Destructive, Outward), with a per-plugin override.
+- **Confirmation policy per permission level** (Read, Act, Destructive, Outward), with a per-plugin override (`[plugins.<id>.permissions]`, ADR-0081). An override only replaces the policy for that plugin's tools: the untrusted content rule, the question every call of an unapproved plugin asks, click-only Destructive and the speaker limits (§29) still apply on top. Each installed plugin's overrides are on the settings page's Plugins and Permissions pages; tightening one works by voice ("set the email plugin's outward actions to never"), loosening one needs a click.
 - **Whether the action log is on**, and how long entries are kept.
 
 ## 15. Docs and optional components
@@ -517,7 +517,7 @@ Annotations are hints from the plugin, so they can only be trusted as far as the
 
 ### Built: permissions and the extensions (ADR-0058)
 - **Approved plugins are trusted to their declared levels.** A plugin installed with `footman plugin install` whose manifest and program still match its approval record runs Read tools without asking, follows `permissions.act` for Act, still reads back and asks for Outward ("Send to Kate: ...?"), and keeps Destructive click-only. A development plugin keeps `AlwaysConfirm` and the Act floor unless it also has a matching record. Results stay untrusted (ADR-0015).
-- **Mapping order:** the manifest, the user's override, MCP annotations (`readOnlyHint`, `destructiveHint`, `openWorldHint`), else Act. Per-plugin policy override: `[plugins.<id>.permissions]` with `read`, `act`, `destructive`, `outward` set to `auto`, `confirm` or `deny` (#89).
+- **Mapping order:** the manifest, the user's override, MCP annotations (`readOnlyHint`, `destructiveHint`, `openWorldHint`), else Act. Per-plugin policy override: `[plugins.<id>.permissions]` with `read`, `act`, `destructive`, `outward` set to `auto`, `confirm` or `deny` (ADR-0081). The table is Footman's: a manifest's `[config]` may not declare `permissions` or `enabled`.
 - **Extensions** announced in `initialize` (`extensions` lists full method names): `footman/confirm` through the click broker, `footman/notify` (a notification, or a spoken line when Footman is free; rate-limited), `footman/events.subscribe` (needs `[permissions] events = true`; events `wake` and `inbox.changed`). `footman/job` is not offered yet.
 - **Phrases:** `[[tools]].phrases` become fast-path rules after the built-in ones; they run the tool through the gate and can never shadow a built-in command (`stop`, `cancel everything`, `open {site}`, `read my messages`, ...).
 
@@ -766,6 +766,8 @@ listen = "127.0.0.1:7878"        # restart required
 enabled = true
 url = "https://troupe.example.com:8443"
 token = "keychain:plugin.troupe.token"
+[plugins.troupe.permissions]     # optional: this plugin's own policy per level (ADR-0081); a level left out follows [permissions]
+outward = "deny"                 # tighten by voice, loosen by click; untrusted content, unapproved plugins and speaker limits still apply
 ```
 
 **Profiles (phase 4):** named sets of settings you can switch between by voice ("Alfred, work mode"), for example work, home, and gaming.
@@ -797,7 +799,7 @@ token = "keychain:plugin.troupe.token"
 | Act | Per config (default: none). |
 | Destructive or outward | Voice "yes" or a click (per config). |
 | Running a command (`run_command`, ADR-0076) | Per call: an allow-listed command in an untainted task follows the act policy; a short read-only command may be answered by voice; anything else, a shell line, the never-auto-run list (sudo, rm, package managers, writing files, …) and every command after untrusted content need a click. The confirmation shows the exact command line. It is not a sandbox: the confirmation is the boundary. |
-| **Security-sensitive changes**: loosening permissions, what the AI may see, enabling remote access, granting plugin permissions, allowing a new speaker (a guest), loosening `speaker.*` | **A physical click only.** Voice never counts, because voice can be spoofed or played back. Tightening security takes effect immediately by voice ("set speaker mode to owner only"). |
+| **Security-sensitive changes**: loosening permissions (a plugin's own policy included, ADR-0081), what the AI may see, enabling remote access, granting plugin permissions, allowing a new speaker (a guest), loosening `speaker.*` | **A physical click only.** Voice never counts, because voice can be spoofed or played back. Tightening security takes effect immediately by voice ("set speaker mode to owner only"). |
 
 A click is a desktop notification action or a web UI button (later, a paired phone).
 
@@ -812,6 +814,7 @@ Anything that enters the AI's context from outside (web pages, messages, emails,
 ### Plugins and workers
 - **Sandbox (Linux: bubblewrap).** File access is limited to the manifest's paths plus the plugin's data folder. Network is on or off. Per-host filtering through a local proxy comes later.
 - **Plugins never see the user's secrets** except the ones in their own config, injected at start.
+- **The owner's policy per plugin** (`[plugins.<id>.permissions]`, ADR-0081) can trust one plugin more or less than the rest, at each level. It replaces only the policy step of the gate: a voice that is not the owner's is limited before it (Who is speaking), and the untrusted content rule, the question an unapproved plugin's tools always ask and click-only Destructive apply after it. A plugin never sees the table and cannot declare it.
 - **Worker agents** (Claude Code, Codex) run in a git worktree with restricted permission settings that Footman passes in.
 
 ### Secrets and privacy

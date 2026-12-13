@@ -114,6 +114,7 @@ func Register(s *Server, d Deps) {
 	s.Handle("jobs.cancel", m.jobsCancel)
 	s.Handle("config.get", m.configGet)
 	s.Handle("config.set", m.configSet)
+	s.Handle("config.unset", m.configUnset)
 	s.Handle("config.schema", m.configSchema)
 	s.Handle("system.stop_everything", m.stopEverything)
 	s.Handle("system.set_listening", m.setListening)
@@ -594,15 +595,69 @@ func (m *methods) configSet(ctx context.Context, c *Conn, params json.RawMessage
 	// A socket client is the owner at the keyboard (design §29), but is
 	// recorded as "api" in the action log.
 	permissions.PublishConfigChanges(m.d.Bus, old, cfg, core.ActorAPI, permissions.HowAuto, "config.set")
-	res := ConfigSetResult{Key: p.Key}
-	if id, rest, ok := pluginKey(p.Key); ok {
-		res.Value = cfg.Plugin(id)[rest]
+	return configResult(cfg, p.Key), nil
+}
+
+// configResult is the ConfigSetResult for key in cfg.
+func configResult(cfg *config.Config, key string) ConfigSetResult {
+	res := ConfigSetResult{Key: key}
+	if id, rest, ok := pluginKey(key); ok {
+		res.Value = pluginValue(cfg.Plugin(id), rest)
 	} else {
-		k, _ := config.Lookup(p.Key)
-		res.Value = apiValue(cfg.Get(p.Key))
+		k, _ := config.Lookup(key)
+		res.Value = apiValue(cfg.Get(key))
 		res.Reload = string(k.Reload)
 	}
-	return res, nil
+	return res
+}
+
+// pluginValue is the value at a dotted path inside a plugin's table
+// ("permissions.outward"), or nil.
+func pluginValue(table map[string]any, path string) any {
+	var v any = table
+	for _, part := range strings.Split(path, ".") {
+		m, ok := v.(map[string]any)
+		if !ok {
+			return nil
+		}
+		v = m[part]
+	}
+	return v
+}
+
+// ConfigUnsetParams are the params of config.unset.
+type ConfigUnsetParams struct {
+	Key string `json:"key"`
+}
+
+// configUnset removes a key from the config file, so it takes its default
+// again; for a plugin's own policy, plugins.<id>.permissions.<level>, that is
+// the global permissions.<level> (ADR-0081). The result is config.set's, with
+// the value now in force (null for a plugin key that is no longer set).
+func (m *methods) configUnset(ctx context.Context, c *Conn, params json.RawMessage) (any, error) {
+	var p ConfigUnsetParams
+	if err := DecodeParams(params, &p); err != nil {
+		return nil, err
+	}
+	if p.Key == "" {
+		return nil, Errorf(CodeInvalidParams, "key is required")
+	}
+	if _, ok := config.Lookup(p.Key); !ok {
+		if _, _, plugin := pluginKey(p.Key); !plugin {
+			return nil, Errorf(CodeInvalidParams, "%s is not a setting", p.Key)
+		}
+	}
+	old := m.d.Config.Current()
+	cfg, err := m.d.Config.Unset(p.Key)
+	if err != nil {
+		var ce *config.Error
+		if errors.As(err, &ce) {
+			return nil, &Error{Code: CodeInvalidParams, Message: err.Error()}
+		}
+		return nil, err
+	}
+	permissions.PublishConfigChanges(m.d.Bus, old, cfg, core.ActorAPI, permissions.HowAuto, "config.unset")
+	return configResult(cfg, p.Key), nil
 }
 
 // decodeValue decodes a JSON value into the Go types config.Set takes:
@@ -760,6 +815,21 @@ func (f *ConfigFile) Set(key string, value any) (*config.Config, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if err := config.SetFile(f.path, key, value); err != nil {
+		return nil, err
+	}
+	cfg, err := config.Load(f.path)
+	if err != nil {
+		return nil, fmt.Errorf("reload after edit: %w", err)
+	}
+	f.cur = cfg
+	return cfg, nil
+}
+
+// Unset removes one key from the file (config.UnsetFile) and reloads it.
+func (f *ConfigFile) Unset(key string) (*config.Config, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := config.UnsetFile(f.path, key); err != nil {
 		return nil, err
 	}
 	cfg, err := config.Load(f.path)

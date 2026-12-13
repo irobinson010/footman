@@ -81,3 +81,4 @@ Each significant decision is recorded here, numbered and never deleted. A change
 | [0075](0075-claude-sessions-plugin.md) | Claude sessions plugin: local Claude Code sessions by voice, and background plugins | Accepted |
 | [0076](0076-run-commands-and-clipboard.md) | Running commands for the owner, and copying to the clipboard | Proposed |
 | [0077](0077-speaker-recognition.md) | Speaker recognition: learn the owner's voice and limit what other voices can do | Proposed |
+| [0081](0081-per-plugin-permission-overrides.md) | Per-plugin permission overrides: where they sit among the rules, and how they change | Proposed |

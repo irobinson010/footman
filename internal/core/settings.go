@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -82,6 +83,13 @@ const (
 
 // Get answers "what is my <setting>".
 func (s *Settings) Get(path string) (string, Status) {
+	if id, level, ok := config.PluginPermissionKey(path); ok {
+		pol, own := s.Store.Current().PluginPolicy(id, level)
+		if own {
+			return fmt.Sprintf("The %s plugin's %s actions are %s, its own setting.", id, level, show(pol)), Changed
+		}
+		return fmt.Sprintf("The %s plugin's %s actions follow the global setting, %s.", id, level, show(pol)), Changed
+	}
 	k, ok := config.Lookup(path)
 	if !ok || strings.Contains(k.Path, "*") {
 		return s.unknown(path), Invalid
@@ -115,7 +123,7 @@ func (s *Settings) Set(path, text string) (string, Status) {
 	if err != nil {
 		return fmt.Sprintf("I can't set that: %v.", err), Invalid
 	}
-	old := s.Store.Current().Get(path)
+	old := s.current(path)
 	switch _, verdict, why = config.VoiceChange(path, old, v); verdict {
 	case config.VoiceAllowed:
 	case config.VoiceNever:
@@ -131,7 +139,7 @@ func (s *Settings) Set(path, text string) (string, Status) {
 // apply sets path to v and publishes the change with how and reason.
 func (s *Settings) apply(path string, v any, how, reason string) (string, Status) {
 	k, _ := config.Lookup(path)
-	old := s.Store.Current().Get(path)
+	old := s.current(path)
 	if _, err := s.Store.Set(path, v); err != nil {
 		return fmt.Sprintf("I couldn't change %s: %v.", spoken(path), err), Invalid
 	}
@@ -177,6 +185,20 @@ func (s *Settings) ask(k config.Key, old, v any, why string) string {
 	}
 	return fmt.Sprintf("I won't change %s to %s by voice because %s. Click Allow on the notification, or run footman confirm allow %s, to go ahead.",
 		spoken(k.Path), show(v), why, id)
+}
+
+// current is the value of path in force: the config's value, or for a
+// plugin's own policy (plugins.<id>.permissions.<level>) the policy its
+// tools get, which is the global one while the plugin has none of its own
+// (ADR-0081). Whether a change tightens is judged against it, so setting a
+// plugin's own policy to what it already gets is no loosening.
+func (s *Settings) current(path string) any {
+	cfg := s.Store.Current()
+	if id, level, ok := config.PluginPermissionKey(path); ok {
+		p, _ := cfg.PluginPolicy(id, level)
+		return p
+	}
+	return cfg.Get(path)
 }
 
 func (s *Settings) unknown(path string) string {
@@ -311,6 +333,45 @@ func resolve(name string) (string, bool) {
 	return found, found != ""
 }
 
+// resolve is the package resolve, plus a plugin's own policy said aloud:
+// "the email plugin's outward actions", "outward actions for the email
+// plugin" or "plugins email permissions outward" name
+// plugins.email.permissions.outward (ADR-0081). The plugin must have a
+// table in the config (every installed plugin has one), and "plugin" must
+// be said, so "outward actions" alone stays the global policy.
+func (s *Settings) resolve(name string) (string, bool) {
+	if p, ok := s.pluginPolicyName(name); ok {
+		return p, true
+	}
+	return resolve(name)
+}
+
+// pluginPolicyName finds the plugin and level in a spoken policy name.
+func (s *Settings) pluginPolicyName(name string) (string, bool) {
+	level, plugin := "", false
+	var rest []string
+	for _, w := range strings.Fields(name) {
+		w = strings.TrimSuffix(strings.TrimSuffix(w, "'s"), "\u2019s")
+		switch {
+		case w == "plugin" || w == "plugins":
+			plugin = true
+		case slices.Contains(config.PermissionLevels, w) && level == "":
+			level = w
+		case w == "actions" || w == "action" || w == "permissions" || w == "permission" || w == "policy" || w == "for" || w == "of" || w == "the":
+		default:
+			rest = append(rest, w)
+		}
+	}
+	if !plugin || level == "" || len(rest) == 0 {
+		return "", false
+	}
+	id := strings.Join(rest, "-")
+	if !slices.Contains(s.Store.Current().PluginIDs(), id) {
+		return "", false
+	}
+	return config.PluginsPrefix + "." + id + ".permissions." + level, true
+}
+
 // SettingsRule is the fast-path rule for settings: "turn on quiet mode",
 // "what is my dictate key", "turn off the wake word" and "set <setting> to
 // <value>". Names that are not settings are not matched, so those commands
@@ -368,7 +429,7 @@ func SettingsRule(s *Settings) FastRule {
 			if words[0] == "tell" && len(rest) > 1 && rest[0] == "me" {
 				rest = rest[1:]
 			}
-			if path, ok := resolve(clean(rest)); ok {
+			if path, ok := s.resolve(clean(rest)); ok {
 				return run(func() string { r, _ := s.Get(path); return r })
 			}
 		case "turn", "switch", "enable", "disable":
@@ -408,7 +469,7 @@ func SettingsRule(s *Settings) FastRule {
 			if to < 0 || to == len(words)-1 {
 				return nil, false
 			}
-			path, ok := resolve(clean(words[1:to]))
+			path, ok := s.resolve(clean(words[1:to]))
 			if !ok {
 				return nil, false
 			}

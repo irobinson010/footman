@@ -48,6 +48,11 @@ var neverChangeByVoice = []string{"net.public_ip_url"}
 // allowed; secrets are VoiceNever. The returned reason explains a refusal in
 // plain words. VoiceChange refines this for a particular change.
 func VoicePolicy(path string) (k Key, v Verdict, reason string) {
+	if id, level, ok := PluginPermissionKey(path); ok {
+		// A plugin's own policy (ADR-0081): like permissions.*, loosening
+		// it needs a click and tightening it works by voice.
+		return pluginPermissionKey(path, id, level), VoiceNeedsClick, "it decides what the " + id + " plugin may do without asking you"
+	}
 	k, ok := Lookup(path)
 	if !ok {
 		return k, VoiceUnknown, ""
@@ -97,6 +102,11 @@ func VoiceChange(path string, old, new any) (k Key, v Verdict, reason string) {
 // fewer things the AI may see, or AI requests kept closer to the machine.
 // Keys with no such direction never tighten. Equal values do not tighten.
 func Tightens(path string, old, new any) bool {
+	if _, _, ok := PluginPermissionKey(path); ok {
+		// A plugin's own policy (ADR-0081). old is the policy in force,
+		// which is the global one when the plugin has none of its own.
+		return rankUp(permLevels, old, new)
+	}
 	switch path {
 	case "permissions.read", "permissions.act", "permissions.destructive", "permissions.outward":
 		return rankUp(permLevels, old, new)
@@ -238,11 +248,18 @@ func ContextAllows(list []string, item string) bool {
 // ParseValue converts spoken text into a value of the key's type, validated
 // against the schema. Errors are phrased to be read back to the user.
 func ParseValue(path, text string) (any, error) {
+	text = strings.TrimSpace(strings.TrimRight(strings.TrimSpace(text), ".!?"))
+	if id, level, ok := PluginPermissionKey(path); ok {
+		k := pluginPermissionKey(path, id, level)
+		if p, found := spokenPolicy[strings.ToLower(text)]; found {
+			text = p
+		}
+		return coerceMsg(k, text)
+	}
 	k, ok := Lookup(path)
 	if !ok {
 		return nil, fmt.Errorf("%s is not a setting", path)
 	}
-	text = strings.TrimSpace(strings.TrimRight(strings.TrimSpace(text), ".!?"))
 	switch k.Type {
 	case Bool:
 		switch strings.ToLower(text) {
@@ -278,6 +295,15 @@ func ParseValue(path, text string) (any, error) {
 		return coerceMsg(k, matchEnum(k, text))
 	}
 	return nil, fmt.Errorf("%s can't be set by voice", path)
+}
+
+// spokenPolicy maps the plain words the settings page uses for a policy
+// onto the policy, for a plugin's own policy said aloud ("set the email
+// plugin's outward actions to never").
+var spokenPolicy = map[string]string{
+	"ask": "confirm", "ask first": "confirm", "ask me": "confirm", "ask me first": "confirm",
+	"never": "deny", "block": "deny", "blocked": "deny", "denied": "deny",
+	"just do it": "auto", "automatic": "auto", "automatically": "auto",
 }
 
 // matchEnum maps spoken text such as "when voice" or "window title" onto an

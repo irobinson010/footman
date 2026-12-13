@@ -73,7 +73,7 @@ permission = "read"                 # read | act | destructive | outward
 ```
 
 ### `[config]`
-Each key has a `type` (`string`, `secret`, `bool`, `int`, `float`, `string-list`), and may have `required`, `default`, `description` and `prompt`. `prompt` is the question asked in the terminal; it falls back to `description`, then to the key. A secret cannot have a default. Only `required` keys are asked. Non-secrets are written to `[plugins.<id>]` in `config.toml`; secrets go to the OS keychain and the config file holds only a `keychain:` reference.
+Each key has a `type` (`string`, `secret`, `bool`, `int`, `float`, `string-list`), and may have `required`, `default`, `description` and `prompt`. `prompt` is the question asked in the terminal; it falls back to `description`, then to the key. A secret cannot have a default. Two names are Footman's own and cannot be declared: `enabled` (whether the plugin is on) and `permissions` (the user's own policy for your tools, `[plugins.<id>.permissions]`, ADR-0081, which your plugin never sees). Only `required` keys are asked. Non-secrets are written to `[plugins.<id>]` in `config.toml`; secrets go to the OS keychain and the config file holds only a `keychain:` reference.
 
 **How the plugin gets its settings.** When Footman starts the plugin it adds one environment variable for each key of that plugin:
 

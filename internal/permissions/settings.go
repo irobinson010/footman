@@ -62,11 +62,22 @@ func flatten(cfg *config.Config) map[string]string {
 		}
 	}
 	for _, id := range cfg.PluginIDs() {
-		for k, v := range cfg.Plugin(id) {
-			out[config.PluginsPrefix+"."+id+"."+k] = core.ValueText(v)
-		}
+		flattenPlugin(config.PluginsPrefix+"."+id, cfg.Plugin(id), out)
 	}
 	return out
+}
+
+// flattenPlugin adds a plugin's table to out by dotted key, going into its
+// sub-tables (the [plugins.<id>.permissions] policies, ADR-0081), so each
+// policy is a change of its own.
+func flattenPlugin(prefix string, table map[string]any, out map[string]string) {
+	for k, v := range table {
+		if sub, ok := v.(map[string]any); ok {
+			flattenPlugin(prefix+"."+k, sub, out)
+			continue
+		}
+		out[prefix+"."+k] = core.ValueText(v)
+	}
 }
 
 // secretSetting reports whether key holds a secret reference (config type

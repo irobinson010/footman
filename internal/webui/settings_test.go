@@ -308,6 +308,31 @@ func TestPerPluginPolicyOverrides(t *testing.T) {
 	if v.Plugins[0].Overrides["outward"] != "deny" {
 		t.Errorf("overrides = %+v", v.Plugins[0].Overrides)
 	}
+	// The Plugins page gets the same, for its control per plugin (ADR-0081).
+	var pl struct {
+		Policies *PluginPolicies `json:"policies"`
+	}
+	b.get("/api/plugins", &pl)
+	if pl.Policies == nil || pl.Policies.Overrides["mail"]["outward"] != "deny" || len(pl.Policies.Levels) != 4 || len(pl.Policies.Options) != 3 {
+		t.Fatalf("plugins page policies = %+v", pl.Policies)
+	}
+	// An empty policy removes the plugin's own, so it follows the global
+	// one again; it needs the confirm too.
+	follow := map[string]any{"plugin": "mail", "level": "outward", "policy": ""}
+	if st, _ := b.post("/api/permissions/override", follow); st != http.StatusConflict {
+		t.Errorf("follow global without the confirm: %d, want 409", st)
+	}
+	follow["confirm_sensitive"] = true
+	if st, out := b.post("/api/permissions/override", follow); st != http.StatusOK {
+		t.Fatalf("follow global: %d %s", st, out)
+	}
+	if strings.Contains(r.configText(), "outward") {
+		t.Errorf("the plugin's own policy is still in the file:\n%s", r.configText())
+	}
+	b.get("/api/plugins", &pl)
+	if pl.Policies == nil || len(pl.Policies.Overrides["mail"]) != 0 {
+		t.Errorf("after follow global, policies = %+v", pl.Policies)
+	}
 
 	for _, bad := range []map[string]any{
 		{"plugin": "../x", "level": "act", "policy": "auto", "confirm_sensitive": true},

@@ -242,6 +242,12 @@ var (
 	sha256Re   = regexp.MustCompile(`^[0-9a-f]{64}$`)
 )
 
+// ReservedConfig are the keys of [plugins.<id>] that belong to Footman, not
+// the plugin: whether it is switched on, and the user's own policy for its
+// tools (ADR-0081). A manifest may not declare them, so a plugin is never
+// handed them and cannot shape them.
+var ReservedConfig = []string{"enabled", "permissions"}
+
 // Error is a manifest problem. Line is 0 when it is not tied to one line.
 type Error struct {
 	Line int
@@ -343,6 +349,9 @@ func (m *Manifest) validate(src []byte) error {
 	for name, k := range m.Config {
 		if !configRe.MatchString(name) {
 			return fail(name, "[config].%s: the key must be lowercase letters, digits and underscores", name)
+		}
+		if slices.Contains(ReservedConfig, name) {
+			return fail(name, "[config].%s: the name is Footman's own (whether the plugin is on, and your policy for its tools); choose another", name)
 		}
 		if !slices.Contains(configType, k.Type) {
 			return fail(name, "[config].%s: unknown type %q (want %s)", name, k.Type, strings.Join(configType, ", "))

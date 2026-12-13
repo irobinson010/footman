@@ -257,7 +257,7 @@ func (d *Doc) validate() (*Config, Errors) {
 
 // checkPluginPermissions validates the reserved table
 // [plugins.<id>.permissions]: the keys are permission levels and the values
-// are policies (#89, ADR-0058).
+// are policies (ADR-0058, ADR-0081).
 func (d *Doc) checkPluginPermissions(id string, t map[string]any) Errors {
 	raw, ok := t["permissions"]
 	if !ok {
@@ -535,6 +535,41 @@ func (d *Doc) Set(key string, value any) error {
 	return nil
 }
 
+// Unset removes one key from the file, so it takes its default again (for a
+// plugin's own policy, the global one: ADR-0081). The key's whole line goes,
+// with a comment at its end; nothing else changes. A key that is not in the
+// file is left as it is, without an error. A key inside an inline table, and
+// a whole table, cannot be removed this way. If the result would not
+// validate, the Doc is left unchanged.
+func (d *Doc) Unset(key string) error {
+	sp, ok := d.spans[key]
+	if !ok {
+		return nil
+	}
+	if sp.inline {
+		return &Error{Key: key, Line: sp.line, Msg: "is a table; remove its keys one at a time"}
+	}
+	for p := key; strings.Contains(p, "."); {
+		p = p[:strings.LastIndex(p, ".")]
+		if s, found := d.spans[p]; found && s.inline {
+			return &Error{Key: key, Line: sp.line, Msg: "is inside an inline table; edit the file to remove it"}
+		}
+	}
+	start := sp.start
+	for start > 0 && d.src[start-1] != '\n' {
+		start--
+	}
+	nd, err := newDoc(replace(d.src, start, lineEnd(d.src, sp.end), ""))
+	if err != nil {
+		return fmt.Errorf("edit would produce invalid TOML: %w", err)
+	}
+	if _, errs := nd.validate(); len(errs) > 0 {
+		return fmt.Errorf("edit would make the config invalid: %w", errs)
+	}
+	*d = *nd
+	return nil
+}
+
 // Comment puts a "# text" line above key's line, unless that exact comment is
 // already there. Multi-line text becomes several comment lines. The key must
 // already be in the file.
@@ -718,6 +753,15 @@ func replace(src []byte, start, end int, s string) []byte {
 // created. It is safe to call while Watch is running.
 func SetFile(path, key string, value any) error {
 	return editFile(path, func(d *Doc) error { return d.Set(key, value) })
+}
+
+// UnsetFile removes one key from a config file in place, atomically (see
+// Doc.Unset). A missing file stays missing.
+func UnsetFile(path, key string) error {
+	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	return editFile(path, func(d *Doc) error { return d.Unset(key) })
 }
 
 // SetFileComment is SetFile that also leaves a comment above the key saying
