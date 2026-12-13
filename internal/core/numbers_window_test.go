@@ -14,7 +14,7 @@ func TestNumbersContextWindowNoWakeWord(t *testing.T) {
 	r := newCtxRig(t, true)
 	r.command("show numbers")
 	r.awaitState(core.FollowUp)
-	r.awaitTurn()
+	r.awaitTurnEnd()
 	if _, up := r.plat.Overlay().Last(); !up {
 		t.Fatal("numbers are not showing")
 	}
@@ -24,7 +24,7 @@ func TestNumbersContextWindowNoWakeWord(t *testing.T) {
 	if tr.Trigger != core.TriggerFollowUp {
 		t.Errorf("trigger %v", tr.Trigger)
 	}
-	if out := r.awaitTurn(); out.Err != "" || out.Handler != "numbers_open" {
+	if out := r.awaitTurnEnd(); out.Err != "" || out.Handler != "numbers_open" {
 		t.Errorf("outcome %+v", out)
 	}
 	if got := r.clicks(); !slices.Equal(got, []string{"Do " + string(r.later) + " click"}) {
@@ -40,7 +40,7 @@ func TestNumbersContextWindowIgnoresOtherSpeech(t *testing.T) {
 	r := newCtxRig(t, true)
 	r.command("show numbers")
 	r.awaitState(core.FollowUp)
-	r.awaitTurn()
+	r.awaitTurnEnd()
 	r.transcript("what is the weather in Raleigh")
 	r.speak(2*time.Second, 3)
 	r.awaitState(core.Idle)
