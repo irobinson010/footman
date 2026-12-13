@@ -9,9 +9,16 @@ import (
 // The fake platform implements the optional platform.Accessibility and
 // platform.PointerClick (ADR-0046) by delegating to p.A11y.
 var (
-	_ platform.Accessibility = (*Platform)(nil)
-	_ platform.PointerClick  = (*Platform)(nil)
+	_ platform.Accessibility  = (*Platform)(nil)
+	_ platform.PointerClick   = (*Platform)(nil)
+	_ platform.UnsavedChanges = (*Platform)(nil)
 )
+
+// FocusedUnsaved implements platform.UnsavedChanges: unknown until a test
+// calls A11y.SetUnsaved.
+func (p *Platform) FocusedUnsaved(context.Context) (unsaved, known bool) {
+	return p.A11y.unsaved()
+}
 
 // Focused implements platform.Accessibility.
 func (p *Platform) Focused(ctx context.Context) (platform.Element, error) {

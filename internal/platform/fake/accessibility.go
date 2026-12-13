@@ -49,6 +49,7 @@ type Accessibility struct {
 	order   []platform.ElementRef
 	focused platform.ElementRef
 	active  string
+	dirty   *bool // SetUnsaved; nil is "cannot tell"
 	calls   []string
 	subs    []*a11ySub
 }
@@ -128,6 +129,23 @@ func (a *Accessibility) Remove(ref platform.ElementRef) {
 	if a.focused == ref {
 		a.focused = ""
 	}
+}
+
+// SetUnsaved sets whether the focused window has unsaved changes, for
+// platform.UnsavedChanges. Until it is called the fake cannot tell.
+func (a *Accessibility) SetUnsaved(v bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.dirty = &v
+}
+
+func (a *Accessibility) unsaved() (unsaved, known bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.dirty == nil {
+		return false, false
+	}
+	return *a.dirty, true
 }
 
 // SetFocus moves focus to ref as the user would, and sends an EventFocus.
