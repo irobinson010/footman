@@ -210,6 +210,26 @@ func voiceSensitive(spec plugins.ToolSpec) bool {
 	return spec.AlwaysConfirm || (spec.Plugin == "" && slices.Contains(sensitiveTools, spec.Name))
 }
 
+// voiceLevel is the level the speaker policy weighs a call at. A tool that
+// drives the screen is at least Act, even one filed as Read (text_find moves
+// the caret and the selection), so an unknown voice in `limit` mode cannot
+// drive the screen; and once untrusted content is in the task it is Outward,
+// as the gate counts it (ADR-0046 section 9.6, permissions.EffectiveLevel),
+// so a guest cannot click or press what a page asked for.
+func voiceLevel(spec plugins.ToolSpec, untrusted bool) plugins.Permission {
+	level := spec.Permission
+	if !spec.Drives {
+		return level
+	}
+	if level == plugins.Read {
+		level = plugins.Act
+	}
+	if untrusted && level != plugins.Destructive {
+		level = plugins.Outward
+	}
+	return level
+}
+
 // voiceAllows applies the speaker policy to a request at level: nil when the
 // turn's voice may make it, else ErrUnknownVoice, ErrGuestVoice,
 // ErrUnverifiedVoice or ErrVoiceUnchecked. A free phrase (stop, cancel,

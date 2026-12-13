@@ -39,6 +39,13 @@ type HandsFreeConfig struct {
 	// IsTerminal says whether an app or role is a terminal, whose text is
 	// never read: permissions.IsTerminal.
 	IsTerminal func(app, role string) bool
+	// AIScreen is whether the AI's context policy includes the `screen`
+	// item: without it the screen_* tools give structure only (ADR-0046
+	// section 9.3).
+	AIScreen bool
+	// Redact hides secret-shaped strings in what the screen_* tools give the
+	// AI (permissions.Redact).
+	Redact func(string) string
 }
 
 // SetHandsFree changes the text-editing settings while running.
@@ -163,8 +170,8 @@ func (p *Pipeline) focusedText() bool {
 func EditRule() FastRule {
 	return FastRule{Name: "text_edit", Permission: plugins.Act, Match: func(text string) (FastAction, bool) {
 		cmd, ok := handsfree.ParseEdit(text)
-		if !ok || !cmd.Strict() {
-			return nil, false
+		if !ok || !cmd.Strict() || cmd.Describes() {
+			return nil, false // "the sentence about the budget" is for the AI
 		}
 		return func(ctx context.Context, p *Pipeline) (string, error) { return p.runEdit(ctx, cmd) }, true
 	}}
@@ -181,7 +188,7 @@ func EditLooseRule() FastRule {
 		// seeing the text.
 		Match: func(text string) (FastAction, bool) {
 			cmd, ok := handsfree.ParseEdit(text)
-			if !ok || cmd.Strict() {
+			if !ok || cmd.Strict() || cmd.Describes() {
 				return nil, false
 			}
 			return func(ctx context.Context, p *Pipeline) (string, error) { return p.runEdit(ctx, cmd) }, true
@@ -227,9 +234,9 @@ func (e handsfreeEditor) InsertAfter(ctx context.Context, anchor, text string) e
 
 // The text_* tools. They share the engine, and so the open candidate list, with
 // the fast path: after "text_replace" finds two matches the owner answers "yes"
-// or "next". Their results never carry the document's text (the AI gets it only
-// with the `screen` context item, which a later change adds), only counts and
-// what was done.
+// or "next". Their results never carry the document's text, only counts and
+// what was done: the AI reads the screen through the screen_* tools, and sees
+// text only with the `screen` context item (screen.go).
 
 type textTool struct {
 	p    *Pipeline
@@ -299,7 +306,7 @@ func textEditTools(p *Pipeline) []plugins.Tool {
 		}},
 		textTool{p: p, spec: plugins.ToolSpec{
 			Name: "text_select", Permission: plugins.Act, Drives: true,
-			Description: "Select text in the focused field: words to find, or a unit such as \"the last sentence\" or \"this paragraph\", or \"everything\".",
+			Description: "Select text in the focused field: words to find, a unit such as \"the last sentence\" or \"this paragraph\", \"from <first words> to <last words>\", or \"everything\".",
 			Schema:      textSchema(tgt, "target"),
 		}, cmd: func(a textArgs) (handsfree.Command, string) {
 			t, bad := targetOf(a.Target)
@@ -307,8 +314,9 @@ func textEditTools(p *Pipeline) []plugins.Tool {
 		}},
 		textTool{p: p, spec: plugins.ToolSpec{
 			Name: "text_replace", Permission: plugins.Act, Drives: true,
-			Description: "Replace text in the focused field with new text, or delete it when text is empty. Matches whole words. With several matches it selects the nearest and asks the user. Removing a lot of text or everything asks for confirmation.",
-			Schema:      textSchema(tgt+","+txt+`,"all":{"type":"boolean","description":"Replace every match."}`, "target"),
+			Description: "Replace text in the focused field with new text, or delete it when text is empty. Matches whole words. With several matches it selects the nearest and asks the user. Removing a lot of text or everything asks for confirmation. " +
+				"To replace a whole passage, such as a sentence found with screen_find, pass target \"from <its first words> to <its last words>\".",
+			Schema: textSchema(tgt+","+txt+`,"all":{"type":"boolean","description":"Replace every match."}`, "target"),
 		}, cmd: func(a textArgs) (handsfree.Command, string) {
 			t, bad := targetOf(a.Target)
 			if a.Text == "" {
