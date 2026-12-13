@@ -70,6 +70,7 @@ description = "checks that the server accepts your password"
 [[tools]]
 name = "read_mail"
 permission = "read"                 # read | act | destructive | outward
+# web_search = true                 # a web search tool: left out while the AI provider searches itself (ADR-0078)
 ```
 
 ### `[config]`

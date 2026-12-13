@@ -45,7 +45,7 @@ func newCtxRig(t *testing.T, answer bool) *ctxRig {
 func (r *ctxRig) open() {
 	r.command("click Send")
 	r.awaitState(core.FollowUp)
-	r.awaitTurn()
+	r.awaitTurnEnd()
 	if got := spoken(r.tts); !slices.Equal(got, []string{"Send, or Send later?"}) {
 		r.t.Fatalf("spoken %q", got)
 	}
@@ -74,7 +74,7 @@ func TestContextWindowAnswerWithoutWakeWord(t *testing.T) {
 	if tr.Trigger != core.TriggerFollowUp {
 		t.Errorf("trigger %v", tr.Trigger)
 	}
-	if out := r.awaitTurn(); out.Err != "" || out.Handler != "click_reply" {
+	if out := r.awaitTurnEnd(); out.Err != "" || out.Handler != "click_reply" {
 		t.Errorf("outcome %+v", out)
 	}
 	if got := r.clicks(); !slices.Equal(got, []string{"Do " + string(r.later) + " click"}) {
@@ -205,7 +205,7 @@ func TestContextWindowRiskyActionStillAsks(t *testing.T) {
 	r.open()
 	r.transcript("the second one")
 	r.speak(2*time.Second, 3)
-	r.awaitTurn()
+	r.awaitTurnEnd()
 	reqs := r.conf.requests()
 	if len(reqs) != 1 || reqs[0].Level != plugins.Outward || reqs[0].Question != "Click Send later in mail?" {
 		t.Fatalf("requests %+v", reqs)
@@ -219,7 +219,7 @@ func TestContextWindowRiskyActionStillAsks(t *testing.T) {
 func TestContextWindowNotOpenedWithoutContext(t *testing.T) {
 	r := newCtxRig(t, true)
 	r.command("what is the weather", lfake.Reply{Text: "It is sunny."})
-	r.awaitTurn()
+	r.awaitTurnEnd()
 	r.transcript("click the second one")
 	r.speak(3*time.Second, 3)
 	if r.heard() != 1 || len(r.clicks()) != 0 {

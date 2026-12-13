@@ -235,18 +235,19 @@ func (p *Pipeline) onNotification(n platform.IncomingNotification) {
 	if !ok {
 		return
 	}
+	if cfg.Announce != AnnounceOff {
+		// Queued before the change is published, so whoever sees the
+		// change finds the announcement waiting.
+		p.mu.Lock()
+		p.nf.pending = append(p.nf.pending, m.ID)
+		p.mu.Unlock()
+		select {
+		case p.nf.kick <- struct{}{}:
+		default:
+		}
+	}
 	total, unread := p.nf.box.Counts()
 	bus.Publish(p.d.Bus, InboxChanged, InboxChange{Source: m.Source, Total: total, Unread: unread})
-	if cfg.Announce == AnnounceOff {
-		return
-	}
-	p.mu.Lock()
-	p.nf.pending = append(p.nf.pending, m.ID)
-	p.mu.Unlock()
-	select {
-	case p.nf.kick <- struct{}{}:
-	default:
-	}
 }
 
 func durationOr(d, def time.Duration) time.Duration {

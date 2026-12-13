@@ -83,6 +83,10 @@ func TestCommandHotkeyWarmsButDictationDoesNot(t *testing.T) {
 	}
 	r.end("F8", false)
 	r.awaitMic(platform.MicOff)
+	// The microphone reports off before the utterance is handled; a press
+	// before that is ignored as one made during a turn.
+	await(t, r.inserts, func(core.Insertion) bool { return true })
+	until(t, "the dictation turn to end", func() bool { return !r.p.Busy() })
 
 	r.say(3)
 	r.transcript("open youtube")

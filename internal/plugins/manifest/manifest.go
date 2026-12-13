@@ -233,6 +233,10 @@ type Tool struct {
 	Permission plugins.Permission `toml:"permission"`
 	// Phrases are simple-tier fast-path triggers, such as "render {book}".
 	Phrases []string `toml:"phrases"`
+	// WebSearch marks a tool that searches or reads the web. The core
+	// leaves it out while the AI provider searches the web itself
+	// (ADR-0044), so a model never gets two ways to search (ADR-0078).
+	WebSearch bool `toml:"web_search"`
 }
 
 var (
