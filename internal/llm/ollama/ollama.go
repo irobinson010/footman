@@ -183,7 +183,7 @@ func (p *Provider) Chat(ctx context.Context, req llm.Request) (llm.Stream, error
 		}
 		resp, err := p.post(ctx, "/api/chat", body, key) //nolint:bodyclose // the stream closes it
 		if err == nil {
-			return &stream{body: resp.Body, lines: llmnet.NewLines(resp.Body), cancel: cancel, ctx: ctx, timeout: p.o.Timeout}, nil
+			return &stream{body: resp.Body, lines: llmnet.NewLines(resp.Body), cancel: cancel, ctx: ctx, key: key, timeout: p.o.Timeout}, nil
 		}
 		var se *llmnet.StatusError
 		if errors.As(err, &se) {
@@ -330,11 +330,14 @@ func (p *Provider) Warm(ctx context.Context) {
 	}
 	p.warmedAt = time.Now()
 	p.mu.Unlock()
+	// The same context window as a chat: with another, Ollama would load
+	// the model again for the first request.
 	body, err := json.Marshal(struct {
-		Model    string        `json:"model"`
-		Messages []chatMessage `json:"messages"`
-		Stream   bool          `json:"stream"`
-	}{p.o.Model, []chatMessage{}, false})
+		Model    string         `json:"model"`
+		Messages []chatMessage  `json:"messages"`
+		Stream   bool           `json:"stream"`
+		Options  map[string]int `json:"options"`
+	}{p.o.Model, []chatMessage{}, false, map[string]int{"num_ctx": contextTokens}})
 	if err != nil {
 		return
 	}
@@ -371,7 +374,10 @@ type stream struct {
 	lines   *llmnet.Lines
 	cancel  context.CancelFunc
 	ctx     context.Context
+	key     string // removed from a server's error text
 	timeout time.Duration
+	think   llmnet.ThinkFilter
+	err     error // the first failure, returned from then on
 
 	calls   int
 	pending []llm.Event
@@ -379,7 +385,20 @@ type stream struct {
 	closed  sync.Once
 }
 
+// Recv implements llm.Stream. A failure is final: every later call returns
+// it again.
 func (s *stream) Recv() (llm.Event, error) {
+	if s.err != nil {
+		return llm.Event{}, s.err
+	}
+	e, err := s.recv()
+	if err != nil && !errors.Is(err, io.EOF) {
+		s.err = err
+	}
+	return e, err
+}
+
+func (s *stream) recv() (llm.Event, error) {
 	for {
 		if len(s.pending) > 0 {
 			e := s.pending[0]
@@ -424,9 +443,11 @@ func (s *stream) handle(line []byte) error {
 		return fmt.Errorf("ollama: bad line: %w", err)
 	}
 	if c.Error != "" {
-		return fmt.Errorf("ollama: %s", llmnet.Clean(c.Error, ""))
+		return fmt.Errorf("ollama: %s", llmnet.Clean(c.Error, s.key))
 	}
-	if t := c.Message.Content; t != "" {
+	// Reasoning comes in its own field (thinking), which is never spoken;
+	// a model or an older Ollama may still write it inline in <think> tags.
+	if t := s.think.Feed(c.Message.Content); t != "" {
 		s.pending = append(s.pending, llm.Event{Kind: llm.TextDelta, Text: t})
 	}
 	for _, tc := range c.Message.ToolCalls {
@@ -442,6 +463,9 @@ func (s *stream) handle(line []byte) error {
 	}
 	if !c.Done {
 		return nil
+	}
+	if t := s.think.Flush(); t != "" {
+		s.pending = append(s.pending, llm.Event{Kind: llm.TextDelta, Text: t})
 	}
 	stop := llm.StopEnd
 	switch {

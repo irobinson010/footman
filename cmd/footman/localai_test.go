@@ -21,7 +21,7 @@ func TestHTTPProviderNames(t *testing.T) {
 			t.Errorf("%s missing from %v", n, names)
 		}
 	}
-	if isHTTPProvider("claude") || !slices.Contains(aiProviderNames(), "claude") {
+	if isHTTPProvider("claude") || !slices.Contains(aiProviderNames(), "claude") || !slices.Contains(aiProviderNames(), "gemini") {
 		t.Error("claude")
 	}
 }
@@ -59,3 +59,38 @@ func TestNewHTTPProvider(t *testing.T) {
 		t.Errorf("ollama caps = %+v", c)
 	}
 }
+
+// Claude and Gemini always send to the cloud: offline and local-first refuse
+// them before anything is sent, following ai.mode as it is now.
+func TestCloudProvidersRefusedWhenLocalOnly(t *testing.T) {
+	inner := &countingProvider{}
+	mode := "offline"
+	p := cloudOnly(inner, "claude", func() string { return mode })
+	for _, m := range []string{"offline", "local-first", "something-new"} {
+		mode = m
+		if _, err := p.Chat(context.Background(), llm.Request{}); err == nil || !strings.Contains(err.Error(), "ai.mode is "+m) {
+			t.Errorf("%s: err = %v", m, err)
+		}
+		p.(interface{ Warm(context.Context) }).Warm(context.Background())
+	}
+	if inner.chats != 0 || inner.warms != 0 {
+		t.Fatalf("sent while local-only: %+v", inner)
+	}
+	mode = "cloud"
+	if _, err := p.Chat(context.Background(), llm.Request{}); err != nil {
+		t.Fatal(err)
+	}
+	p.(interface{ Warm(context.Context) }).Warm(context.Background())
+	if inner.chats != 1 || inner.warms != 1 {
+		t.Errorf("cloud: %+v", inner)
+	}
+}
+
+type countingProvider struct{ chats, warms int }
+
+func (c *countingProvider) Chat(context.Context, llm.Request) (llm.Stream, error) {
+	c.chats++
+	return nil, nil
+}
+func (c *countingProvider) Capabilities() llm.Caps { return llm.Caps{} }
+func (c *countingProvider) Warm(context.Context)   { c.warms++ }

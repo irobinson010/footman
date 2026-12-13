@@ -146,13 +146,19 @@ func (c *Client) client(mode string) *http.Client {
 	}
 	var hc *http.Client
 	if mode == ModeCloud {
-		hc = &http.Client{Transport: transport(http.ProxyFromEnvironment, nil)}
+		hc = &http.Client{Transport: transport(http.ProxyFromEnvironment, nil), CheckRedirect: noRedirects}
 	} else {
-		hc = &http.Client{Transport: transport(nil, localOnlyControl(mode))}
+		hc = &http.Client{Transport: transport(nil, localOnlyControl(mode)), CheckRedirect: noRedirects}
 	}
 	c.clients[mode] = hc
 	return hc
 }
+
+// noRedirects makes a redirect an error reply instead of following it. The
+// model APIs do not redirect; following one would send the request body (and
+// for the same host, even from https to http, the key) somewhere the owner
+// did not configure.
+func noRedirects(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 
 func transport(proxy func(*http.Request) (*url.URL, error), control func(string, string, syscall.RawConn) error) *http.Transport {
 	d := &net.Dialer{Timeout: dialTimeout, KeepAlive: 30 * time.Second, Control: control}
@@ -196,6 +202,9 @@ type StatusError struct {
 }
 
 func (e *StatusError) Error() string {
+	if e.Status >= 300 && e.Status < 400 {
+		return fmt.Sprintf("HTTP %d: the server redirects elsewhere, which is not followed (set the provider's url to the final address)", e.Status)
+	}
 	if e.Message == "" {
 		return fmt.Sprintf("HTTP %d", e.Status)
 	}
@@ -219,7 +228,7 @@ const maxErrorMessage = 300
 func ReadError(resp *http.Response, key string, message func([]byte) string) *StatusError {
 	defer func() { _ = resp.Body.Close() }()
 	e := &StatusError{Status: resp.StatusCode}
-	if e.Auth() {
+	if e.Auth() || (e.Status >= 300 && e.Status < 400) {
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxErrorBody))
 		return e
 	}
@@ -455,4 +464,66 @@ func (l *Lines) Next() ([]byte, error) {
 			return nil, err
 		}
 	}
+}
+
+// ThinkFilter removes the reasoning that some local models (DeepSeek-R1,
+// Qwen3 and the like, served without a reasoning parser) write at the start
+// of their reply between <think> and </think>, so it is never spoken. Feed
+// it the text as it streams and Flush it at the end. The zero value is ready.
+type ThinkFilter struct {
+	buf     string
+	inThink bool
+	passing bool // visible text has started; the rest is passed through
+}
+
+const (
+	thinkOpen  = "<think>"
+	thinkClose = "</think>"
+)
+
+// Feed takes the next piece of text and returns what may be shown.
+func (f *ThinkFilter) Feed(text string) string {
+	if f.passing {
+		return text
+	}
+	f.buf += text
+	for {
+		if f.inThink {
+			i := strings.Index(f.buf, thinkClose)
+			if i < 0 {
+				// Keep only what could be the start of the closing tag.
+				if n := len(thinkClose) - 1; len(f.buf) > n {
+					f.buf = f.buf[len(f.buf)-n:]
+				}
+				return ""
+			}
+			f.buf, f.inThink = f.buf[i+len(thinkClose):], false
+			continue
+		}
+		f.buf = strings.TrimLeft(f.buf, " \t\r\n")
+		switch {
+		case f.buf == "":
+			return ""
+		case strings.HasPrefix(f.buf, thinkOpen):
+			f.buf, f.inThink = f.buf[len(thinkOpen):], true
+		case strings.HasPrefix(thinkOpen, f.buf):
+			return "" // perhaps the start of the tag: wait for more
+		default:
+			out := f.buf
+			f.buf, f.passing = "", true
+			return out
+		}
+	}
+}
+
+// Flush returns what is held back at the end of the reply: text that only
+// looked like the start of a tag. Unfinished reasoning is dropped.
+func (f *ThinkFilter) Flush() string {
+	if f.inThink || f.passing {
+		f.buf = ""
+		return ""
+	}
+	out := f.buf
+	f.buf = ""
+	return out
 }

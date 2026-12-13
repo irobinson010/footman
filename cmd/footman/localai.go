@@ -2,12 +2,14 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"sort"
 
 	"github.com/irobinson010/footman/internal/config"
 	"github.com/irobinson010/footman/internal/llm"
 	"github.com/irobinson010/footman/internal/llm/claude"
+	"github.com/irobinson010/footman/internal/llm/gemini"
 	"github.com/irobinson010/footman/internal/llm/llmnet"
 	"github.com/irobinson010/footman/internal/llm/ollama"
 	"github.com/irobinson010/footman/internal/llm/openai"
@@ -30,7 +32,9 @@ func httpProviderNames() []string {
 
 // aiProviderNames are the providers the settings page offers.
 func aiProviderNames() []string {
-	return append([]string{claude.Name}, httpProviderNames()...)
+	names := append([]string{claude.Name, gemini.Name}, httpProviderNames()...)
+	sort.Strings(names)
+	return names
 }
 
 // isHTTPProvider says whether name is one of these providers.
@@ -61,10 +65,7 @@ func newHTTPProvider(name string, cfg *config.Config, live func() *config.Config
 	if ref, ok := cfg.Secret(base + "api_key"); ok && ref.Name != "" {
 		key = func(ctx context.Context) (string, error) { return plat.Secrets().Get(ctx, ref.Name) }
 	}
-	if live == nil {
-		live = func() *config.Config { return cfg }
-	}
-	mode := func() string { return live().String("ai.mode") }
+	mode := liveMode(cfg, live)
 	if name == ollama.Name {
 		model := cfg.String(base + "model")
 		p := ollama.New(ollama.Options{URL: cfg.String(base + "url"), Model: model, APIKey: key, Mode: mode, Logf: logf})
@@ -94,4 +95,53 @@ func aiIsLocal(cfg *config.Config) bool {
 		return false
 	}
 	return llmnet.LocalOnly(cfg.String("ai.mode")) || llmnet.URLIsLocal(httpProviderURL(cfg, name))
+}
+
+// liveMode returns the ai.mode as it is now: from live when set (after
+// reloads), otherwise from cfg.
+func liveMode(cfg *config.Config, live func() *config.Config) func() string {
+	if live == nil {
+		return func() string { return cfg.String("ai.mode") }
+	}
+	return func() string { return live().String("ai.mode") }
+}
+
+// cloudOnly wraps a provider that always sends to a server elsewhere
+// (Claude, Gemini) so that it refuses every request, before anything is
+// sent, while ai.mode keeps AI requests on this computer and the local
+// network (ADR-0082). The mode is read for every request, so going offline
+// takes effect at once. Warm does nothing then either, as it would open a
+// connection to the cloud.
+func cloudOnly(p llm.Provider, name string, mode func() string) llm.Provider {
+	return &cloudProvider{Provider: p, name: name, mode: mode}
+}
+
+type cloudProvider struct {
+	llm.Provider
+	name string
+	mode func() string
+}
+
+// refused is the error for a request while ai.mode is local-only, or nil.
+func (c *cloudProvider) refused() error {
+	if m := c.mode(); llmnet.LocalOnly(m) {
+		return fmt.Errorf("ai.mode is %s, and %s sends requests to the cloud (set ai.mode = \"cloud\", or ai.provider to a local one such as ollama)", m, c.name)
+	}
+	return nil
+}
+
+func (c *cloudProvider) Chat(ctx context.Context, req llm.Request) (llm.Stream, error) {
+	if err := c.refused(); err != nil {
+		return nil, err
+	}
+	return c.Provider.Chat(ctx, req)
+}
+
+func (c *cloudProvider) Warm(ctx context.Context) {
+	if c.refused() != nil {
+		return
+	}
+	if w, ok := c.Provider.(interface{ Warm(context.Context) }); ok {
+		w.Warm(ctx)
+	}
 }

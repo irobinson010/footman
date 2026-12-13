@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -485,5 +486,56 @@ func TestPresets(t *testing.T) {
 	_, err := openai.New(openai.Options{Name: "vllm"}).Chat(context.Background(), ask("Hi"))
 	if err == nil || !strings.Contains(err.Error(), "set ai.providers.vllm.model") {
 		t.Errorf("no model: %v", err)
+	}
+}
+
+// Reasoning written inline in <think> tags is never spoken.
+func TestThinkingIsNotSpoken(t *testing.T) {
+	f := newServer(t, reply{body: "data: {\"choices\":[{\"delta\":{\"content\":\"<think>\"}}]}\n\n" +
+		"data: {\"choices\":[{\"delta\":{\"content\":\"Plan the answer.</think>\\n\\nIt is \"}}]}\n\n" +
+		"data: {\"choices\":[{\"delta\":{\"content\":\"noon.\"},\"finish_reason\":\"stop\"}]}\n\n" +
+		"data: [DONE]\n\n"})
+	r := collect(t, provider(f, openai.Options{}), ask("Time?"))
+	if r.Message.Text != "It is noon." {
+		t.Errorf("text = %q", r.Message.Text)
+	}
+}
+
+// A failed stream stays failed, and a server's error text never carries the
+// key.
+func TestStreamErrorIsStickyAndKeyless(t *testing.T) {
+	const key = "sk-secret-123"
+	f := newServer(t, reply{body: "data: {\"error\":{\"message\":\"bad key sk-secret-123\"}}\n\n" +
+		"data: {\"choices\":[{\"delta\":{\"content\":\"more\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"})
+	p := provider(f, openai.Options{APIKey: func(context.Context) (string, error) { return key, nil }})
+	s, err := p.Chat(context.Background(), ask("Hi"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s.Close() }()
+	_, first := s.Recv()
+	if first == nil || strings.Contains(first.Error(), key) {
+		t.Fatalf("first error = %v", first)
+	}
+	if _, err := s.Recv(); err == nil || err.Error() != first.Error() {
+		t.Errorf("after an error, Recv = %v", err)
+	}
+}
+
+// A redirect is not followed: the body and key stay with the configured
+// server.
+func TestRedirectIsNotFollowed(t *testing.T) {
+	var hits atomic.Int32
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { hits.Add(1) }))
+	defer other.Close()
+	f := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, other.URL+"/v1/chat/completions", http.StatusTemporaryRedirect)
+	}))
+	defer f.Close()
+	p := openai.New(openai.Options{Name: "lmstudio", URL: f.URL + "/v1", Model: "m",
+		APIKey: func(context.Context) (string, error) { return "sk-x", nil }})
+	_, err := p.Chat(context.Background(), ask("Hi"))
+	if err == nil || !strings.Contains(err.Error(), "redirect") || hits.Load() != 0 {
+		t.Errorf("err = %v, hits = %d", err, hits.Load())
 	}
 }

@@ -236,3 +236,28 @@ func TestKeyCache(t *testing.T) {
 		t.Errorf("no resolver: %q, %v", got, err)
 	}
 }
+
+func TestThinkFilter(t *testing.T) {
+	for _, tc := range []struct {
+		pieces []string
+		want   string
+	}{
+		{[]string{"Hello", " there"}, "Hello there"},
+		{[]string{"<think>a</think>Hi"}, "Hi"},
+		{[]string{"\n<th", "ink>x", "y</thi", "nk>\n", "Done"}, "Done"},
+		{[]string{"<thi"}, "<thi"},            // only looked like a tag
+		{[]string{"<think>never closed"}, ""}, // unfinished reasoning
+		{[]string{"Say <think> literally"}, "Say <think> literally"},
+		{[]string{"<b>bold</b>"}, "<b>bold</b>"},
+	} {
+		var f ThinkFilter
+		var got strings.Builder
+		for _, p := range tc.pieces {
+			got.WriteString(f.Feed(p))
+		}
+		got.WriteString(f.Flush())
+		if got.String() != tc.want {
+			t.Errorf("%q: got %q, want %q", tc.pieces, got.String(), tc.want)
+		}
+	}
+}

@@ -712,6 +712,12 @@ func wire(cfg *config.Config, o daemonOptions, wakeWords []string, logf func(str
 	if cfg.String("ai.provider") == gemini.Name && (!devFakes || impl["llm"] != fakeName) {
 		d.LLM, impl["llm"] = newGemini(cfg, d.Platform), gemini.Name
 	}
+	// Every real provider that is not one of the local-capable HTTP ones
+	// sends to the cloud, so ai.mode offline and local-first refuse it
+	// (ADR-0082); the HTTP ones check each connection themselves.
+	if n := impl["llm"]; n != fakeName && !isHTTPProvider(n) {
+		d.LLM = cloudOnly(d.LLM, n, liveMode(cfg, o.liveConfig))
+	}
 	if d.Worker, impl["worker"], err = pick(jobs.Workers, name(cfg.String("jobs.worker")), nil, devFakes); err != nil {
 		return d, nil, rl, nil, err
 	}

@@ -208,7 +208,7 @@ func (p *Provider) Chat(ctx context.Context, req llm.Request) (llm.Stream, error
 		}, key, errorMessage)
 		if err == nil {
 			return &stream{body: resp.Body, lines: llmnet.NewLines(resp.Body), cancel: cancel, ctx: ctx, name: p.o.Name,
-				timeout: p.o.Timeout, calls: map[int]*toolBlock{}}, nil
+				key: key, timeout: p.o.Timeout, calls: map[int]*toolBlock{}}, nil
 		}
 		var se *llmnet.StatusError
 		if errors.As(err, &se) {
@@ -500,7 +500,10 @@ type stream struct {
 	cancel  context.CancelFunc
 	ctx     context.Context
 	name    string
+	key     string // removed from a server's error text
 	timeout time.Duration
+	think   llmnet.ThinkFilter
+	err     error // the first failure, returned from then on
 
 	calls    map[int]*toolBlock // by the index the server gives
 	order    []*toolBlock       // in the order they started
@@ -512,7 +515,20 @@ type stream struct {
 	closed   sync.Once
 }
 
+// Recv implements llm.Stream. A failure is final: every later call returns
+// it again.
 func (s *stream) Recv() (llm.Event, error) {
+	if s.err != nil {
+		return llm.Event{}, s.err
+	}
+	e, err := s.recv()
+	if err != nil && !errors.Is(err, io.EOF) {
+		s.err = err
+	}
+	return e, err
+}
+
+func (s *stream) recv() (llm.Event, error) {
 	for {
 		if len(s.pending) > 0 {
 			e := s.pending[0]
@@ -573,7 +589,7 @@ func (s *stream) handle(data []byte) error {
 		return fmt.Errorf("%s: bad event: %w", s.name, err)
 	}
 	if len(c.Error) > 0 && string(c.Error) != "null" {
-		return fmt.Errorf("%s: %s", s.name, llmnet.Clean(errorMessage(append(append([]byte(`{"error":`), c.Error...), '}')), ""))
+		return fmt.Errorf("%s: %s", s.name, llmnet.Clean(errorMessage(append(append([]byte(`{"error":`), c.Error...), '}')), s.key))
 	}
 	if u := c.Usage; u != nil {
 		cached := 0
@@ -583,7 +599,7 @@ func (s *stream) handle(data []byte) error {
 		s.usage = llm.Usage{InputTokens: u.PromptTokens - cached, CacheReadTokens: cached, OutputTokens: u.CompletionTokens}
 	}
 	for _, ch := range c.Choices {
-		if t := ch.Delta.Content; t != "" {
+		if t := s.think.Feed(ch.Delta.Content); t != "" {
 			s.pending = append(s.pending, llm.Event{Kind: llm.TextDelta, Text: t})
 		}
 		for _, tc := range ch.Delta.ToolCalls {
@@ -668,6 +684,9 @@ func args(s string) json.RawMessage {
 
 // end queues the Done event.
 func (s *stream) end() {
+	if t := s.think.Flush(); t != "" {
+		s.pending = append(s.pending, llm.Event{Kind: llm.TextDelta, Text: t})
+	}
 	s.flushCalls()
 	if s.stop == "" {
 		s.stop = llm.StopEnd

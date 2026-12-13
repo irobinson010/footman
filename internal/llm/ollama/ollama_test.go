@@ -370,6 +370,47 @@ func TestWarmLoadsTheModelOnce(t *testing.T) {
 	if path != "POST /api/chat" || !ok || len(msgs) != 0 || b["stream"] != false || b["model"] != ollama.DefaultModel {
 		t.Errorf("warm-up %s %v", path, b)
 	}
+	// The same context window as a chat, or Ollama loads the model again.
+	if opts, _ := b["options"].(map[string]any); opts["num_ctx"] != float64(8192) {
+		t.Errorf("warm-up options = %v", b["options"])
+	}
+}
+
+// Reasoning written inline in <think> tags is never spoken.
+func TestThinkingIsNotSpoken(t *testing.T) {
+	f := newServer(t, reply{body: `{"message":{"role":"assistant","content":"<thi"}}
+{"message":{"role":"assistant","content":"nk>The user greets"}}
+{"message":{"role":"assistant","content":" me.</th"}}
+{"message":{"role":"assistant","content":"ink>\n\nHello"}}
+{"message":{"role":"assistant","content":"!"},"done":true,"done_reason":"stop"}
+`})
+	r := collect(t, ollama.New(ollama.Options{URL: f.URL}), ask("Hi"))
+	if r.Message.Text != "Hello!" {
+		t.Errorf("text = %q", r.Message.Text)
+	}
+}
+
+// A failed stream stays failed.
+func TestStreamErrorIsSticky(t *testing.T) {
+	f := newServer(t, reply{body: fixture(t, "midstream_error.ndjson")})
+	s, err := ollama.New(ollama.Options{URL: f.URL}).Chat(context.Background(), ask("Hi"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s.Close() }()
+	var first error
+	for range 10 {
+		if _, err := s.Recv(); err != nil {
+			first = err
+			break
+		}
+	}
+	if first == nil || errors.Is(first, io.EOF) {
+		t.Fatalf("first error = %v", first)
+	}
+	if _, err := s.Recv(); err == nil || err.Error() != first.Error() {
+		t.Errorf("after an error, Recv = %v", err)
+	}
 }
 
 func TestCapabilities(t *testing.T) {
