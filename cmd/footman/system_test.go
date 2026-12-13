@@ -22,6 +22,11 @@ func TestSystemContextFollowsPolicy(t *testing.T) {
 		{"cloud other items only", "[context]\ncloud = [\"clipboard\"]\n", false},
 		{"local off does not matter to claude", "[context]\nlocal = []\n", true},
 		{"local provider follows local", "[ai]\nprovider = \"ollama\"\n[context]\nlocal = []\ncloud = [\"system\"]\n", false},
+		{"lm studio on this computer follows local", "[ai]\nprovider = \"lmstudio\"\n[context]\nlocal = []\ncloud = [\"system\"]\n", false},
+		{"openai follows cloud", "[ai]\nprovider = \"openai\"\n[context]\nlocal = []\ncloud = [\"system\"]\n", true},
+		{"ollama found by name follows cloud", "[ai]\nprovider = \"ollama\"\n[ai.providers.ollama]\nurl = \"http://gpu-box.lan:11434\"\n[context]\nlocal = []\ncloud = [\"system\"]\n", true},
+		{"ollama by name is local when offline", "[ai]\nmode = \"offline\"\nprovider = \"ollama\"\n[ai.providers.ollama]\nurl = \"http://gpu-box.lan:11434\"\n[context]\nlocal = []\ncloud = [\"system\"]\n", false},
+		{"claude is never local", "[ai]\nmode = \"offline\"\n[context]\nlocal = []\n", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg, err := config.Parse([]byte(tc.toml))

@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"slices"
 	"time"
 
 	"github.com/irobinson010/footman/internal/config"
@@ -14,15 +13,11 @@ import (
 // facts once at start and gives the pipeline their prompt block while the
 // AI's context policy allows it, following config reloads.
 
-// localProviders are the AI providers that run on this computer, whose
-// requests follow context.local; every other provider follows
-// context.cloud.
-var localProviders = []string{"ollama"}
-
 // aiContextKey is the context policy that applies to the configured AI
-// provider: context.local for a local one, otherwise context.cloud.
+// provider: context.local for a local one (see aiIsLocal), otherwise
+// context.cloud.
 func aiContextKey(cfg *config.Config) string {
-	if slices.Contains(localProviders, cfg.String("ai.provider")) {
+	if aiIsLocal(cfg) {
 		return "context.local"
 	}
 	return "context.cloud"

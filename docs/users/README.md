@@ -150,6 +150,24 @@ Details: [ADR-0046](../adr/0046-hands-free-accessibility-layer.md), [ADR-0061](.
 
 Say "Alfred, open my budget spreadsheet", "open the last PDF I downloaded", "open notes dot text", "show recent files", "find the file called invoice" or "open the Downloads folder". One match opens in your default app; with several, Footman reads a numbered list ("budget.ods in Documents") and you say "the second one" or "cancel". Kind words narrow the search: spreadsheet, document, text file, PDF, presentation, picture, video, song. Footman looks in Documents, Downloads, Desktop, Pictures, Music and Videos (add more in `files.extra_roots`, skip folders with `files.exclude`), never in hidden folders or other drives, and stops at `files.search_timeout`. It uses KDE's Baloo index when you have it. It only opens: it never reads, changes, moves or deletes a file, and it refuses programs and scripts. File names stay out of Footman's log, and the AI sees names only, never folders or contents. Details: [ADR-0067](../adr/0067-files-by-voice.md).
 
+## Local models and other AI providers
+
+Besides Claude, Footman can use **Ollama** (`ai.provider = "ollama"`) and any server that speaks OpenAI's chat API: **OpenAI** (`"openai"`), **OpenRouter** (`"openrouter"`), **LM Studio** (`"lmstudio"`), **llama.cpp**'s `llama-server` (`"llamacpp"`) and **vLLM** (`"vllm"`). Each has its own section with its usual address already filled in; set `model`, and `url` when the server is elsewhere:
+
+```toml
+[ai]
+provider = "ollama"
+mode = "offline"                 # nothing in the AI path leaves this computer and your network
+
+[ai.providers.ollama]
+url = "http://localhost:11434"
+model = "llama3.2"               # pick a model that can use tools, or Footman can only talk
+```
+
+OpenAI and OpenRouter need a key: store it with `footman setup` and set `api_key = "keychain:openai"` (or `keychain:openrouter`). Local servers need none. The settings page lists each provider's settings under **ai**.
+
+With `ai.mode = "offline"` or `"local-first"`, requests go only to this computer and your local network (private addresses such as `192.168.x.x`); anything else is refused before it is sent, and the log says why. A model that cannot use tools still answers, but cannot act for you; the log names it. If Ollama runs on another machine, give its IP address (`http://192.168.1.20:11434`) rather than a name, or use offline mode, so that what the AI may see follows `context.local`. Details: [ADR-0082](../adr/0082-ollama-and-openai-compatible-providers.md).
+
 ## Web answers with a local model
 
 With Claude, "Alfred, what's the weather today?" is answered from Claude's own web search (`ai.web_search`, on by default). Ollama and other local models cannot search the web, so they say they have no web access. Install the web search plugin to give them answers too: `footman plugin install websearch`. It searches through a SearXNG server you run yourself (private, no key) or the Brave Search API (one key, nothing to run), and the assistant answers in a sentence or two and says which site it found it on. It may also read one public page from the results; it never reads pages on your computer or your network. While Claude's own search is on, the plugin is not used. Setup and privacy: [plugins/websearch/README.md](../../plugins/websearch/README.md). Details: [ADR-0078](../adr/0078-web-search-plugin.md).

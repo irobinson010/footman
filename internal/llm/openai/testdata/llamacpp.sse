@@ -1,0 +1,6 @@
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"role":"assistant","content":null}}],"created":1765600020,"id":"chatcmpl-x9","model":"default","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"It is ten past four."}}],"created":1765600020,"id":"chatcmpl-x9","model":"default","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":"length","index":0,"delta":{}}],"created":1765600020,"id":"chatcmpl-x9","model":"default","object":"chat.completion.chunk","usage":{"completion_tokens":7,"prompt_tokens":311,"total_tokens":318},"timings":{"prompt_n":311,"predicted_n":7}}
+

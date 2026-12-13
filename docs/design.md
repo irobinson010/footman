@@ -301,6 +301,7 @@ Diagrams go in `docs/diagrams/`, with PDF exports committed (tool *TBD*).
 ## 18. Privacy, providers, and memory
 
 - **Offline mode** is fully supported: Ollama plus local speech. A **local-first** mode is also supported, where it stays local unless you explicitly ask it to use the cloud ("ask the cloud model…").
+- **Built: Ollama and the OpenAI-compatible providers (ADR-0082).** `ollama` (native `/api/chat`) and `openai`, `openrouter`, `lmstudio`, `llamacpp`, `vllm` (Chat Completions), streaming, with tools and usage. In `offline` and `local-first` (`ai.mode`) the dialer refuses any address that is not loopback or private, after DNS and with no proxy; local-first is as strict as offline until "ask the cloud model…" is built.
 - **Context sharing** (window title, clipboard, selection, and `screen`: text and element names read through the accessibility layer, ADR-0046) is off by default and enabled per item. The exception is **`system`**: coarse facts about the machine (OS, desktop, hardware, locale, time zone) and the current time, on by default so answers fit this computer; no names, paths or content ([ADR-0043](adr/0043-system-context-and-status-tool.md)). The AI can also look at what the machine is doing now with the read-only `system_status` tool (process names only, never command lines). There are two separate policies: what the **local** AI may see (can be "everything") and what **cloud** AI providers may see (a specific allow list).
 - **Short-term conversation memory** (the last few exchanges, ten minutes, RAM only, never saved or logged) is on by default and is separate from the opt-in memory below (ADR-0052). "Start over" clears it.
 - **The notification inbox** (ADR-0054) is off by default. Once on, the last 50 notifications other apps posted are held in RAM for 12 hours, never saved or logged (only counts are), and forgotten when it is turned off.
@@ -724,6 +725,8 @@ effort = "low"                   # how hard the model thinks before answering: l
 [ai.providers.ollama]
 url = "http://localhost:11434"
 model = "llama3.2"
+[ai.providers.lmstudio]           # also openai, openrouter, llamacpp, vllm: OpenAI-compatible servers (ADR-0082)
+model = "qwen3-8b"               # url defaults to http://localhost:1234/v1
 [ai.budget.claude]
 monthly_usd = 10
 warn_at = 0.8
@@ -833,6 +836,7 @@ Anything that enters the AI's context from outside (web pages, messages, emails,
 - **Sandbox (Linux: bubblewrap, ADR-0080).** File access is limited to the manifest's paths plus the plugin's own folders. Network is on or off. Per-host filtering through a local proxy comes later. `plugin_host.sandbox` (`auto`, `always`, `never`) and the per-plugin `plugin_host.unsandboxed` are security-sensitive: loosening them needs a click.
 - **Plugins never see the user's secrets** except the ones in their own config, injected at start.
 - **The owner's policy per plugin** (`[plugins.<id>.permissions]`, ADR-0081) can trust one plugin more or less than the rest, at each level. It replaces only the policy step of the gate: a voice that is not the owner's is limited before it (Who is speaking), and the untrusted content rule, the question an unapproved plugin's tools always ask and click-only Destructive apply after it. A plugin never sees the table and cannot declare it.
+- **`ai.mode` is enforced where the bytes leave.** In `offline` and `local-first`, the Ollama and OpenAI-compatible providers connect only to loopback and private addresses, checked by the dialer on the resolved address, with no proxy; the mode is read for every request (ADR-0082).
 - **A plugin that fetches a URL the AI chose guards against request forgery itself**, since the sandbox cannot filter hosts: the web search plugin checks the address at connect time, after DNS and for every redirect, and refuses loopback, private, link-local, VPN and reserved ranges (ADR-0078).
 - **Worker agents** (Claude Code, Codex) run in a git worktree with restricted permission settings that Footman passes in.
 

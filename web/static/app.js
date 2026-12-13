@@ -808,8 +808,15 @@
       hint.push('one per line');
       read = () => input.value.split('\n').map((x) => x.trim()).filter(Boolean);
     } else {
-      input = h('input', { type: 'text', id, autocomplete: 'off', spellcheck: 'false', value: e.value === undefined || e.value === null ? '' : String(e.value) });
-      read = () => input.value;
+      const text = h('input', { type: 'text', id, autocomplete: 'off', spellcheck: 'false', value: e.value === undefined || e.value === null ? '' : String(e.value) });
+      read = () => text.value;
+      input = text;
+      if (e.choices && e.choices.length) {
+        // Suggestions (the providers for ai.provider), not a limit.
+        text.setAttribute('list', id + '-choices');
+        input = h('div', null, text, h('datalist', { id: id + '-choices' }, e.choices.map((c) => h('option', { value: c }))));
+        hint.push('for example ' + e.choices.join(', '));
+      }
     }
     const save = h('button', { type: 'button', disabled: true }, 'Save');
     const changed = () => { save.disabled = false; say(''); };
@@ -852,10 +859,21 @@
     const sections = h('div');
     for (const [g, list] of groups) {
       const open = h('details', null, h('summary', null, h('b', null, g), ' ', h('span', { class: 'muted small' }, list.length + (list.length === 1 ? ' setting' : ' settings'))));
+      // Rows of a section of wildcard keys (ai.providers.<name>.*) go in a
+      // box per name, closed, so each provider's settings are together.
+      const sub = new Map();
       for (const e of list) {
         const row = settingRow(e);
-        rows.push({ row, text: (e.path + ' ' + e.description).toLowerCase(), group: open });
-        open.appendChild(row);
+        const sec = e.pattern && e.pattern.includes('.*.') ? e.pattern.split('.*.')[0] : null;
+        const name = sec ? sec + '.' + e.path.slice(sec.length + 1).split('.')[0] : null;
+        if (name && !sub.has(name)) {
+          const box = h('details', { class: 'sub' }, h('summary', null, h('code', null, name)));
+          sub.set(name, box);
+          open.appendChild(box);
+        }
+        const box = name ? sub.get(name) : null;
+        rows.push({ row, text: (e.path + ' ' + e.description).toLowerCase(), group: open, box });
+        (box || open).appendChild(row);
       }
       sections.appendChild(open);
     }
@@ -867,7 +885,12 @@
         const show = q === '' || r.text.includes(q);
         r.row.hidden = !show;
         if (show) shown.set(r.group, true);
+        if (show && r.box) shown.set(r.box, true);
       }
+      sections.querySelectorAll('details.sub').forEach((d) => {
+        d.hidden = !shown.has(d) && q !== '';
+        if (q !== '') d.open = shown.has(d);
+      });
       sections.querySelectorAll(':scope > details').forEach((d) => {
         d.hidden = !shown.has(d) && q !== '';
         if (q !== '') d.open = shown.has(d);

@@ -1,0 +1,14 @@
+data: {"id":"chatcmpl-B9x1","object":"chat.completion.chunk","created":1765600000,"model":"gpt-5-mini-2025-08-07","system_fingerprint":null,"choices":[{"index":0,"delta":{"role":"assistant","content":"","refusal":null},"logprobs":null,"finish_reason":null}],"usage":null}
+
+data: {"id":"chatcmpl-B9x1","object":"chat.completion.chunk","created":1765600000,"model":"gpt-5-mini-2025-08-07","system_fingerprint":null,"choices":[{"index":0,"delta":{"content":"Very"},"logprobs":null,"finish_reason":null}],"usage":null}
+
+data: {"id":"chatcmpl-B9x1","object":"chat.completion.chunk","created":1765600000,"model":"gpt-5-mini-2025-08-07","system_fingerprint":null,"choices":[{"index":0,"delta":{"content":" good,"},"logprobs":null,"finish_reason":null}],"usage":null}
+
+data: {"id":"chatcmpl-B9x1","object":"chat.completion.chunk","created":1765600000,"model":"gpt-5-mini-2025-08-07","system_fingerprint":null,"choices":[{"index":0,"delta":{"content":" Kate."},"logprobs":null,"finish_reason":null}],"usage":null}
+
+data: {"id":"chatcmpl-B9x1","object":"chat.completion.chunk","created":1765600000,"model":"gpt-5-mini-2025-08-07","system_fingerprint":null,"choices":[{"index":0,"delta":{},"logprobs":null,"finish_reason":"stop"}],"usage":null}
+
+data: {"id":"chatcmpl-B9x1","object":"chat.completion.chunk","created":1765600000,"model":"gpt-5-mini-2025-08-07","system_fingerprint":null,"choices":[],"usage":{"prompt_tokens":1520,"completion_tokens":9,"total_tokens":1529,"prompt_tokens_details":{"cached_tokens":1280,"audio_tokens":0},"completion_tokens_details":{"reasoning_tokens":0,"audio_tokens":0}}}
+
+data: [DONE]
+

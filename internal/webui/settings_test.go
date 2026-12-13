@@ -416,3 +416,27 @@ func TestPermissionsPageYourVoice(t *testing.T) {
 		t.Errorf("unknown voice action = %d", st)
 	}
 }
+
+// Offered names (the providers) get rows before they are set, and the key
+// that picks one lists them, with the names in use, as choices.
+func TestOfferedNamesGetRows(t *testing.T) {
+	keys := config.Schema()
+	values := map[string]any{"ai.providers.myproxy.url": "http://localhost:9000/v1"}
+	list := settingEntries(keys, values, map[string][]string{"ai.providers": {"ollama", "claude"}})
+	e := findEntry(t, list, "ai.providers.ollama.model")
+	if e.Pattern != "ai.providers.*.model" || e.Value != nil {
+		t.Errorf("offered row = %+v", e)
+	}
+	if e := findEntry(t, list, "ai.providers.myproxy.url"); e.Value != "http://localhost:9000/v1" {
+		t.Errorf("set row = %+v", e)
+	}
+	if got := findEntry(t, list, "ai.provider").Choices; strings.Join(got, ",") != "claude,myproxy,ollama" {
+		t.Errorf("choices = %v", got)
+	}
+	// Without offered names nothing is added.
+	for _, e := range settingEntries(keys, values, nil) {
+		if strings.HasPrefix(e.Path, "ai.providers.ollama.") {
+			t.Errorf("row %s without an offer", e.Path)
+		}
+	}
+}

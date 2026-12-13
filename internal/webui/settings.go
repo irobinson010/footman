@@ -22,6 +22,23 @@ type SettingEntry struct {
 	// Pattern is the schema path when Path is one concrete name of a
 	// wildcard key.
 	Pattern string `json:"pattern,omitempty"`
+	// Choices are the names a key that picks a section can take (the
+	// providers for ai.provider), offered as suggestions, not a limit.
+	Choices []string `json:"choices,omitempty"`
+}
+
+// choiceKeys are the keys whose value names a section of wildcard keys:
+// ai.provider names one of ai.providers.<name>.
+var choiceKeys = map[string]string{"ai.provider": "ai.providers"}
+
+// sectionOf is the section of a wildcard path, the part before ".*."
+// ("ai.providers" for "ai.providers.*.model"), or "".
+func sectionOf(pattern string) string {
+	before, _, ok := strings.Cut(pattern, ".*.")
+	if !ok {
+		return ""
+	}
+	return before
 }
 
 // hiddenSettings are schema keys the form does not offer: the config format
@@ -29,8 +46,24 @@ type SettingEntry struct {
 var hiddenSettings = []string{"version"}
 
 // settingEntries builds the form's rows from the schema and the values.
-func settingEntries(keys []config.Key, values map[string]any) []SettingEntry {
+// names (see Options.Names) adds rows for wildcard keys that are not set
+// yet, and the choices of the keys in choiceKeys.
+func settingEntries(keys []config.Key, values map[string]any, names map[string][]string) []SettingEntry {
 	var out []SettingEntry
+	// The names in use or offered per section, for choiceKeys.
+	known := map[string][]string{}
+	for sec, list := range names {
+		known[sec] = append(known[sec], list...)
+	}
+	for p := range values {
+		for _, sec := range choiceKeys {
+			if rest, ok := strings.CutPrefix(p, sec+"."); ok {
+				if name, _, ok := strings.Cut(rest, "."); ok {
+					known[sec] = append(known[sec], name)
+				}
+			}
+		}
+	}
 	for _, k := range keys {
 		if slices.Contains(hiddenSettings, k.Path) {
 			continue
@@ -40,7 +73,11 @@ func settingEntries(keys []config.Key, values map[string]any) []SettingEntry {
 			if !ok {
 				v = k.Default
 			}
-			out = append(out, SettingEntry{Key: k, Value: v})
+			e := SettingEntry{Key: k, Value: v}
+			if sec, ok := choiceKeys[k.Path]; ok && len(known[sec]) > 0 {
+				e.Choices = slices.Compact(slices.Sorted(slices.Values(known[sec])))
+			}
+			out = append(out, e)
 			continue
 		}
 		// One row per concrete key that is set.
@@ -48,6 +85,14 @@ func settingEntries(keys []config.Key, values map[string]any) []SettingEntry {
 		for p := range values {
 			if kk, ok := config.Lookup(p); ok && kk.Path == k.Path {
 				concrete = append(concrete, p)
+			}
+		}
+		// And one per offered name, so a provider can be set up here.
+		if sec := sectionOf(k.Path); sec != "" {
+			for _, n := range names[sec] {
+				if p := strings.Replace(k.Path, ".*.", "."+n+".", 1); !slices.Contains(concrete, p) {
+					concrete = append(concrete, p)
+				}
 			}
 		}
 		sort.Strings(concrete)
@@ -82,7 +127,7 @@ func (s *Server) settingsGet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"settings":        settingEntries(keys, values),
+		"settings":        settingEntries(keys, values, s.o.Names),
 		"restart_needed":  s.restartList(),
 		"restart_enabled": s.o.Restart != nil,
 	})

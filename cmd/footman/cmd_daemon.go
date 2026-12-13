@@ -69,6 +69,10 @@ type daemonOptions struct {
 	// without platform or speech support. For development and tests only.
 	devFakes bool
 
+	// liveConfig, if set, returns the config as it is now, after reloads;
+	// run sets it for the parts wired at start that follow live settings.
+	liveConfig func() *config.Config
+
 	// webPort overrides ui.web_port; 0 uses the config (or, with fakesOnly,
 	// any free port, so a test never takes the real one).
 	webPort int
@@ -160,6 +164,7 @@ func runDaemon(ctx context.Context, o daemonOptions, logw io.Writer) (err error)
 	personas := newPersonaWiring(o.dataDir, logf)
 	current := personas.load(cfg)
 	wakeWords := personaWakeWords(personas.cat, personas.userDir, cfg)
+	o.liveConfig = cfgFile.Current
 	deps, impl, reload, sttPath, err := wire(cfg, o, wakeWords, logf)
 	if err != nil {
 		return err
@@ -699,6 +704,9 @@ func wire(cfg *config.Config, o daemonOptions, wakeWords []string, logf func(str
 	}
 	if cfg.String("ai.provider") == claude.Name && (!devFakes || impl["llm"] != fakeName) {
 		d.LLM, impl["llm"] = newClaude(cfg, d.Platform), claude.Name
+	}
+	if n := cfg.String("ai.provider"); isHTTPProvider(n) && (!devFakes || impl["llm"] != fakeName) {
+		d.LLM, impl["llm"] = newHTTPProvider(n, cfg, o.liveConfig, d.Platform, logf), n
 	}
 	if d.Worker, impl["worker"], err = pick(jobs.Workers, name(cfg.String("jobs.worker")), nil, devFakes); err != nil {
 		return d, nil, rl, nil, err

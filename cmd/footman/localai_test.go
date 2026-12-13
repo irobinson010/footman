@@ -1,0 +1,61 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/irobinson010/footman/internal/config"
+	"github.com/irobinson010/footman/internal/llm"
+	"github.com/irobinson010/footman/internal/llm/llmnet"
+	pfake "github.com/irobinson010/footman/internal/platform/fake"
+	"github.com/irobinson010/footman/internal/registry"
+)
+
+func TestHTTPProviderNames(t *testing.T) {
+	names := httpProviderNames()
+	for _, n := range []string{"ollama", "openai", "openrouter", "lmstudio", "llamacpp", "vllm"} {
+		if !slices.Contains(names, n) || !isHTTPProvider(n) {
+			t.Errorf("%s missing from %v", n, names)
+		}
+	}
+	if isHTTPProvider("claude") || !slices.Contains(aiProviderNames(), "claude") {
+		t.Error("claude")
+	}
+}
+
+// The provider is built from its section, follows ai.mode as it is now,
+// and resolves its key from the keychain only when one is configured.
+func TestNewHTTPProvider(t *testing.T) {
+	cfg, err := config.Parse([]byte("[ai]\nprovider = \"openai\"\n[ai.providers.openai]\napi_key = \"keychain:openai\"\nurl = \"http://203.0.113.9/v1\"\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	plat, err := pfake.New(registry.Map(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := plat.Secrets().Set(context.Background(), "openai", "sk-test"); err != nil {
+		t.Fatal(err)
+	}
+	live, err := config.Parse([]byte("[ai]\nmode = \"offline\"\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := newHTTPProvider("openai", cfg, func() *config.Config { return live }, plat, t.Logf)
+	if !p.Capabilities().Local {
+		t.Error("not local while offline")
+	}
+	_, err = p.Chat(context.Background(), llm.Request{Messages: []llm.Message{{Role: llm.User, Text: "Hi"}}})
+	var nl *llmnet.NotLocalError
+	if !errors.As(err, &nl) || strings.Contains(err.Error(), "sk-test") {
+		t.Errorf("error = %v", err)
+	}
+
+	o := newHTTPProvider("ollama", cfg, nil, plat, t.Logf)
+	if c := o.Capabilities(); !c.Local || !c.Tools {
+		t.Errorf("ollama caps = %+v", c)
+	}
+}
