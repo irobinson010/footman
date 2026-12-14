@@ -103,6 +103,20 @@ type Config struct {
 	Announce func(n Notice)
 	// Events is what footman/events.subscribe reads from.
 	Events EventSource
+	// Notifications reads the notification inbox (ADR-0054) for
+	// footman/notifications.list: the messages of q.Sources, newest first,
+	// and whether the inbox is on. Offered only to a plugin whose manifest
+	// names sources in [permissions].notifications (ADR-0087).
+	Notifications func(q NotificationQuery) (msgs []InboxMessage, on bool)
+	// OpenURL opens an https address in the owner's browser for
+	// footman/open_url, after the host checked it against the manifest's
+	// [permissions].open_urls (ADR-0087).
+	OpenURL func(ctx context.Context, plugin, url string) error
+	// SetSecret stores a plugin's own secret (footman/secrets.set): in the
+	// keychain as plugin.<id>.<key>, with the config file's reference and the
+	// install record kept in step. Only keys the manifest declares as
+	// secrets nobody is asked for reach it (ADR-0087).
+	SetSecret func(ctx context.Context, plugin, key, value string) error
 	// Now is the clock (tests).
 	Now func() time.Time
 

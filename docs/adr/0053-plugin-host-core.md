@@ -57,6 +57,7 @@ The owner wants a Teams plugin later. The shape this host leaves for it:
 - **Microsoft Graph with device-code sign-in.** The plugin makes the HTTP calls itself, with `network = ["graph.microsoft.com", "login.microsoftonline.com"]`. The sign-in prompt (URL and code) is shown or spoken with `footman/notify`; consent steps use `footman/confirm`. Tokens are `type = "secret"` config keys in the OS keychain, with a core-mediated `footman/secrets.set` that can write only the plugin's own keys, so a sandboxed plugin needs no keychain access and never sees another secret.
 - **Notifications** (new message while idle) use `footman/notify`, and `footman/events.subscribe` with the `events` permission.
 None of these methods exist yet; #132 builds `confirm`, `notify`, `job` and `events`, and the desktop and secrets methods get their own decisions when the Teams plugin is designed.
+*(ADR-0087 builds the notifications and Graph routes, with `footman/notifications.list`, `footman/open_url` and `footman/secrets.set`; the desktop and accessibility methods are still to come.)*
 
 ## Consequences
 - A plugin author can write an MCP server in any language, point `dev_dir` at it, and talk to it by voice, with a click before every call.

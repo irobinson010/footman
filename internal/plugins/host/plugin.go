@@ -42,7 +42,11 @@ type Plugin struct {
 	dir      string // the plugin's own folder
 	dataDir  string // its private data folder
 	depsDir  string // programs it requires, put in front of its PATH
-	extraEnv []string
+	envMu    sync.Mutex
+	extraEnv []string // guarded by envMu once loaded
+	// acting counts the plugin's own tool calls at Act or above that are
+	// running (footman/open_url, ADR-0087).
+	acting   atomic.Int32
 	cache    string // where its tool list is cached
 	manBytes []byte
 	idle     time.Duration
@@ -132,11 +136,22 @@ func (p *Plugin) program() (exe string, fingerprint string, err error) {
 // env is the plugin's whole environment (see Environment): the plugin's own
 // config comes last, as FOOTMAN_CONFIG_<KEY> (ADR-0056).
 func (p *Plugin) env() []string {
+	p.envMu.Lock()
 	extra := append(slices.Clone(p.h.cfg.ExtraEnv), p.extraEnv...)
+	p.envMu.Unlock()
 	return Environment(EnvInput{
 		ID: p.ID(), Dir: p.dir, DataDir: p.dataDir, DepsDir: p.depsDir,
 		CoreVersion: p.h.cfg.CoreVersion, Extra: extra,
 	})
+}
+
+// setEnv replaces (or adds) one variable of the plugin's own config, so the
+// next start of its process gets it (footman/secrets.set).
+func (p *Plugin) setEnv(name, value string) {
+	p.envMu.Lock()
+	defer p.envMu.Unlock()
+	out := slices.DeleteFunc(slices.Clone(p.extraEnv), func(e string) bool { return strings.HasPrefix(e, name+"=") })
+	p.extraEnv = append(out, name+"="+value)
 }
 
 // sandboxTarget describes the plugin's process to the sandbox, with every
@@ -551,6 +566,12 @@ func (p *Plugin) onRequest(pr *proc, method string, params json.RawMessage) (any
 		return p.handleNotify(params)
 	case MethodEvents:
 		return p.handleEvents(pr, params)
+	case MethodNotifications:
+		return p.handleNotifications(params)
+	case MethodOpenURL:
+		return p.handleOpenURL(p.ctx, params)
+	case MethodSecretsSet:
+		return p.handleSecretsSet(p.ctx, params)
 	}
 	if strings.HasPrefix(method, "footman/") {
 		return nil, &rpcError{Code: codeMethodNotFound, Message: "this Footman does not offer " + method}

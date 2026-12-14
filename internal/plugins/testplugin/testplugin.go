@@ -116,6 +116,7 @@ var Tools = []ToolDef{
 	{"subscribe", "Calls footman/events.subscribe with events and reports the answer.", schema(`"events":{"type":"array","items":{"type":"string"}}`), nil},
 	{"events", "Lists the footman/event notifications received so far.", schema(``), nil},
 	{"extensions", "Lists the footman extensions the core announced in initialize.", schema(``), nil},
+	{"core", "Calls the footman/* method named method with params and reports the answer.", schema(`"method":{"type":"string"},"params":{"type":"object"}`), nil},
 }
 
 func schema(props string) json.RawMessage {
@@ -355,6 +356,9 @@ func (s *server) call(req request) {
 		Title       string   `json:"title"`
 		Speak       bool     `json:"speak"`
 		Events      []string `json:"events"`
+
+		Method string          `json:"method"`
+		Params json.RawMessage `json:"params"`
 	}
 	_ = json.Unmarshal(p.Arguments, &args)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -433,6 +437,8 @@ func (s *server) call(req request) {
 		ev := strings.Join(s.events, ";")
 		s.mu.Unlock()
 		ok(text(ev))
+	case "core":
+		ok(text(describe(s.toCore(args.Method, args.Params))))
 	case "extensions":
 		s.mu.Lock()
 		ex := strings.Join(s.extensions, ",")

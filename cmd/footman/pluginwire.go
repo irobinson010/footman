@@ -7,6 +7,7 @@ import (
 
 	"github.com/irobinson010/footman/internal/bus"
 	"github.com/irobinson010/footman/internal/core"
+	"github.com/irobinson010/footman/internal/inbox"
 	"github.com/irobinson010/footman/internal/plugins/host"
 )
 
@@ -69,5 +70,27 @@ func (e pluginEvents) Subscribe(name string, send func(json.RawMessage)) func() 
 func logRejected(logf func(string, ...any), rejected []core.PhraseRejected) {
 	for _, r := range rejected {
 		logf("plugins: %s", fmt.Sprint(r))
+	}
+}
+
+// inboxReader is the part of the pipeline footman/notifications.list reads.
+type inboxReader interface {
+	InboxFor(sources []string, unreadOnly bool, limit int, markRead bool) ([]inbox.Message, bool)
+}
+
+// pluginInbox is host.Config.Notifications over the pipeline's notification
+// inbox (ADR-0054, ADR-0087). Before the pipeline exists the inbox is off.
+func pluginInbox(get func() inboxReader) func(host.NotificationQuery) ([]host.InboxMessage, bool) {
+	return func(q host.NotificationQuery) ([]host.InboxMessage, bool) {
+		r := get()
+		if r == nil {
+			return nil, false
+		}
+		msgs, on := r.InboxFor(q.Sources, q.UnreadOnly, q.Limit, q.MarkRead)
+		out := make([]host.InboxMessage, 0, len(msgs))
+		for _, m := range msgs {
+			out = append(out, host.InboxMessage{ID: m.ID, Source: m.Source, App: m.App, Sender: m.Sender, Text: m.Text, At: m.At, Read: m.Read})
+		}
+		return out, on
 	}
 }

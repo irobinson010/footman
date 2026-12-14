@@ -58,6 +58,15 @@ func Describe(man *manifest.Manifest, goos, goarch string) []string {
 	if man.Permissions.Events {
 		add("  - It can listen to what Footman is doing.")
 	}
+	if n := man.Permissions.Notifications; len(n) > 0 {
+		add("  - It can read the notifications Footman keeps from %s, text included, while message announcements are on.", strings.Join(n, ", "))
+	}
+	if h := man.Permissions.OpenURLs; len(h) > 0 {
+		add("  - It can open pages on %s in your browser, only while one of its tools that changes things is running.", strings.Join(h, ", "))
+	}
+	if keys := man.PluginKeptKeys(); len(keys) > 0 {
+		add("  - It keeps its own sign-in (%s) in your keychain, and can renew it there.", strings.Join(keys, ", "))
+	}
 	if man.Permissions.Sandbox == "never" {
 		add("  - It asks to run outside Footman's sandbox, with your full rights. Footman runs it only once you add it to plugin_host.unsandboxed.")
 	}

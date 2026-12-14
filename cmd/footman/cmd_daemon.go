@@ -263,6 +263,19 @@ func runDaemon(ctx context.Context, o daemonOptions, logw io.Writer) (err error)
 		}, showNotice),
 		Events: pluginEvents{b: b},
 		Notify: func(text string) { showNotice("Footman", text) },
+		// ADR-0087: the notification inbox for a plugin whose manifest names
+		// its sources, a page opened during one of its Act calls on a host
+		// its manifest names, and the secrets it keeps itself.
+		Notifications: pluginInbox(func() inboxReader {
+			if p := pipeline.Load(); p != nil {
+				return p
+			}
+			return nil
+		}),
+		OpenURL: func(ctx context.Context, _ string, u string) error {
+			return deps.Platform.Launcher().OpenURL(ctx, u)
+		},
+		SetSecret: plugininstall.SecretKeeper(plugininstall.Store{ConfigPath: o.configPath, Secrets: deps.Platform.Secrets()}, pluginState, o.dataDir),
 	})
 	if err != nil {
 		return err

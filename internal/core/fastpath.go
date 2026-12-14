@@ -95,11 +95,15 @@ func OpenRule(sites map[string]string) FastRule {
 }
 
 // referenceWords make "open ..." about something said earlier, not an app:
-// "open those links", "open the first two", "open it".
+// "open those links", "open the first two", "open it". A meeting is not an
+// app either.
 var referenceWords = []string{
 	"link", "links", "page", "pages", "site", "sites", "website", "websites",
 	"source", "sources", "result", "results", "article", "articles",
 	"those", "these", "them", "that", "it", "first", "second", "third", "fourth", "fifth", "last",
+	// "open my next meeting" is a calendar's or a Teams plugin's to answer,
+	// never an app's name (ADR-0087).
+	"meeting", "meetings",
 }
 
 // refersToEarlier reports whether target points back at an earlier answer.

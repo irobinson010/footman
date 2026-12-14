@@ -19,7 +19,7 @@ func TestOpenThoseLinksGoesToTheAI(t *testing.T) {
 	if n := len(r.ai.Requests()); n != 1 {
 		t.Errorf("%d AI requests, want 1", n)
 	}
-	for _, text := range []string{"open it", "open the first two links", "open the second one", "launch them"} {
+	for _, text := range []string{"open it", "open the first two links", "open the second one", "launch them", "open my next meeting", "open my next teams meeting"} {
 		if _, ok := core.OpenRule(nil).Match(text); ok {
 			t.Errorf("fast path took %q", text)
 		}

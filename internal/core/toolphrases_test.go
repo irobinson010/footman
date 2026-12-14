@@ -100,7 +100,7 @@ func TestToolPhrasesNeverShadowBuiltIns(t *testing.T) {
 // messages").
 func TestFirstPartyPluginPhrasesRegister(t *testing.T) {
 	builtin := append([]core.FastRule{core.SettingsRule(nil)}, core.DefaultFastRules(nil)...)
-	for _, id := range []string{"signal", "email", "claude-sessions", "calendar"} {
+	for _, id := range []string{"signal", "email", "claude-sessions", "calendar", "teams"} {
 		man, _, err := manifest.Load("../../plugins/" + id)
 		if err != nil {
 			t.Fatal(err)

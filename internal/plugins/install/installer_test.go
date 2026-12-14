@@ -51,6 +51,9 @@ type worldOpts struct {
 	noRequires  bool
 	noSetup     bool
 	toolPath    bool // the required program is already on the user's PATH
+	// keeps adds a secret the plugin keeps itself (a refresh token,
+	// ADR-0087), which the fake setup step then leaves for the installer.
+	keeps bool
 }
 
 func newWorld(t *testing.T, o worldOpts) *world {
@@ -118,6 +121,9 @@ format = "binary"
 			code = "unless:" + o.setupUnless
 		}
 		manifestText += fmt.Sprintf("\n[setup]\ncommand = [\"./bin/plug\", %q, %q, %q]\ndescription = \"links your account\"\n", fakeSetupFlag, w.setupTo, code)
+	}
+	if o.keeps {
+		manifestText += "\n[config.refresh_token]\ntype = \"secret\"\ndescription = \"Kept by the plugin after you sign in\"\n"
 	}
 	w.setupUnless = o.setupUnless
 	w.write("footman.toml", manifestText)
@@ -969,5 +975,91 @@ func TestDirVerifierChecksTheFolderItIsGiven(t *testing.T) {
 	}
 	if err := verify("mail", dev, man); err == nil || !strings.Contains(err.Error(), "program changed") {
 		t.Errorf("a different program verified: %v", err)
+	}
+}
+
+// A setup step that signs in leaves the refresh token in the file the
+// installer names; the installer stores it like a typed secret and deletes
+// the file. A key the owner is asked for is not taken from the step
+// (ADR-0087).
+func TestSetupStepSecretsAreKept(t *testing.T) {
+	w := newWorld(t, worldOpts{keeps: true})
+	if _, err := w.install("y\nmail.example.com\nhunter2\nok\n", Options{}); err != nil {
+		t.Fatalf("install: %v\n%s", err, w.out)
+	}
+	mustContain(t, w.out.String(), "keeps its own sign-in (refresh_token) in your keychain", `Not stored: "token"`)
+	ctx := context.Background()
+	if v, err := w.ins.Secrets.Get(ctx, "plugin.mail.refresh_token"); err != nil || v != "0.rt-from-setup" {
+		t.Errorf("keychain refresh_token = %q, %v", v, err)
+	}
+	if v, err := w.ins.Secrets.Get(ctx, "plugin.mail.token"); err != nil || v != "hunter2" {
+		t.Errorf("the typed secret became %q, %v", v, err)
+	}
+	if got := w.config()["refresh_token"]; got != "keychain:plugin.mail.refresh_token" {
+		t.Errorf("config refresh_token = %v", got)
+	}
+	rec, err := LoadRecord(w.state(), "mail")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !contains(rec.Secrets, "plugin.mail.refresh_token") || !contains(rec.Secrets, "plugin.mail.token") {
+		t.Errorf("record secrets = %v", rec.Secrets)
+	}
+	found := false
+	for _, e := range w.receipt().Entries {
+		found = found || e.Kind == coreinstall.KindSecret && e.Name == "plugin.mail.refresh_token"
+	}
+	if !found {
+		t.Error("the receipt lacks the kept secret")
+	}
+	saw := w.saw()
+	path := saw[SetupSecretsEnv]
+	if path == "" || !strings.HasPrefix(path, filepath.Join(w.state(), "mail", "data")) {
+		t.Errorf("%s = %q, want a file in the plugin's data folder", SetupSecretsEnv, path)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Errorf("the secrets file was left behind: %v", err)
+	}
+
+	// Removing the plugin removes the kept secret too.
+	if err := w.ins.Remove(ctx, "mail", RemoveOptions{DeleteData: true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.ins.Secrets.Get(ctx, "plugin.mail.refresh_token"); err == nil {
+		t.Error("the kept secret outlived the plugin")
+	}
+}
+
+// The daemon's footman/secrets.set lands in the same places.
+func TestKeepSecretWhileRunning(t *testing.T) {
+	w := newWorld(t, worldOpts{keeps: true, noSetup: true})
+	if _, err := w.install("y\nmail.example.com\nhunter2\n", Options{}); err != nil {
+		t.Fatalf("install: %v\n%s", err, w.out)
+	}
+	keep := SecretKeeper(w.ins.store(), w.state(), w.data)
+	ctx := context.Background()
+	for _, v := range []string{"0.first", "0.rotated"} {
+		if err := keep(ctx, "mail", "refresh_token", v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if v, err := w.ins.Secrets.Get(ctx, "plugin.mail.refresh_token"); err != nil || v != "0.rotated" {
+		t.Errorf("keychain = %q, %v", v, err)
+	}
+	if got := w.config()["refresh_token"]; got != "keychain:plugin.mail.refresh_token" {
+		t.Errorf("config = %v", got)
+	}
+	rec, err := LoadRecord(w.state(), "mail")
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for _, s := range rec.Secrets {
+		if s == "plugin.mail.refresh_token" {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Errorf("record secrets = %v, want the kept one once", rec.Secrets)
 	}
 }

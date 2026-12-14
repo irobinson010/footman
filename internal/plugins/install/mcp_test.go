@@ -16,6 +16,7 @@ import (
 	"github.com/irobinson010/footman/internal/plugins"
 	"github.com/irobinson010/footman/internal/plugins/host"
 	"github.com/irobinson010/footman/internal/plugins/manifest"
+	"github.com/irobinson010/footman/internal/plugins/testplugin"
 )
 
 // Fake npm, uv and node, so the npx and uvx path runs with no package
@@ -158,7 +159,7 @@ func TestInstallMCPServerFromNPX(t *testing.T) {
 		t.Errorf("permissions = %+v", man.Permissions)
 	}
 	lv := levels(man)
-	if lv["echo"] != plugins.Act || lv["crash"] != plugins.Destructive || lv["sleep"] != plugins.Act || len(lv) != 18 {
+	if lv["echo"] != plugins.Act || lv["crash"] != plugins.Destructive || lv["sleep"] != plugins.Act || len(lv) != len(testplugin.Tools) {
 		t.Errorf("levels = %v", lv)
 	}
 
