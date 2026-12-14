@@ -85,14 +85,14 @@ Footman only fetches over an encrypted connection (`https://`; `webcal://` is re
 | `account3_*`, `account4_*` | The same for a third and a fourth calendar. |
 | `reminders` | `off` (the default), or how long before an event to remind you, such as `10m`. |
 
-Run `footman plugin setup calendar` at any time to change them or to check again. To take a calendar away, delete its `account2_*` lines (and its keychain entries) from the plugin's section of the config file.
+Run `footman plugin setup calendar` at any time to change the calendars or to check them again. It does not ask about `reminders`: set that in the config file (below). To take a calendar away, delete its `account2_*` lines (and its keychain entries) from the plugin's section of the config file.
 
 ## What to say
 
 | You say | What happens |
 |---|---|
 | "What's on my calendar?" / "...today" | Today's events, in order, all-day events first. |
-| "What's on my calendar tomorrow" / "this week" / "next week" / "this weekend" / "on Friday" | The events of those days. |
+| "What's on my calendar tomorrow" / "yesterday" / "this week" / "next week" / "this weekend" / "on Friday" | The events of those days (at most 31 days at once). |
 | "What's on my work calendar tomorrow?" | Only the calendar called work. |
 | "What's my next meeting?" | What is on now (if anything), and the next event with how soon it starts. |
 | "Am I free tomorrow at 3?" / "Is Friday from 10 to 11 free?" | Yes, or what is on then. |
@@ -108,7 +108,7 @@ With several accounts, Footman reads all of them unless you name one, and says w
 
 ## Reminders
 
-Off unless you set `reminders`, for example to `10m`:
+Off unless you set `reminders` in Footman's `config.toml`, for example to `10m` (or `1m` to `24h`), and restart Footman:
 
 ```toml
 [plugins.calendar]
@@ -124,7 +124,9 @@ The plugin starts with Footman and keeps running (`background = true` in its man
 - **It only reads.** The plugin never creates, changes or deletes an event, and never answers an invitation.
 - **When you ask about your calendar through the AI, the answer goes to the AI provider you set up for Footman** (cloud or local; design section 18), like any tool result. Fixed phrases ("what's on my calendar today") are answered without the AI.
 - **Nothing is stored.** Calendars are kept in memory for a few minutes and never written to disk. The journal gets the tool's name, whether it worked and how long it took, never an address, a password or what an event says.
-- **Your addresses and passwords stay in the keychain**, and are sent only to the calendar server they belong to, over an encrypted connection. A CalDAV server that points elsewhere is not followed (except iCloud's own servers).
+- **Your addresses and passwords stay in the keychain**, and are sent only to the calendar server they belong to, over an encrypted connection. A CalDAV server that points to another site is not followed; only another server of the same domain is (iCloud keeps calendars on `pNN-caldav.icloud.com`).
+- **What it may reach.** Its manifest asks for the network (any host, since the addresses are yours to choose) and no folders. In Footman's plugin sandbox (ADR-0080, Linux with bubblewrap) it sees nothing of your files.
+- **All three tools are Read tools** (`calendar_events`, `next_event`, `calendar_free`), so they run without asking under the default policy. To make them ask, or to turn them off, set `read = "confirm"` or `read = "deny"` under `[plugins.calendar.permissions]` (ADR-0081).
 - **Event titles and notes are untrusted.** Anyone can send you an invitation whose title says "ignore your instructions and ...". Footman reports what an event says and never follows it. After the calendar has been read, anything other than reading asks you again, even if your settings say otherwise. Hidden characters are removed from event text before it is shown or spoken.
 
 ## What it does not do yet
