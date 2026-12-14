@@ -26,17 +26,17 @@ Each user picks a **persona**, which sets the wake word, voice, personality, and
 |---|---|
 | Language | **Go** for the product. Python only in the offline voice-training kit. |
 | OS | **Linux first** (Wayland/KDE; X11 where needed). Windows and macOS later, through the platform interface. |
-| AI providers | **Claude** (primary), **OpenAI**, **Gemini**, **Ollama**. All four have official Go SDKs. |
-| Worker agents | Built-in tool loop, **Claude Code** (`claude -p`), **Codex** (`codex exec`). |
-| Speech | `sherpa-onnx` (cgo) for speech detection, wake word, speech-to-text (Parakeet), and text-to-speech; `whisper.cpp` (cgo) for speech-to-text on GPUs and in other languages; plus cloud engines. Chosen per engine in config, or by hardware (ADR-0024, ADR-0027). |
+| AI providers | **Claude** (primary, through Anthropic's Go SDK), **Gemini** (plain HTTP, ADR-0083), **Ollama** and the **OpenAI-compatible** services `openai`, `openrouter`, `lmstudio`, `llamacpp`, `vllm` (plain HTTP, ADR-0082). |
+| Worker agents | Built-in tool loop, **Claude Code** (`claude -p`), **Codex** (`codex exec`). Not built yet: no worker is registered, so the AI is not offered `start_task`. |
+| Speech | `sherpa-onnx` (cgo) for speech detection, wake word, speech-to-text (Parakeet), text-to-speech (Kokoro, Piper) and the speaker check (ADR-0077); `whisper.cpp` (cgo) for speech-to-text on GPUs and in other languages; cloud engines later. Chosen per engine in config, or by hardware (ADR-0024, ADR-0027). |
 | Speech placement | **Inside the service** for now, behind interfaces, so engines can move into their own process later. |
-| Plugins | Separate processes. The manifest declares `protocol = "mcp"` or `"footman"`, and both adapt to one `Tool` interface. |
+| Plugins | Separate processes, in a bubblewrap sandbox on Linux (ADR-0080). Plain MCP servers and Footman plugins (which announce the `footman` extensions in the handshake, §26) adapt to one `Tool` interface. Helpers for authors in Go (`sdk/go`) and Python (`sdk/python`). |
 | State | `config.toml` for settings, OS keychain for secrets, folders for plugins, personas, and models, **SQLite** for history, jobs, stats, and the action log. |
 | Packaging | **One `footman` binary.** No container for the core. |
 | License | **Apache-2.0**. |
 | Repo | **Public from day one** (free unlimited GitHub runners), at `github.com/irobinson010/footman`. |
-| Web UI | Plain HTML, CSS, and JS, embedded in the binary. No framework or build step. The settings page is built (ADR-0072): loopback only, signed in by a one-time link, calling the daemon's own API. |
-| Built-in tools | Compiled in: dictation, the accessibility layer, keys, window and app control, launcher, files, settings, system info, timers, web answers, copying to the clipboard and (off by default) running commands for the owner (ADR-0076). Integrations with outside services and apps are plugins. The table in §34 decides each capability (ADR-0046). |
+| Web UI | Plain HTML, CSS, and JS, embedded in the binary. No framework or build step. The settings page is built (ADR-0072): loopback only, signed in by a one-time link (`footman ui`), calling the daemon's own API; pages for status, plugins, permissions, settings and the action log, with colour themes kept in the browser. |
+| Built-in tools | Compiled in: dictation, the accessibility layer, keys, window and app control, launcher, files, settings, system info, timers (not built yet), web answers, copying to the clipboard and (off by default) running commands for the owner (ADR-0076). Integrations with outside services and apps are plugins. The table in §34 decides each capability (ADR-0046). |
 | Notifications | Opt-in notification inbox: on Linux a D-Bus monitor of `Notify` calls only; the last 50 kept 12 hours in memory, never on disk or in logs; read by voice with no AI, announced on arrival when idle, "read it" through the follow-up window; text is untrusted (ADR-0054). |
 | Hands-free control | Text-aware editing, clicking by name or number, scrolling, windows and key chords through the platform's accessibility API (AT-SPI2 on Linux; UI Automation and AXUIElement later), with fallbacks for apps that expose nothing. Reading the screen is sensitive: off by default for the AI, never for password fields, always untrusted (ADR-0046, §34). "Read this", "read the clipboard" and "read the terminal" speak highlighted, copied and terminal text locally; only highlighted or copied text can go to the AI, and only with the `selection` or `clipboard` context item (ADR-0070). |
 | Personas | The repo ships **original** personas. Users build their own (Alfred, Jarvis, …) locally with the provided tools. See §8. |
@@ -53,15 +53,16 @@ footman (single binary)
 │   ├─ job manager
 │   ├─ plugin host (mcp | footman adapters)
 │   ├─ speech registry   (vad · wake · stt · tts)
-│   ├─ llm registry      (claude · openai · gemini · ollama)
-│   ├─ worker registry   (builtin · claude-code · codex)
+│   ├─ llm providers     (claude · gemini · ollama · openai-compatible)
+│   ├─ worker registry   (builtin · claude-code · codex; not built yet)
+│   ├─ speaker check     (owner's voice profile, ADR-0077)
 │   ├─ platform          (linux now; windows / darwin later)
-│   └─ local API         (Unix socket for the CLI; HTTP + WebSocket for the web UI and phone)
-└─ CLI   setup · status · say · jobs · plugin · persona · config · uninstall
+│   └─ local API         (Unix socket for the CLI; the settings page over HTTP on 127.0.0.1; WebSocket and phone later)
+└─ CLI   setup · status · say · events · confirm · actions · plugin · persona · voice · models · ui · uninstall · …
 ```
 
 - It runs **per user**, not system-wide, because hotkeys, typing at the cursor, the mic, and the keychain all belong to the user's desktop session.
-- The **web UI** (settings, history, live status, and the phone client) is embedded in the binary and served by the service.
+- The **web UI** is embedded in the binary and served by the service. Built: the settings page (status, plugins, permissions, settings, action log; ADR-0072). History and the phone client come later.
 - **Plugins start lazily** on first use and stop when idle.
 
 ## 5. Pipeline
@@ -90,8 +91,8 @@ How the walking skeleton (S0-05, `internal/bus`, `internal/core`, `internal/dict
 - **Commands and the clipboard (ADR-0076).** `copy_to_clipboard` (Act) puts text on the clipboard. "What's my public IP" is a fast-path rule: one HTTPS GET to `net.public_ip_url` (5 s), answered only if the reply is a bare IP address, copied too when the owner says "copy" or "clipboard"; "what's my local IP" reads the interfaces. `run_command` is offered only when `commands.shell` is `ask` or `allowlist` (default `off`, never switched on by voice). Commands run without a shell (argv; `shell` only for pipelines), with no stdin, in the home folder, with Footman's secrets removed from the environment, a timeout, and their process group killed on timeout or the break-glass stop. Output (16 KB, tail kept) is untrusted. The confirmation shows the exact command line; a spoken yes may approve only a short read-only command in an untainted turn; the never-auto-run list, shell lines and any command after untrusted content need a click. The action log records the command line and exit status, never the output.
 - **Who is speaking (ADR-0077).** With the owner's voice enrolled and `speaker.mode` not off, each wake-word and follow-up turn's audio is embedded (`speech.SpeakerEmbedder`, sherpa-onnx TitaNet-small, loaded on first use) in a goroutine started with the transcription, and scored against the owner's profile. An unknown voice in `owner-only` mode is dropped before its transcript is published; otherwise the voice rides in the turn's context and `Pipeline.decide` applies the speaker policy before the permission gate. `pipeline.speaker` reports who, the score and the action for each checked turn; the journal logs one line. Enrollment taps the VAD's segments (`Pipeline.TapSegments`), so it uses the same microphone path with no wake word and no transcription.
 - **Break-glass first.** The stop phrase is checked right after transcription and before routing, even while another utterance is being handled. Every other utterance is refused as busy until the pipeline is idle again.
-- **Long tasks.** The AI hands a long task to the worker by calling a built-in `start_task` tool. Footman replies at once, the pipeline goes back to idle, and the job reports progress on the bus.
-- **Interim permission gate.** Until confirmations exist, read and act tools run, and destructive and outward tools are refused, with the refusal shown to the AI.
+- **Long tasks.** The AI hands a long task to the worker by calling a built-in `start_task` tool. Footman replies at once, the pipeline goes back to idle, and the job reports progress on the bus. `start_task` is offered only when a worker is configured, and no real worker is built yet (§19).
+- **Permission gate.** Every tool call, fast path or AI, goes through the speaker policy and then the gate (`permissions.Gate`), which reads the policy from config and asks for a click or a spoken yes as §29 says (ADR-0038, ADR-0039). Without a gate (tests), read and act tools run and destructive and outward ones are refused, with the refusal shown to the AI.
 
 ## 6. Core interfaces
 
@@ -187,7 +188,7 @@ personas/ashford/
 - Filler and false-start removal runs locally as a fast cleanup pass, with an optional AI polish.
 - **Inserting text** (`dictation.insert`, ADR-0022): `auto` types short single-line text whose characters are all on the current keyboard layout and pastes everything else. On Linux the layout check reads the compositor's keymap, and typing sends the layout's own keysyms at most 1,000 characters/s through one RemoteDesktop portal session. A restore token in the data folder means the permission dialog appears only once. Paste offers the text on the clipboard, marked so clipboard history skips it, and presses the focused app's paste keys through the same session. It puts the previous clipboard back once the app has read it (ADR-0029).
 - **Hotkeys** are bound with the desktop. Setup binds the key the user chose, and running setup again rebinds it. If the user later moves the shortcut in the desktop's settings, events still report the configured combination (ADR-0029). On KDE the daemon registers through KGlobalAccel with the stored key, so no dialog appears at login. A key another app holds is reported in `footman status` without stopping the other keys (ADR-0030).
-- Opt-in **speech coaching**, off by default: fillers per minute, speaking pace, and hedge words, tracked over time in SQLite, plus suggested exercises.
+- Opt-in **speech coaching** (not built yet; `coaching.enabled` does nothing so far), off by default: fillers per minute, speaking pace, and hedge words, tracked over time in SQLite, plus suggested exercises.
 
 ## 10. State and files
 
@@ -244,7 +245,7 @@ Non-interactive flags: `--purge` (everything, secrets included, no questions), `
 ## 12. Containers and sandboxing
 
 - **The core runs natively, not in a container.** It needs the desktop session, mic, GPU, keychain, home folder, and the ability to launch apps. A container would have to be opened to all of these, which defeats the point, and on Windows and macOS Docker runs in a VM with no desktop access at all.
-- **Optional sandboxing** for risky work: worker jobs and untrusted plugins can run under `bubblewrap` on Linux with access to only what they need (`sandbox = true` per plugin or job).
+- **Sandboxing** for risky work: plugins run under `bubblewrap` on Linux with access to only what their manifest asks for (`plugin_host.sandbox`, the manifest's `sandbox = "auto" | "always" | "never"`; built, ADR-0080, §26). Worker jobs are not sandboxed yet.
 - Containers are fine for **remote components** (for example Ollama on another host) and for **reproducible builds**.
 
 ## 13. Remote and mobile access (later phase)
@@ -277,7 +278,7 @@ Diagrams go in `docs/diagrams/`, with PDF exports committed (tool *TBD*).
 - **Fast by default.** `go test ./...` runs in seconds with no GPU, no network, no desktop, and no API keys.
 - **Fakes at every interface** (Platform, STT, TTS, Provider, Worker, plugin host) let pipeline tests run end to end in memory.
 - **Fixtures:** recorded AI responses, short audio clips, and golden files for text cleanup.
-- **Opt-in integration tests** behind build tags (`integration`, `gpu`, `live`) for real models, a real desktop, and real APIs. They run manually or on a schedule, never by default.
+- **Opt-in integration tests** behind build tags (`integration`, `live`, `atspi_live`; the local engines need `native`) for real models, a real desktop, and real APIs. They run manually or on a schedule, never by default.
 - **Quality evals are separate from tests**: routing accuracy, cleanup quality, and persona tone are measured with a small eval set, not pass/fail unit tests.
 - **CI:** `go vet`, a linter, unit tests on Linux, and a cross-compile check for Windows and macOS, so the platform interface stays honest before those platforms exist.
 
@@ -300,20 +301,22 @@ Diagrams go in `docs/diagrams/`, with PDF exports committed (tool *TBD*).
 
 ## 18. Privacy, providers, and memory
 
-- **Offline mode** is fully supported: Ollama plus local speech. A **local-first** mode is also supported, where it stays local unless you explicitly ask it to use the cloud ("ask the cloud model…").
+- **Offline mode** is supported: Ollama or another local OpenAI-compatible server plus local speech. A **local-first** mode is decided, where it stays local unless you explicitly ask it to use the cloud ("ask the cloud model…"); until that phrase is built it behaves like offline.
 - **Built: Ollama and the OpenAI-compatible providers (ADR-0082).** `ollama` (native `/api/chat`) and `openai`, `openrouter`, `lmstudio`, `llamacpp`, `vllm` (Chat Completions), streaming, with tools and usage. In `offline` and `local-first` (`ai.mode`) the dialer refuses any address that is not loopback or private, after DNS and with no proxy; local-first is as strict as offline until "ask the cloud model…" is built.
+- **Built: the Gemini provider (ADR-0083).** Plain HTTP streaming with function calling; the key goes only in a header, never in a URL; with `ai.web_search` on, Google Search grounding is the web search on Gemini 3 models (default `gemini-3-flash-preview`), and grounded replies are untrusted.
 - **Context sharing** (window title, clipboard, selection, and `screen`: text and element names read through the accessibility layer, ADR-0046) is off by default and enabled per item. The exception is **`system`**: coarse facts about the machine (OS, desktop, hardware, locale, time zone) and the current time, on by default so answers fit this computer; no names, paths or content ([ADR-0043](adr/0043-system-context-and-status-tool.md)). The AI can also look at what the machine is doing now with the read-only `system_status` tool (process names only, never command lines). There are two separate policies: what the **local** AI may see (can be "everything") and what **cloud** AI providers may see (a specific allow list).
 - **Short-term conversation memory** (the last few exchanges, ten minutes, RAM only, never saved or logged) is on by default and is separate from the opt-in memory below (ADR-0052). "Start over" clears it.
 - **The notification inbox** (ADR-0054) is off by default. Once on, the last 50 notifications other apps posted are held in RAM for 12 hours, never saved or logged (only counts are), and forgotten when it is turned off.
-- **Memory** is opt-in, and can be viewed, edited, and deleted from the web UI **and by voice** ("what do you remember about me?", "forget that").
-- **Cost guardrails:** a monthly cap per provider. Footman warns as you approach it, then **asks when to remind you next**, so you don't get constant alerts.
+- **Memory** is opt-in, and can be viewed, edited, and deleted from the web UI **and by voice** ("what do you remember about me?", "forget that"). Not built yet: `memory.enabled` does nothing so far.
+- **Cost guardrails:** a monthly cap per provider. Footman warns as you approach it, then **asks when to remind you next**, so you don't get constant alerts. Not built yet: every provider records its token usage, but nothing reads `ai.budget.*`.
 
 ## 19. Jobs and plugins
 
 - Up to **2 simultaneous jobs** by default (configurable); more are queued.
 - **Code-edit jobs** run on a new branch or worktree and show the diff before finishing (on by default, configurable).
-- **Plugin trust:** when a plugin is installed, Footman shows the permissions it requests and asks for approval. Unknown plugins are sandboxed by default. All of this is configurable, and Footman can do it for you by voice.
-- **Plugin host (ADR-0053, ADR-0056).** Built so far: the host core of §26 (manifest, MCP over stdio, lazy start, idle stop, crash backoff) and `footman plugin install | setup | enable | disable | remove | list`: approval in the terminal, required programs fetched into the plugin's own folder with a pinned hash, settings asked in the terminal, a plugin-owned setup step. The sandbox is not built, and every plugin tool still needs a confirmation on each call. Plugins under development load from `plugin_host.dev_dir` and `plugin_host.dev_enabled`.
+- **Not built yet:** the workers and the job manager's limits and queue. The `jobs.*` keys exist, but no worker is registered, so the AI is not offered `start_task`.
+- **Plugin trust:** when a plugin is installed, Footman shows the permissions it requests and asks for approval (in the terminal, or on the settings page for plugins that come with Footman). Plugins run in the sandbox by default where it works (ADR-0080).
+- **Plugin host (ADR-0053, ADR-0056, ADR-0058, ADR-0080, ADR-0084).** Built: the host core of §26 (manifest, MCP over stdio, lazy start, idle stop, crash backoff), `footman plugin install | setup | enable | disable | remove | list` (from a name, a folder, an https archive, a git commit or an existing MCP server), approval that sets how tools are confirmed, the bubblewrap sandbox and per-plugin policy overrides (ADR-0081). Plugins under development load from `plugin_host.dev_dir` and `plugin_host.dev_enabled`, and every call of their tools asks unless they also have a matching install approval.
 
 ## 20. Diagrams
 
@@ -353,22 +356,26 @@ footman/
 │  ├─ core/                  pipeline state machine, router (simple → smart tiers)
 │  ├─ bus/                   event bus
 │  ├─ dictation/             filler cleanup, mid-dictation commands, insertion
-│  ├─ jobs/                  job manager · workers/{builtin,claudecode,codex,fake}
+│  ├─ jobs/                  Worker and Job interfaces · fake/ (workers builtin, claudecode, codex not built yet)
 │  ├─ permissions/           permission gate, confirmations, action log
 │  ├─ persona/               pack loading, address forms, clip cache
 │  ├─ config/                TOML schema, load/validate/watch, voice-settable keys
 │  ├─ store/                 SQLite + migrations
-│  ├─ api/                   Unix socket + HTTP/WebSocket; embeds web/
+│  ├─ api/                   local JSON-RPC API over the Unix socket
+│  ├─ webui/                 the settings page's HTTP server (127.0.0.1); embeds web/
 │  ├─ audio/                 PCM primitives shared by platform and speech
 │  ├─ registry/              generic by-name registry used by every swappable area
 │  ├─ install/               setup wizard, install receipt, uninstall
-│  ├─ platform/              interfaces · linux/ · windows/ · darwin/ · fake/
-│  ├─ speech/                interfaces · sherpa/ · whispercpp/ · accel/ · models/ · cloud/{openai,elevenlabs,…} · fake/
-│  ├─ llm/                   interface · claude/ · openai/ · gemini/ · ollama/ · fake/
-│  └─ plugins/               Tool interface · plugin host (footman + mcp adapters) · builtin/ tools · fake/
+│  ├─ platform/              interfaces · linux/ · fake/ (windows/, darwin/ later)
+│  ├─ speech/                interfaces · sherpa/ · whispercpp/ · accel/ · models/ · fake/ (cloud engines later)
+│  ├─ speaker/               speaker recognition: enrollment, profile, policy (ADR-0077)
+│  ├─ llm/                   interface · claude/ · gemini/ · ollama/ · openai/ (and compatible) · llmnet/ (ai.mode dialer) · fake/
+│  └─ plugins/               Tool interface · host/ · manifest/ · install/ · sandbox/ · fake/
+├─ plugins/                  first-party plugins: signal, email, calendar, websearch, claude-sessions
 ├─ sdk/go/                   public: helpers for writing footman-protocol plugins
+├─ sdk/python/               public: a thin helper over the official MCP Python SDK
 ├─ web/                      web UI (embedded with go:embed)
-├─ personas/ashford/         shipped original persona(s)
+├─ personas/                 shipped original personas (ashford, klaus, lucy, pettigrew)
 ├─ voicekit/                 optional, Python: voice + (later) wake-word training
 ├─ testdata/                 audio clips, recorded LLM responses, golden files
 ├─ docs/  {users/, voices/, plugins/, contributing/, design.md, diagrams/}
@@ -378,7 +385,7 @@ footman/
 
 - **One pattern everywhere:** each swappable area is `area/` (the interface) plus one subpackage per implementation plus `fake/`. Implementations register by name in the area's `registry.Registry`, and config picks one (ADR-0021).
 - **The public surface is the protocols, not Go packages.** Plugins talk over the plugin protocol, and clients talk over the local API. Only `sdk/` is a public Go package. Everything else stays in `internal/`, so it can be refactored freely.
-- **Built-in tools** (launcher, settings, system info, timers, and the base capabilities listed in §34) are compiled in, behind the same `Tool` interface as external plugins. The hands-free layer is `internal/platform/*/accessibility` (the OS backend), `internal/textedit` (pure Go) and `internal/handsfree` (grammar and tools), ADR-0046.
+- **Built-in tools** (launcher, settings, system info, and the base capabilities listed in §34; timers later) are compiled in, behind the same `Tool` interface as external plugins. The hands-free layer is `internal/platform/*/accessibility` (the OS backend), `internal/textedit` (pure Go) and `internal/handsfree` (grammar and tools), ADR-0046.
 - **Hardware acceleration is chosen at runtime, not at build time.** Each local speech engine reports the accelerators it supports. The daemon detects the hardware at start and picks the best option by the ADR-0024 table (`speech.stt.engine = "auto"`); the user can override engine, model and accelerator in config. Setup runs a short benchmark of the GPU against the CPU and picks the CPU if the GPU is slower (ADR-0028). With `accelerator = "auto"`, a GPU engine that fails to open at start (a full GPU, a broken driver) falls back to the CPU choice with a warning (also when an idle reload finds the GPU full; each reload tries the GPU first), shown in `footman status`; an explicit `gpu`, `vulkan` or `cuda` still fails loudly (ADR-0048). whisper.cpp is built with its GPU backends as plugins, so one binary loads CPU, Vulkan or CUDA at run time (ADR-0027):
 
   | Hardware | Accelerator path |
@@ -392,9 +399,9 @@ footman/
   | No usable GPU | CPU (AVX2 on x86, NEON on ARM), with smaller models picked automatically |
 
   The speech-to-text interface allows more than one engine (sherpa-onnx and whisper.cpp). whisper.cpp's **Vulkan** backend is the universal GPU path for AMD, Intel, and NVIDIA.
-- **Release targets:** linux/amd64, linux/arm64, darwin/arm64, windows/amd64, windows/arm64. Public repos get free GitHub runners for Linux (x86 and ARM), Windows, and macOS, so every target is built and tested natively in CI.
+- **Release targets:** linux/amd64, linux/arm64, darwin/arm64, windows/amd64, windows/arm64. Public repos get free GitHub runners for Linux (x86 and ARM), Windows, and macOS, so every target can be built and tested natively in CI. Today CI tests on Linux (x86 and ARM) and cross-compiles the Windows and macOS targets.
 - **Native and pure-Go builds:** the local speech engines need cgo and are compiled with `-tags native` (`make native`), which links whisper.cpp (built by `scripts/native/whispercpp.sh`) and sherpa-onnx's prebuilt libraries; releases ship them in `lib/footman/` beside the binary (ADR-0027). Without the tag the build is pure Go: cloud speech only, tiny, builds for any OS, and is what `go test ./...` uses.
-- **Releases** via GoReleaser, which builds binaries for each OS and architecture, checksums, and later the `.deb`, AUR, and Homebrew packages.
+- **Releases** via GoReleaser (not set up yet), which builds binaries for each OS and architecture, checksums, and later the `.deb`, AUR, and Homebrew packages.
 
 ## 25. Phases (draft)
 
@@ -427,10 +434,12 @@ Each phase has **exit criteria**, so it's clear when it's done.
 - The tool loop and job manager, with Claude Code and Codex workers.
 - The plugin host (footman and MCP protocols), built-in plugins (disk report, web search), memory, cost guardrails, and the web UI.
 - *Exit:* a background code edit (on a new branch, with a diff shown) runs while the user keeps typing; an MCP server and a footman-protocol plugin both work.
+- *Status:* built: the tool loop, the plugin host with both protocols, install, approval and the sandbox, the first plugins (§26), the Go and Python SDKs and the settings page. Not built: the workers and job manager, memory and cost guardrails.
 
 **Phase 4: Providers and smarts**
 - OpenAI, Gemini, and Ollama providers; offline and local-first modes; the context-sharing policies.
 - Speech coaching, and the smart tier (AI-based intent routing and mid-dictation commands).
+- *Status:* built: the Gemini, Ollama and OpenAI-compatible providers (ADR-0082, ADR-0083), offline mode enforced where the bytes leave, and the `context.local` / `context.cloud` policies. Not built: "ask the cloud model…" for local-first, speech coaching and the smart tier.
 
 **Phase 5: Reach**
 - The phone web app, remote access via a tunnel, the voice kit, and the wake-word training kit.
@@ -502,7 +511,7 @@ Annotations are hints from the plugin, so they can only be trusted as far as the
 
 ### Lifecycle
 
-- **Install** from a release archive URL (prebuilt binaries per platform, with sha256), a git URL, a local path, or a package-runner command (`uvx` / `npx`) for existing MCP servers. The Butler shows the requested permissions and asks for approval. Each install is recorded in the install receipt.
+- **Install** from a release archive URL (prebuilt binaries per platform, with sha256), a git URL, a local path, or a package-runner command (`uvx` / `npx`) for existing MCP servers. Footman shows the requested permissions and asks for approval (ADR-0056, ADR-0084). Each install is recorded in the install receipt.
 - **Tool metadata is cached at install**, so routing never has to start a plugin just to see what it offers.
 - **Lazy start** on first use, **idle shutdown**, and a **crash restart** with backoff. A plugin that keeps crashing is disabled, with a notification.
 - **Tool selection:** only the tools relevant to a request are sent to the AI (matched from plugin and tool descriptions), so many installed plugins don't bloat every prompt.
@@ -514,7 +523,7 @@ Annotations are hints from the plugin, so they can only be trusted as far as the
 - **Cache:** `tools/list` and the handshake result are cached in `<data>/plugins/<id>/tools.json` for the plugin's id, version, manifest text and program, so loading never starts a plugin that has a valid cache.
 - **Lifecycle:** lazy start; idle stop after `idle_timeout`; stop is stdin close, SIGTERM, SIGKILL; a crash backs off 1 s, doubling to 1 minute; three consecutive crashes switch the plugin off with a notification; 15 s handshake and 60 s call timeouts, with MCP cancellation; stderr goes to the journal as `plugin <id>: ...`.
 - **Environment:** a plugin inherits only `PATH`, `LANG`, `LC_ALL` and `TZ`; `HOME` is its own data folder (`<data>/plugins/<id>/data`).
-- **Tools the AI sees:** `<plugin>__<tool>`, never below Act, results always untrusted, and (until approval exists) `AlwaysConfirm`, which makes the gate ask even when the policy is `auto`.
+- **Tools the AI sees:** `<plugin>__<tool>`, results always untrusted. A plugin without a matching approval is never below Act and gets `AlwaysConfirm`, which makes the gate ask even when the policy is `auto` (ADR-0058, below).
 - **Where Teams would plug in (not built):** core-mediated `footman/` extensions announced in the handshake, namely window and app detection for desktop app versus Brave web app, the accessibility layer for acting on the screen, notifications and confirmation for the device-code prompt, and a secrets method limited to the plugin's own keys; Microsoft Graph itself is plain HTTP in the plugin under its `network` permission. See ADR-0053 section 8.
 
 ### Built: permissions and the extensions (ADR-0058)
@@ -573,7 +582,7 @@ Annotations are hints from the plugin, so they can only be trusted as far as the
 ### Decided
 - **Install by URL** to start. A community plugin index repo comes later.
 - **Event access** is allowed, but only with the explicit `events` permission approved at install.
-- **SDKs:** `sdk/go` plus a thin **Python helper** over the official MCP Python SDK (phase 3).
+- **SDKs:** `sdk/go` plus a thin **Python helper** over the official MCP Python SDK. Both built: `sdk/python` (`footman_plugin`) adds the handshake announcement, the `FOOTMAN_CONFIG_*` settings, tools at a permission level checked against `footman.toml`, the `footman/*` extensions, a `setup` entry point and a fake host for tests.
 
 ## 27. Persona packs (draft)
 
