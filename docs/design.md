@@ -556,6 +556,7 @@ Annotations are hints from the plugin, so they can only be trusted as far as the
 - `plugins/email/`: a first-party plugin over IMAP (reading) and SMTP (sending) in pure Go, so it works with Gmail, Outlook, iCloud, Yahoo, Fastmail and self-hosted mailboxes. Tools `check_mail`, `list_messages` and `read_message` (Read) and `send_message` and `reply` (Outward). Nothing is written to disk.
 - The owner types an address and an app password; the servers come from a built-in table, Mozilla's settings list, the domain's own settings or its MX records. `email-plugin setup` tests the sign-in for reading and sending and explains failures in plain words. Gmail OAuth is not built (ADR-0057 section 4).
 - Names come from recent mail headers. Sending to a name needs a person the owner has already written to; a person who has only written in must be confirmed by address, so a faked sender name cannot receive a message. Message text is cut, trimmed of quotes and signatures, and always framed as untrusted.
+- **Several accounts (ADR-0074):** up to four, the first plus numbered slots `account2_*` to `account4_*`, each with a short name ("check my work email") and its own keychain password; every tool takes an optional `account`. The install flow learned `offer` and `needs` on `[config]` keys, so a second account costs one question.
 - Setup and the privacy model are in `plugins/email/README.md`.
 
 ### Built: the Claude sessions plugin (ADR-0075)
@@ -586,7 +587,7 @@ Annotations are hints from the plugin, so they can only be trusted as far as the
 
 ## 27. Persona packs (draft)
 
-A persona pack is a folder (or a `.tar.zst` archive with a sha256), installed by URL just like plugins:
+A persona pack is a folder, installed with `footman persona install [--replace] <dir>`. Installing an archive (`.tar.zst` with a sha256) by URL, as plugins are, comes later:
 
 ```
 personas/ashford/
@@ -718,7 +719,7 @@ quiet_hours = "22:00-07:00"
 
 [speech]
 stt = { engine = "auto", model = "auto", accelerator = "auto" }   # or whispercpp | sherpa-parakeet; cpu | gpu | vulkan | cuda
-tts = { engine = "persona" }     # persona | elevenlabs | …
+tts = { engine = "persona" }     # persona (the pack's own engine and voice) | kokoro | piper
 unload_after = "10m"             # unload speech models after this idle time; 0s = never (ADR-0028)
 vad = { min_silence = 0.5 }      # seconds of silence that end an utterance
 
@@ -747,7 +748,7 @@ url = "http://localhost:11434"
 model = "llama3.2"
 [ai.providers.lmstudio]           # also openai, openrouter, llamacpp, vllm: OpenAI-compatible servers (ADR-0082)
 model = "qwen3-8b"               # url defaults to http://localhost:1234/v1
-[ai.budget.claude]
+[ai.budget.claude]               # cost caps: not enforced yet (§18)
 monthly_usd = 10
 warn_at = 0.8
 
@@ -755,7 +756,7 @@ warn_at = 0.8
 local = ["system"]               # e.g. ["system", "window_title", "clipboard", "selection", "screen"] or ["all"]
 cloud = ["system"]               # system: OS, desktop, hardware, time (ADR-0043); screen: text and names read from the focused window (ADR-0046)
 
-[memory]
+[memory]                         # long-term memory: not built yet
 enabled = false
 
 [history]
@@ -774,9 +775,11 @@ action_log_retention_days = 90
 secret_words = ["password", "passcode", "PIN", "secret", "token", "API key", "card number", "CVV", "security code"]  # whole words; fields named so are never read
 deny_apps = ["KeePassXC", "Bitwarden", "1Password", "KWalletManager", "Seahorse"]  # windows of these are never read; adding is by voice, removing needs a click
 
-[plugin_host]                    # plugins under development, until install and approval exist (ADR-0053); restart required
-dev_dir = ""                     # folder with <id>/footman.toml per plugin
-dev_enabled = []                 # ids to load from it; every call of their tools asks first
+[plugin_host]                    # restart required
+dev_dir = ""                     # plugins under development: folder with <id>/footman.toml per plugin (ADR-0053)
+dev_enabled = []                 # ids to load from it; every call of their tools asks first unless approved
+sandbox = "auto"                 # auto | always | never: bubblewrap on Linux (ADR-0080); loosening needs a click
+unsandboxed = []                 # ids allowed to run outside the sandbox
 
 [commands]                       # run_command (ADR-0076); never switched on by voice
 shell = "off"                    # off | ask (every command asks, showing the command line) | allowlist
@@ -792,16 +795,24 @@ threshold = 0.6                  # cosine similarity to count as the owner (0.2 
 guest_minutes = 60               # how long a guest allowed by click stays allowed (in memory only)
 adapt = true                     # slowly fold confident owner commands into the profile
 
-[jobs]
+[jobs]                           # workers not built yet (§19)
 max_concurrent = 2
 worker = "claude-code"           # builtin | claude-code | codex
 code_edits = { new_branch = true, show_diff = true }
 
-[coaching]
+[coaching]                       # not built yet
 enabled = false
 
-[web]
-listen = "127.0.0.1:7878"        # restart required
+[ui]
+web = true                       # the settings page, on 127.0.0.1 only (ADR-0072); restart required
+web_port = 7381
+tray = true                      # the tray icon (ADR-0071)
+
+[profiles]                       # see Profiles below (ADR-0085)
+active = ""                      # the profile in force; empty: none
+[profiles.work]
+replies.speak = "never"
+notifications.enabled = false
 
 [plugins.troupe]                 # one table per installed plugin, keys from its manifest schema
 enabled = true
@@ -811,7 +822,7 @@ token = "keychain:plugin.troupe.token"
 outward = "deny"                 # tighten by voice, loosen by click; untrusted content, unapproved plugins and speaker limits still apply
 ```
 
-**Profiles (ADR-0085):** named sets of settings you can switch between by voice ("Alfred, work mode", "back to normal"), for example work, home, and gaming. A profile is a `[profiles.<name>]` table of schema keys laid over the rest of the file; `profiles.active` names the one in force. A switch is judged by what it changes, setting by setting: one that only changes ordinary settings or tightens security works by voice at once; one that loosens a security-sensitive setting (leaving a stricter profile included) needs a click. Live settings apply at once and the reply names those that need a restart. Switching automatically (by time, app or network) is later.
+**Profiles (ADR-0085):** named sets of settings you can switch between by voice ("Alfred, work mode", "back to normal"), for example work, home, and gaming. A profile is a `[profiles.<name>]` table of schema keys laid over the rest of the file; `profiles.active` names the one in force. A switch is judged by what it changes, setting by setting: one that only changes ordinary settings or tightens security works by voice at once; one that loosens a security-sensitive setting (leaving a stricter profile included) needs a click. Live settings apply at once and the reply names those that need a restart. Profiles can also be switched and edited on the settings page and through the local API (`profiles.*`). Switching automatically (by time, app or network) is later.
 
 ## 29. Security model (draft)
 
@@ -849,7 +860,7 @@ Anything that enters the AI's context from outside (web pages, messages, emails,
 
 ### Local API
 - **Unix socket** with user-only file permissions (0600), in a directory only the user can enter (0700). A socket client is treated as the owner at the keyboard, with the same trust as editing `config.toml`: it may change security-sensitive settings, since voice and the AI never reach the socket directly (ADR-0025).
-- **HTTP** binds to 127.0.0.1 only and requires a token (set as a cookie by `footman open`). It checks Host and Origin headers to block web pages from calling it (CSRF / DNS rebinding).
+- **HTTP** (the settings page, ADR-0072) binds to 127.0.0.1 only (`ui.web_port`) and needs a session cookie, set by a one-time login link from `footman ui`, "open settings" or the tray. It checks Host and Origin headers and a CSRF token to block web pages from calling it (CSRF / DNS rebinding).
 - **Remote and phone access (later):** pairing by QR code, one revocable token per device, and only over a tunnel or private network.
 
 ### Plugins and workers
@@ -874,7 +885,7 @@ Append-only. Each entry records: **who** (the recognized speaker: `owner`, `gues
 Once the owner clicks to allow a guest, the guest's voice (the embedding of the refused utterance) is kept **in memory only** for `speaker.guest_minutes` (60 by default; a restart ends it too), and the guest can do read and act requests (questions, weather, music, opening a page). Outward, destructive and security-sensitive requests (settings, commands, worker tasks, unapproved plugin tools) are refused. One offer is open at a time; none is made in `owner-only` mode. "End guest access" on the settings page or `footman voice guests end` ends it at once. Later: saving a guest as a named regular ("always allow"), per-guest levels.
 
 ### Updates
-Releases are signed (checksums plus a signature). Footman *notifies* you about updates and installs one only when asked ("Alfred, update yourself"). It never updates silently.
+Releases are signed (checksums plus a signature). Footman *notifies* you about updates and installs one only when asked ("Alfred, update yourself"). It never updates silently. Not built yet.
 
 ## 30. Local API (ADR-0018, ADR-0025)
 
