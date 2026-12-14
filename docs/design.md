@@ -889,7 +889,7 @@ Releases are signed (checksums plus a signature). Footman *notifies* you about u
 
 ## 30. Local API (ADR-0018, ADR-0025)
 
-- **JSON-RPC 2.0** everywhere: the CLI over the Unix socket (named pipe on Windows); the web UI, phone, and third-party clients over a **WebSocket**.
+- **JSON-RPC 2.0** everywhere: the CLI over the Unix socket (named pipe on Windows); the phone and third-party clients over a **WebSocket** (later). The settings page is served over HTTP on 127.0.0.1 and calls the same methods over the socket (ADR-0072).
 - **Events** (pipeline state, job progress, confirmations needed, transcripts) are pushed as JSON-RPC notifications on the same connection. Clients subscribe by topic.
 - **Client audio** is designed in now: a client can open an audio session and stream mic frames as binary WebSocket messages. This will be implemented in the phone phase.
 - **Public, versioned API (`v1`)**, documented for third-party clients and marked experimental until Footman 1.0.
@@ -897,19 +897,23 @@ Releases are signed (checksums plus a signature). Footman *notifies* you about u
 - **Wire details (ADR-0025):** on the socket, one JSON message per line (newline-delimited JSON, at most 1 MiB); requests on a connection run concurrently and are matched by `id`. Events arrive as `event` notifications `{subscription, topic, seq, at, data}` after `events.subscribe {topics}`, where a topic is a name, a prefix like `pipeline.*`, or `*`. Event payloads are API types with snake_case fields and string enums, separate from the core's Go types. Footman error codes: `-32000` failed, `-32001` busy, `-32002` not found, `-32003` unavailable. The reference for clients is [`docs/api/v1.md`](api/v1.md).
 - **The daemon** (`footman daemon`) wires config → store → bus → pipeline → API. Each area uses the implementation the config names when it is registered; optional areas without one are left out, and the daemon refuses to start without a platform and speech-to-text. `--dev-fakes` (development and tests only) lets every area fall back to its fake instead. SIGTERM shuts down gracefully and removes the socket.
 
-Method groups (sketch):
-| Group | Examples |
+Method groups (built, ADR-0025 and later ADRs):
+| Group | Methods |
 |---|---|
 | `status.*` | `status.get` |
 | `events.*` | `events.subscribe`, `events.unsubscribe` |
-| `say.*` | `say.text` (send a command, dictation or wake-word utterance as text), `say.audio.start` / `say.audio.end` |
-| `jobs.*` | `jobs.list`, `jobs.get`, `jobs.cancel` |
+| `say.*` | `say.text` (send a command, dictation or wake-word utterance as text) |
+| `speech.*` | `speech.transcribe` |
+| `jobs.*` | `jobs.list`, `jobs.cancel` |
 | `confirm.*` | `confirm.list`, `confirm.answer` |
-| `config.*` | `config.get`, `config.set`, `config.schema` |
-| `plugins.*` / `personas.*` | `list`, `install`, `remove`, `enable` |
-| `history.*` / `memory.*` | `list`, `search`, `delete` |
-| `system.*` | `system.stop_everything`, `system.update` |
+| `actions.*` | `actions.list` |
+| `config.*` | `config.get`, `config.set`, `config.unset`, `config.schema` |
+| `profiles.*` | `profiles.list`, `profiles.switch`, `profiles.create`, `profiles.delete` (ADR-0085) |
+| `system.*` | `system.stop_everything`, `system.set_listening` |
+| `ui.*` | `ui.link` (ADR-0072) |
 | `voice.*` | `voice.status`, `voice.enroll.start`/`next`/`finish`/`cancel`, `voice.forget`, `voice.guests.end` (ADR-0077) |
+
+Later: client audio (`say.audio.*`), `jobs.get`, `plugins.*` and `personas.*` (today the CLI and the settings page run the installer directly), `history.*`, `memory.*`, `system.update`.
 
 ## 31. TTS bake-off plan
 
