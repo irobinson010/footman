@@ -24,7 +24,7 @@ Each user picks a **persona**, which sets the wake word, voice, personality, and
 
 | Topic | Decision |
 |---|---|
-| Language | **Go** for the product. Python only in the offline voice-training kit. |
+| Language | **Go** for the product. Python only in the offline voice-training kit and the optional plugin helper (`sdk/python`). |
 | OS | **Linux first** (Wayland/KDE; X11 where needed). Windows and macOS later, through the platform interface. |
 | AI providers | **Claude** (primary, through Anthropic's Go SDK), **Gemini** (plain HTTP, ADR-0083), **Ollama** and the **OpenAI-compatible** services `openai`, `openrouter`, `lmstudio`, `llamacpp`, `vllm` (plain HTTP, ADR-0082). |
 | Worker agents | Built-in tool loop, **Claude Code** (`claude -p`), **Codex** (`codex exec`). Not built yet: no worker is registered, so the AI is not offered `start_task`. |
@@ -63,7 +63,7 @@ footman (single binary)
 
 - It runs **per user**, not system-wide, because hotkeys, typing at the cursor, the mic, and the keychain all belong to the user's desktop session.
 - The **web UI** is embedded in the binary and served by the service. Built: the settings page (status, plugins, permissions, settings, action log; ADR-0072). History and the phone client come later.
-- **Plugins start lazily** on first use and stop when idle.
+- **Plugins start lazily** on first use and stop when idle, except an approved plugin with `[run] background = true`, which runs with Footman (ADR-0075).
 
 ## 5. Pipeline
 
@@ -77,7 +77,7 @@ routing ─command──► acknowledgement clip ─► fast path │ AI + tools
 - **Event bus.** Every state change becomes an event. The web UI, phone, logs, and action log all subscribe to it.
 - **Fast path.** Simple commands ("open YouTube", "volume up") are matched locally without the AI. Target response time is under 100 ms.
 - **Acknowledgement clips.** The persona's pre-generated audio plays instantly while the AI works.
-- **AI cost control.** The system prompt and tool definitions are cached between calls, and only the tools relevant to a request are sent.
+- **AI cost control.** The system prompt and tool definitions are cached between calls, and only the tools relevant to a request are sent (so far: the screen tools only with requests that look like screen work, and tools marked `web_search` left out while the provider searches).
 
 How the walking skeleton (S0-05, `internal/bus`, `internal/core`, `internal/dictation`) fills in the details:
 - **Bus semantics.** Topics are typed and named (`pipeline.state`, `jobs.update`, …). Publishing never blocks. Each subscriber has a bounded buffer, and events that don't fit are dropped for that subscriber and counted. A bus-wide sequence number shows any gaps. The local API can subscribe to every topic at once.
@@ -236,11 +236,11 @@ Privacy: transcript storage can be turned off, and retention is configurable (fo
 4. Removes keychain secrets only with an explicit, separate confirmation.
 5. Prints a summary of what was removed and the path of anything that was kept.
 
-Non-interactive flags: `--purge` (everything, secrets included, no questions), `--keep-config`, `--keep-data`, `--remove-secrets` (the explicit confirmation for step 4), `--dry-run` (changes nothing, service included). With no terminal and none of `--purge`, `--keep-config` or `--keep-data`, uninstall refuses to guess. When data is kept, the receipt is kept too and rewritten to list only what remains (ADR-0023).
+Non-interactive flags: `--purge` (everything, secrets included, no questions), `--keep-config`, `--keep-data`, `--remove-secrets` (the explicit confirmation for step 4), `--dry-run` (changes nothing, service included), `--non-interactive`. With no terminal and none of `--purge`, `--keep-config` or `--keep-data`, uninstall refuses to guess. When data is kept, the receipt is kept too and rewritten to list only what remains (ADR-0023).
 
-**Setup flags:** `--name`, `--persona`, `--provider`, `--api-key-stdin` (the key is never a flag), `--hotkey` (default F8, ADR-0022), `--no-service`, `--skip-models` (no model download, warm-up or benchmark), `--non-interactive`. Run on a terminal, setup asks for whatever was not given.
+**Setup flags:** `--name`, `--persona`, `--provider`, `--api-key-stdin` (the key is never a flag), `--hotkey` (default F8, ADR-0022), `--no-service`, `--skip-models` (no model download, warm-up or benchmark), `--screen-control` (turn on the accessibility service, ADR-0062), `--non-interactive`. Run on a terminal, setup asks for whatever was not given, and after the microphone check offers to enroll the owner's voice (ADR-0077).
 
-`footman plugin remove <name>` and `footman persona remove <name>` work the same way at a smaller scale, and each asks whether to keep that item's data.
+`footman plugin remove <name>` works the same way at a smaller scale and asks whether to keep the plugin's data (`--keep-data`, `--delete-data`). `footman persona remove <id>` removes an installed pack.
 
 ## 12. Containers and sandboxing
 
@@ -294,7 +294,7 @@ Diagrams go in `docs/diagrams/`, with PDF exports committed (tool *TBD*).
 - **Dictation formatting (simple tier, [ADR-0032](adr/0032-dictation-commands-and-code-mode.md)):** spoken "new line", "new paragraph", punctuation, "scratch that", "all caps … end caps" and a "literal" escape, from per-language phrase lists. In a terminal, or after "command mode", **code mode** turns "ps space dash aux" into `ps -aux`. Footman never presses Enter in a terminal.
 - **Voice-started dictation ([ADR-0045](adr/0045-voice-started-dictation.md)):** "Alfred, write" (or "dictate", "take a note", "start dictation") starts a session in which every utterance is typed into the focused app with no wake word, until "stop dictation", "end dictation", "that's all", "Alfred, stop" or `dictation.idle_timeout` (60 s). Whole-utterance commands move and edit through key presses: "go to the end/start", "end/start of line", "select all", "undo", "redo", "press enter/tab/escape", "save". "Write in a new note/document" creates a timestamped file in `dictation.notes_dir`, opens it in the default editor and dictates into it; "open <file> and write" finds a file by name and, if several match, reads out the top three to pick by number. Terminals keep the ADR-0032 rule: no Enter, not even "press enter". When speech-to-text mishears a start phrase the AI can start the session itself with the `start_dictation` tool (Act, so confirmed after untrusted content; offered only with the always-on microphone).
 - **Push-to-talk:** both hold-to-talk and tap-to-start / tap-to-stop. **The wake word stays a top priority**, so everything can be done by voice alone.
-- **Everything is configurable by voice.** Every setting can be changed by voice ("Alfred, turn on quiet mode"), as well as from the web UI and CLI. Footman can also explain where a setting lives and what it does.
+- **Everything is configurable by voice.** Every setting can be changed by voice ("Alfred, turn on quiet mode"), as well as from the settings page or by editing `config.toml`. Footman can also explain where a setting lives and what it does.
 - **Replies:** spoken in the persona's voice **and** shown as a desktop notification by default (`replies.speak`, `replies.notify`). Quiet mode and quiet hours silence the speech but keep the notification ([ADR-0042](adr/0042-persona-replies-spoken-and-shown.md)).
 - **False wakes:** if no clear command follows the wake word, it is dropped silently.
 - **Languages:** English at launch. Spanish and Japanese are planned later, including a language-practice use case. Strings and command phrase lists are per-language from day one.
@@ -514,7 +514,7 @@ Annotations are hints from the plugin, so they can only be trusted as far as the
 - **Install** from a release archive URL (prebuilt binaries per platform, with sha256), a git URL, a local path, or a package-runner command (`uvx` / `npx`) for existing MCP servers. Footman shows the requested permissions and asks for approval (ADR-0056, ADR-0084). Each install is recorded in the install receipt.
 - **Tool metadata is cached at install**, so routing never has to start a plugin just to see what it offers.
 - **Lazy start** on first use, **idle shutdown**, and a **crash restart** with backoff. A plugin that keeps crashing is disabled, with a notification.
-- **Tool selection:** only the tools relevant to a request are sent to the AI (matched from plugin and tool descriptions), so many installed plugins don't bloat every prompt.
+- **Tool selection:** only the tools relevant to a request are sent to the AI (matched from plugin and tool descriptions), so many installed plugins don't bloat every prompt. Not built yet: today every enabled plugin's tools are sent, except those marked `web_search` while the provider searches.
 - **Data:** each plugin gets its own data folder; removing a plugin asks whether to keep that folder.
 
 ### Built: the host core (ADR-0053)
@@ -533,7 +533,7 @@ Annotations are hints from the plugin, so they can only be trusted as far as the
 - **Phrases:** `[[tools]].phrases` become fast-path rules after the built-in ones; they run the tool through the gate and can never shadow a built-in command (`stop`, `cancel everything`, `open {site}`, `read my messages`, ...).
 
 ### Built: install and setup (ADR-0056)
-- **One command:** `footman plugin install <name|path>` shows what the plugin is and asks for, in plain words, and asks y/N. It then fetches the programs the plugin needs, asks for its settings, runs its setup step, caches its tools, records the approval in the plugin's `install.json` and the install receipt, and switches it on. Restart Footman to use it.
+- **One command:** `footman plugin install <name|path>` shows what the plugin is and asks for, in plain words, and asks y/N. It then fetches the programs the plugin needs, asks for its settings, runs its setup step, caches its tools, records the approval in the plugin's `install.json` and the install receipt, and switches it on. It takes effect when Footman restarts, which happens for you when it runs as a service.
 - **Manifest:** `[[requires]]` (a program, how to check it, and per-platform downloads with a pinned sha256), `[setup]` (an interactive command the plugin owns) and `prompt` on `[config]` keys. See docs/plugins/README.md.
 - **Folders:** `<data>/plugins/<id>/{app,deps,data}`, `tools.json`, `install.json`. Required programs live only in `deps/`, which the host puts first on the plugin's `PATH`: never `~/.local/bin`, never `sudo`, never a system package.
 - **Settings contract:** secrets go to the OS keychain as `plugin.<id>.<key>`, the rest to `[plugins.<id>]`; at start the host gives the plugin only its own keys as `FOOTMAN_CONFIG_<KEY>` environment variables.
@@ -977,18 +977,18 @@ The owner's goal is to use the computer by voice alone, with the keyboard and mo
 | Launcher (open app, site, file) | **Base** | Done (`Launcher`); the most used command. |
 | Files: open by name, recent files, find by name | **Base** | Needed to "open a file and start writing"; local and offline; names only, content never read into the AI. Searching inside files is a plugin. |
 | System info and status | **Base** | Done (ADR-0043); local, read-only. |
-| Timers and reminders | **Base** | Local, no network, fast path. |
+| Timers and reminders | **Base** | Local, no network, fast path. Not built yet. |
 | Settings by voice, permissions, action log, confirmations | **Base** | Security-critical; cannot depend on a plugin (§29). |
 | Clipboard and selection ("copy that", "paste", what is selected), and the AI's `copy_to_clipboard` | **Base** | Part of the editing fallbacks (ADR-0046 section 7); `Platform.Clipboard`. The AI can copy a value it found (ADR-0076). |
 | Volume and media transport (play, pause, next) | **Base** | Done through the platform (volume, MPRIS). Streaming-service integrations are plugins. |
-| Web answers (current-information questions) | **Base** | A core assistant ability with one default backend, Claude's web search (ADR-0044). Other backends are plugins behind the same seam. |
+| Web answers (current-information questions) | **Base** | A core assistant ability with the provider's own search as the backend: Claude's web search (ADR-0044) or Gemini's Google Search grounding (ADR-0083). Other backends are plugins behind the same seam. |
 | Job manager and workers (Claude Code, Codex) | **Base** | Core to the assistant job (§19). |
 | Memory, personas, cost guardrails | **Base** | Core state (§18, §27). |
 | Local-model web search (SearXNG, Brave Search API) | **Plugin** | Needs a service and keys; only for offline and local-first users (#127). Built: `plugins/websearch/` (ADR-0078). |
-| Email (IMAP, Gmail, Microsoft Graph) | **Plugin** | One service per account, secrets, outward actions; per-user choice. |
-| Calendar (CalDAV, Google, Graph) | **Plugin** | Same: service, credentials, per-user choice. |
+| Email (IMAP, Gmail, Microsoft Graph) | **Plugin** | One service per account, secrets, outward actions; per-user choice. Built: `plugins/email/` over IMAP and SMTP, up to four accounts (ADR-0057, ADR-0074). |
+| Calendar (CalDAV, Google, Graph) | **Plugin** | Same: service, credentials, per-user choice. Built: `plugins/calendar/`, read-only, ICS feeds and CalDAV (ADR-0079). |
 | Notification inbox: read and announce the notifications other apps post (Teams in a browser or a desktop app, chat, mail) | **Base** | A monitor on the session bus is a privileged view like the accessibility bus (criterion 2); it needs no account, network or credentials and works offline. Opt-in, off by default, in memory only (ADR-0054). |
-| Messaging (Teams, Slack, Discord, SMS): send, search, history, replies | **Plugin** | Outward, untrusted input, one service each. Reading the desktop's notifications is the base row above. |
+| Messaging (Teams, Slack, Discord, SMS): send, search, history, replies | **Plugin** | Outward, untrusted input, one service each. Reading the desktop's notifications is the base row above. Built: Signal (ADR-0055). |
 | Stocks, finance and other data APIs | **Plugin** | Network APIs with keys and rate limits; only some users. |
 | Smart home (Home Assistant and others) | **Plugin** | Local network devices and tokens; only some users. |
 | Media services (Spotify, Plex, YouTube Music) | **Plugin** | Accounts and service APIs. |
@@ -1008,8 +1008,8 @@ The accessibility layer is the largest base item and the one with the most risk,
 | Phase | Work | Needs the owner's desktop |
 |---|---|---|
 | **A. Hands-free base** (Sprint 4, [`sprints/sprint-04.md`](sprints/sprint-04.md), epic #111) | `textedit`, the `platform.Accessibility` interface and fake, safety groundwork, the grammar and tools on the fake, the Linux AT-SPI backend, clicks by name, the number overlay, follow-up window, key chords, windows, scrolling, fallbacks, files, the AI tools, enablement | The AT-SPI probe (#112), the backend and overlay checks, window control, the acceptance run (#129) |
-| **B. Plugin host** (prerequisite for every plugin row; starts in parallel with A, no desktop needed) | P-01 host core and manifest (#130), P-02 permissions, install and sandbox (#131), P-03 MCP and `footman/*` adapters (#132), P-04 SDK, docs and the Troupe reference plugin (#134) | Only the Troupe check |
-| **C. First plugins** | SearXNG and Brave search (#127, built: ADR-0078), calendar, email (#135, tracking); then smart home, media, finance and the rest as wanted | Accounts and keys |
+| **B. Plugin host** (prerequisite for every plugin row; starts in parallel with A, no desktop needed) | P-01 host core and manifest (#130), P-02 permissions, install and sandbox (#131), P-03 MCP and `footman/*` adapters (#132), P-04 SDK, docs and the Troupe reference plugin (#134). Built (ADR-0053, 0056, 0058, 0080, 0084; the Python SDK; the Go SDK has no API yet), except the Troupe plugin | Only the Troupe check |
+| **C. First plugins** | SearXNG and Brave search (#127, built: ADR-0078), calendar (built: ADR-0079), email (#135, built: ADR-0057, ADR-0074), Signal (built: ADR-0055), Claude sessions (built: ADR-0075); then smart home, media, finance and the rest as wanted | Accounts and keys |
 | **D. Other platforms** (Sprint 10) | Windows UI Automation (#136), macOS AXUIElement (#137), plus their windows, keys and launcher | The owner's Windows laptop and a Mac |
 
 Phase B does not wait for A: the host needs no desktop and is independent of the accessibility layer. A plugin cannot get the accessibility layer until the host has a `screen` permission (ADR-0046 section 9.9), which is a later decision.
