@@ -342,6 +342,7 @@ type Pipeline struct {
 	nf         notifyState // the notification inbox and its announcements (notify.go)
 
 	settingsOpen SettingsOpener // opens the settings page (settingsui.go)
+	coach        coachState     // speech coaching (coaching.go)
 
 	// tap, while a voice enrollment runs, takes every segment instead of
 	// the pipeline (TapSegments, ADR-0077).
@@ -917,6 +918,8 @@ func (p *Pipeline) handleTranscript(ctx context.Context, id uint64, c claim, t s
 	// The turn is accepted: only now may the owner's voice in it adapt the
 	// profile (ADR-0077).
 	p.adaptVoice(ctx)
+	// A dictation of it may be measured for coaching (ADR-0086).
+	ctx = withDictSource(ctx, &dictSource{audio: c.seg.Audio, words: t.Words, keyboard: c.trig == TriggerDictate})
 	_ = p.handle(ctx, id, Utterance{Trigger: c.trig, Text: text, Ended: ended})
 }
 
@@ -974,6 +977,7 @@ func (p *Pipeline) dictate(ctx context.Context, id uint64, text string, ended ti
 		code = *p.codeMode
 	}
 	p.mu.Unlock()
+	raw := text // as heard, fillers and all, for coaching
 	scratchPrev := false
 	if !code { // code mode drops fillers itself and keeps repeats ("dash dash")
 		text = p.cfg.Cleaner.Clean(text)
@@ -1003,6 +1007,9 @@ func (p *Pipeline) dictate(ctx context.Context, id uint64, text string, ended ti
 		}
 	}
 	if text == "" {
+		if scratchPrev {
+			p.coachDictation(ctx, id, raw)
+		}
 		return nil
 	}
 	p.setState(id, Inserting)
@@ -1021,6 +1028,7 @@ func (p *Pipeline) dictate(ctx context.Context, id uint64, text string, ended ti
 	p.mu.Unlock()
 	p.noteTyped(ctx, text, terminal)
 	bus.Publish(p.d.Bus, Inserted, ins)
+	p.coachDictation(ctx, id, raw)
 	return nil
 }
 

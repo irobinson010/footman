@@ -210,6 +210,8 @@ func (s *Server) routes() http.Handler {
 	authed("POST /api/profiles/{name}/activate", s.profileActivate)
 	authed("POST /api/profiles/{name}/remove", s.profileRemove)
 	authed("POST /api/profiles/{name}/unset", s.profileUnset)
+	authed("GET /api/coaching", s.coachingGet)
+	authed("POST /api/coaching/forget", s.coachingForget)
 	authed("GET /api/plugins", s.pluginsList)
 	authed("GET /api/plugins/{id}/preview", s.pluginPreview)
 	authed("POST /api/plugins/{id}/install", s.pluginInstall)

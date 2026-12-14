@@ -18,6 +18,17 @@ While dictating, a notification and the tray icon show that the microphone is li
 
 While dictating you can also say, as a whole sentence on its own: "new line", "new paragraph", "scratch that" (or "delete that"), "go to the end", "go to the start", "end of line", "start of line", "select all", "undo", "redo", "press enter", "press tab", "press escape" and "save". In a terminal Footman never presses Enter, even if you say "press enter", and leaves out undo, redo, save and select all; end of line, start of line, tab and escape still work. Details: [ADR-0045](../adr/0045-voice-started-dictation.md).
 
+## Speech coaching
+
+Footman can keep numbers on how you dictate and tell you how it went. It is off until you turn it on: say "Alfred, turn on speech coaching", or switch on `coaching.enabled` on the settings page. From then on, for each thing you dictate by voice, Footman keeps the number of words, how long you spoke (and so your pace), filler words ("um", "uh", and "like", "you know" or "sort of" where you use them as fillers), corrections right after it ("scratch that", "undo", "replace … with …"), long pauses and how long your sentences are. It never keeps the text or the audio. If Footman knows your voice, only your dictation counts; push-to-talk always does.
+
+- "Alfred, how was my dictation this week" gives a short summary and one tip. The Speech coaching card at the top of the settings page's Settings tab shows the same, and `footman coaching` prints it.
+- "Alfred, give me a dictation exercise" gives you a sentence to read. Dictate it, then ask "how did I do" for a score out of 10 on pace, fillers and words.
+- The numbers are kept 90 days (`coaching.retention_days`). "Delete coaching stats" on the card, or `footman coaching forget`, deletes them all. Turning coaching off keeps what was measured until it ages out or you delete it.
+- Change which words count as fillers with `coaching.fillers`.
+
+Details: [ADR-0086](../adr/0086-speech-coaching.md).
+
 ## Pressing keys
 
 Say "Alfred, press control T", "press alt tab", "press escape", "press page down" or "press control shift T then escape". Say a count to repeat a key: "press down five times". You can name the modifiers control, shift, alt and super, the keys a to z, 0 to 9, F1 to F12, the arrows, home, end, page up, page down, tab, enter, escape, delete, backspace, space and some punctuation. Footman only takes a command that starts with "press" or "hit" and is all keys. In a terminal, "press enter" asks "Shall I press enter in the terminal?" first. When you ask the AI to do something that presses keys, Footman asks first before it sends (Control Enter, Control Shift Enter, Alt S, or Enter in a chat or mail message box), opens a run dialog (Super R, Alt F2), or closes a window with unsaved changes (Alt F4, Control W, Control Q; that last one needs a click). Your own spoken "press control enter" is not asked about. Where Footman can't tell whether there is unsaved work, it closes and says so. Some chords are never pressed by voice (`keys.deny`: Control Alt Delete, Control Alt with an F key, Super Space, and Footman's own hotkeys). Details: [ADR-0059](../adr/0059-spoken-key-chords.md).

@@ -187,7 +187,7 @@ personas/ashford/
 - Filler and false-start removal runs locally as a fast cleanup pass, with an optional AI polish.
 - **Inserting text** (`dictation.insert`, ADR-0022): `auto` types short single-line text whose characters are all on the current keyboard layout and pastes everything else. On Linux the layout check reads the compositor's keymap, and typing sends the layout's own keysyms at most 1,000 characters/s through one RemoteDesktop portal session. A restore token in the data folder means the permission dialog appears only once. Paste offers the text on the clipboard, marked so clipboard history skips it, and presses the focused app's paste keys through the same session. It puts the previous clipboard back once the app has read it (ADR-0029).
 - **Hotkeys** are bound with the desktop. Setup binds the key the user chose, and running setup again rebinds it. If the user later moves the shortcut in the desktop's settings, events still report the configured combination (ADR-0029). On KDE the daemon registers through KGlobalAccel with the stored key, so no dialog appears at login. A key another app holds is reported in `footman status` without stopping the other keys (ADR-0030).
-- Opt-in **speech coaching**, off by default: fillers per minute, speaking pace, and hedge words, tracked over time in SQLite, plus suggested exercises.
+- Opt-in **speech coaching** (`coaching.enabled`, off by default; ADR-0086): for each of the owner's spoken dictations, only numbers are kept in `footman.db`: words, speaking time and pace, filler words (`coaching.fillers`; ordinary words such as "like" only where set off as fillers), corrections right after it (scratch that, undo, replace), long pauses and sentence length. Never the text or the audio. With a voice profile only the owner's dictation counts (push-to-talk always does). Kept `coaching.retention_days` (90); `footman coaching forget` or the settings page deletes them. "Alfred, how was my dictation this week" gives a short spoken summary with one tip, as does the Speech coaching card on the settings page; "give me a dictation exercise" gives a sentence to read, scored on pace, fillers and words heard ("how did I do").
 
 ## 10. State and files
 
@@ -788,8 +788,10 @@ max_concurrent = 2
 worker = "claude-code"           # builtin | claude-code | codex
 code_edits = { new_branch = true, show_diff = true }
 
-[coaching]
+[coaching]                       # speech coaching (ADR-0086): numbers only, never text or audio
 enabled = false
+retention_days = 90
+fillers = ["um", "uh", "like", "you know", "sort of"]
 
 [web]
 listen = "127.0.0.1:7878"        # restart required
@@ -890,6 +892,7 @@ Method groups (sketch):
 | `history.*` / `memory.*` | `list`, `search`, `delete` |
 | `system.*` | `system.stop_everything`, `system.update` |
 | `voice.*` | `voice.status`, `voice.enroll.start`/`next`/`finish`/`cancel`, `voice.forget`, `voice.guests.end` (ADR-0077) |
+| `coaching.*` | `coaching.summary`, `coaching.forget` (ADR-0086) |
 
 ## 31. TTS bake-off plan
 

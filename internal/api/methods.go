@@ -96,6 +96,9 @@ type Deps struct {
 	// Voice is speaker recognition (ADR-0077), for voice.*. Nil means it is
 	// not available.
 	Voice *speaker.Recognizer
+	// Coach is speech coaching (ADR-0086), for coaching.*. Nil means it
+	// is not available.
+	Coach Coach
 	// Now is the clock for uptime (default time.Now).
 	Now func() time.Time
 }
@@ -134,6 +137,8 @@ func Register(s *Server, d Deps) {
 	s.Handle("voice.enroll.cancel", m.voiceEnrollCancel)
 	s.Handle("voice.forget", m.voiceForget)
 	s.Handle("voice.guests.end", m.voiceGuestsEnd)
+	s.Handle("coaching.summary", m.coachingSummary)
+	s.Handle("coaching.forget", m.coachingForget)
 }
 
 type methods struct {

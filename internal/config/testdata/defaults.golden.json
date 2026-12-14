@@ -8,6 +8,14 @@
   "audio.agc_max_gain_db": 24,
   "audio.prefer_echo_cancel": false,
   "coaching.enabled": false,
+  "coaching.fillers": [
+    "um",
+    "uh",
+    "like",
+    "you know",
+    "sort of"
+  ],
+  "coaching.retention_days": 90,
   "commands.allow": [
     "uptime",
     "df -h",

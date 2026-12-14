@@ -89,3 +89,4 @@ Each significant decision is recorded here, numbered and never deleted. A change
 | [0083](0083-gemini-provider.md) | Gemini provider: REST streaming, function calling and Google Search grounding | Proposed |
 | [0084](0084-install-from-an-address-git-and-mcp-servers.md) | Installing plugins from an address or git, and running existing MCP servers | Proposed |
 | [0085](0085-profiles.md) | Profiles: named sets of settings, switched by voice, judged by what they change | Proposed |
+| [0086](0086-speech-coaching.md) | Speech coaching: numbers only, the owner's dictation only, kept for a while | Proposed |

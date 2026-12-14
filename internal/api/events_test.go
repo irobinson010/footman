@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/irobinson010/footman/internal/bus"
+	"github.com/irobinson010/footman/internal/coaching"
 	"github.com/irobinson010/footman/internal/core"
 	"github.com/irobinson010/footman/internal/jobs"
 	"github.com/irobinson010/footman/internal/platform"
@@ -40,6 +41,9 @@ func TestEventData(t *testing.T) {
 		{core.DictationStatus{Active: true, Phase: core.PhaseDictating, Message: "Dictating — say 'stop dictation'"},
 			`{"active":true,"phase":"dictating","message":"Dictating — say 'stop dictation'"}`},
 		{core.DictationStatus{Message: "Dictation stopped.", Reason: core.EndIdle}, `{"active":false,"message":"Dictation stopped.","reason":"idle"}`},
+		{core.CoachingSample{Turn: 7, Stats: &coaching.Stats{Words: 12, Speaking: 4500 * time.Millisecond, Fillers: 2, FillerCounts: map[string]int{"um": 2}, Sentences: 1}},
+			`{"turn":7,"words":12,"speaking_ms":4500,"fillers":2,"filler_counts":{"um":2},"sentences":1}`},
+		{core.CoachingSample{Turn: 8, Correction: "undo"}, `{"turn":8,"correction":"undo"}`},
 		{platform.WakeListening, `{"mic":"wake_listening"}`},
 		{platform.Recording, `{"mic":"recording"}`},
 		{core.JobEvent{ID: "job-1", Prompt: "p", Update: jobs.Update{Status: jobs.Succeeded, Message: "done", At: at}},

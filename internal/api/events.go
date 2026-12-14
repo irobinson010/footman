@@ -151,6 +151,19 @@ type (
 		Target  string `json:"target,omitempty"`
 		Reason  string `json:"reason,omitempty"`
 	}
+	coachingData struct {
+		Turn         uint64         `json:"turn"`
+		Words        *int           `json:"words,omitempty"`
+		SpeakingMS   float64        `json:"speaking_ms,omitempty"`
+		Fillers      int            `json:"fillers,omitempty"`
+		FillerCounts map[string]int `json:"filler_counts,omitempty"`
+		Corrections  int            `json:"corrections,omitempty"`
+		LongPauses   int            `json:"long_pauses,omitempty"`
+		PausesKnown  bool           `json:"pauses_known,omitempty"`
+		Sentences    int            `json:"sentences,omitempty"`
+		Exercise     bool           `json:"exercise,omitempty"`
+		Correction   string         `json:"correction,omitempty"`
+	}
 	jobData struct {
 		ID      string    `json:"id"`
 		Prompt  string    `json:"prompt"`
@@ -222,6 +235,13 @@ func eventData(data any) any {
 		return g
 	case core.DictationStatus:
 		return dictationData(d)
+	case core.CoachingSample:
+		c := coachingData{Turn: d.Turn, Exercise: d.Exercise, Correction: d.Correction}
+		if st := d.Stats; st != nil {
+			c.Words, c.SpeakingMS, c.Fillers, c.FillerCounts = &st.Words, ms(st.Speaking), st.Fillers, st.FillerCounts
+			c.Corrections, c.LongPauses, c.PausesKnown, c.Sentences = st.Corrections, st.LongPauses, st.PausesKnown, st.Sentences
+		}
+		return c
 	case core.JobEvent:
 		return jobData{ID: d.ID, Prompt: d.Prompt, Status: d.Update.Status.String(), Message: d.Update.Message, At: d.Update.At}
 	}

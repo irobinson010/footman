@@ -23,7 +23,7 @@ func TestMigrateIdempotent(t *testing.T) {
 	ctx := context.Background()
 	s, p := open(t)
 	v, _ := s.SchemaVersion(ctx)
-	if v != 1 {
+	if v != 2 {
 		t.Fatalf("version %d", v)
 	}
 	var mode string
@@ -38,7 +38,7 @@ func TestMigrateIdempotent(t *testing.T) {
 	defer func() { _ = s2.Close() }()
 	var n int
 	_ = s2.db.QueryRow(`SELECT COUNT(*) FROM schema_migrations`).Scan(&n)
-	if n != 1 {
+	if n != 2 {
 		t.Fatalf("migrations recorded %d", n)
 	}
 }
@@ -47,13 +47,13 @@ func TestFailedMigrationRollsBack(t *testing.T) {
 	ctx := context.Background()
 	s, _ := open(t)
 	err := applyMigrations(ctx, s.db, []migration{
-		{1, "a", ""},
-		{2, "bad", `CREATE TABLE x (a); SELECT nope FROM missing;`},
+		{2, "a", ""},
+		{3, "bad", `CREATE TABLE x (a); SELECT nope FROM missing;`},
 	})
 	if err == nil {
 		t.Fatal("expected error")
 	}
-	if v, _ := s.SchemaVersion(ctx); v != 1 {
+	if v, _ := s.SchemaVersion(ctx); v != 2 {
 		t.Fatalf("version %d", v)
 	}
 	if _, err := s.db.Exec(`SELECT * FROM x`); err == nil {
