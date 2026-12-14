@@ -2,6 +2,10 @@
 
 This section is for people who install and use Footman: dictating text anywhere on your computer and talking to your assistant. You don't need to read about voice training, plugins or the internals to do that.
 
+New to Footman? Start with [Getting started](getting-started.md): build, setup, first commands, where settings live, plugins, and privacy in short.
+
+The examples say "Alfred"; use your persona's name instead (Ashford by default; also Klaus, Lucy and Pettigrew), or add a wake word of your own to `speech.wake.extra`.
+
 ## Hands-free dictation
 
 You don't need to hold a key. Say your assistant's name and one of these, and everything you say next is typed into the app you are in, until you stop it:
@@ -38,7 +42,7 @@ Highlight some text and say "Alfred, read this" (or "read the selection", "read 
 
 "Alfred, what's my public IP and copy it" works out of the box: Footman asks `net.public_ip_url` (one HTTPS request to `https://ifconfig.me/ip` by default), says the address and puts it on your clipboard. Leave out "copy it" to just hear it; "what's my local IP" reads your network addresses without asking anyone. The assistant can also copy anything it found for you ("copy that address").
 
-Footman can run commands on this computer for you, such as "Alfred, how much disk space do I have" (`df -h`) or "Alfred, run nvidia-smi". This is **off** until you switch it on in the settings page (Permissions, Running commands) or with `footman config set commands.shell ask`. It can never be switched on by voice; "set commands shell to off" by voice switches it off at once.
+Footman can run commands on this computer for you, such as "Alfred, how much disk space do I have" (`df -h`) or "Alfred, run nvidia-smi". This is **off** until you switch it on in the settings page (Permissions, Running commands) or in `config.toml` (`[commands]` `shell = "ask"`). It can never be switched on by voice; "set commands shell to off" by voice switches it off at once.
 
 | `commands.shell` | What happens |
 |---|---|
@@ -77,7 +81,7 @@ Enrolling sets `speaker.mode` to `limit` (if it was `off`). Then, for each comma
 
 When Footman refuses someone in `limit` mode it asks you, with a notification (and on the settings page's Permissions tab), whether to let that voice in as a guest for `speaker.guest_minutes` (60 by default). Only a click allows it: a spoken "yes" never does, because the person asking could say it. Guests are kept in memory only and are gone when Footman restarts; "End guest access" on the page or `footman voice guests end` ends it at once.
 
-Settings (Permissions, Your voice, or `footman config set`): `speaker.mode` (`off`, `limit`, `owner-only`), `speaker.threshold` (how alike a voice must sound to yours, 0.6 by default; the page shows the last score to tune it with), `speaker.guest_minutes` and `speaker.adapt` (on: your clearly recognized commands slowly update the summary, so a cold or another microphone does not lock you out; what you enrolled always keeps most of the weight). By voice you can only tighten them ("set speaker mode to owner only", "turn off speaker adapt"); loosening them needs a click.
+Settings (Permissions, Your voice, or `config.toml`): `speaker.mode` (`off`, `limit`, `owner-only`), `speaker.threshold` (how alike a voice must sound to yours, 0.6 by default; the page shows the last score to tune it with), `speaker.guest_minutes` and `speaker.adapt` (on: your clearly recognized commands slowly update the summary, so a cold or another microphone does not lock you out; what you enrolled always keeps most of the weight). By voice you can only tighten them ("set speaker mode to owner only", "turn off speaker adapt"); loosening them needs a click.
 
 What it does **not** do:
 
@@ -170,7 +174,7 @@ Say "Alfred, open my budget spreadsheet", "open the last PDF I downloaded", "ope
 
 ## Local models and other AI providers
 
-Besides Claude, Footman can use **Ollama** (`ai.provider = "ollama"`) and any server that speaks OpenAI's chat API: **OpenAI** (`"openai"`), **OpenRouter** (`"openrouter"`), **LM Studio** (`"lmstudio"`), **llama.cpp**'s `llama-server` (`"llamacpp"`) and **vLLM** (`"vllm"`). Each has its own section with its usual address already filled in; set `model`, and `url` when the server is elsewhere:
+Besides Claude, Footman can use **Gemini** (`ai.provider = "gemini"`), **Ollama** (`ai.provider = "ollama"`) and any server that speaks OpenAI's chat API: **OpenAI** (`"openai"`), **OpenRouter** (`"openrouter"`), **LM Studio** (`"lmstudio"`), **llama.cpp**'s `llama-server` (`"llamacpp"`) and **vLLM** (`"vllm"`). Each has its own section with its usual address already filled in; set `model`, and `url` when the server is elsewhere:
 
 ```toml
 [ai]
@@ -182,9 +186,9 @@ url = "http://localhost:11434"
 model = "llama3.2"               # pick a model that can use tools, or Footman can only talk
 ```
 
-OpenAI and OpenRouter need a key: store it with `footman setup` and set `api_key = "keychain:openai"` (or `keychain:openrouter`). Local servers need none. The settings page lists each provider's settings under **ai**.
+Gemini, OpenAI and OpenRouter need a key: `footman setup --provider gemini` (or `openai`, `openrouter`) stores it in the keychain and sets `api_key = "keychain:gemini"`. Local servers need none. Gemini uses `gemini-3-flash-preview` unless you set `model`, and answers web questions with Google Search when `ai.web_search` is on (Gemini 3 models only). The settings page lists each provider's settings under **ai**.
 
-With `ai.mode = "offline"` or `"local-first"`, requests go only to this computer and your local network (private addresses such as `192.168.x.x`); anything else is refused before it is sent, and the log says why. A model that cannot use tools still answers, but cannot act for you; the log names it. If Ollama runs on another machine, give its IP address (`http://192.168.1.20:11434`) rather than a name, or use offline mode, so that what the AI may see follows `context.local`. Details: [ADR-0082](../adr/0082-ollama-and-openai-compatible-providers.md).
+With `ai.mode = "offline"` or `"local-first"`, Claude and Gemini are refused, and the other providers' requests go only to this computer and your local network (private addresses such as `192.168.x.x`); anything else is refused before it is sent, and the log says why. A model that cannot use tools still answers, but cannot act for you; the log names it. If Ollama runs on another machine, give its IP address (`http://192.168.1.20:11434`) rather than a name, or use offline mode, so that what the AI may see follows `context.local`. Details: [ADR-0082](../adr/0082-ollama-and-openai-compatible-providers.md), [ADR-0083](../adr/0083-gemini-provider.md).
 
 ## Web answers with a local model
 
@@ -215,13 +219,28 @@ Say "Alfred, open settings" (or "open Footman settings", "show plugins") and you
 - **Settings**: every setting, with its description, default and limits. Changes keep the comments in `config.toml`. Settings that affect security or privacy ask you to confirm, and those that need a restart say so, with a Restart button when Footman runs as its service.
 - **Action log**: what Footman has done, newest first. It is read-only.
 
+The **Theme** button in the header picks the colours (Match system, Daylight, Midnight, Ember, Purple Fog, Meadow); the choice is kept in your browser.
+
 The page only exists on this computer (`127.0.0.1`, port `ui.web_port`, default 7381) and needs the one-time link, which works once and for a minute, so a bookmark of the address will say "not signed in". Switch it off with `ui.web = false`. Details: [ADR-0072](../adr/0072-local-settings-page.md).
 
-## Coming soon
+## Plugins
 
-- Install: downloading the binary or running the install script
-- Setup: `footman setup`, choosing a provider and a persona, and storing keys
-- Everyday use: dictation, commands, personas, and the break-glass stop
-- Uninstall: `footman uninstall` and the choices it offers for keeping config and data
+Plugins add integrations with outside services. The first-party ones:
 
-For the full design in the meantime, see [docs/design.md](../design.md), especially §11 (install and uninstall).
+| Plugin | What it does |
+|---|---|
+| [email](../../plugins/email/README.md) | Read and send mail over IMAP and SMTP, with several accounts |
+| [signal](../../plugins/signal/README.md) | Read and send Signal messages through signal-cli |
+| [calendar](../../plugins/calendar/README.md) | Read your CalDAV calendars and ICS feeds, and (if you turn it on) remind you before events |
+| [websearch](../../plugins/websearch/README.md) | Web answers through SearXNG or Brave Search, for providers that cannot search |
+| [claude-sessions](../../plugins/claude-sessions/README.md) | Ask about your local Claude Code sessions, and hear when one needs you |
+
+`footman plugin install email` (or the settings page's Plugins tab) shows what the plugin will do and download and asks you to approve it, then asks for its settings; passwords go to your keychain. `footman plugin list`, `setup`, `enable`, `disable` and `remove` manage them. Others' plugins install from a folder, a release archive checked against its SHA-256 (`https://example.com/plugin.tar.gz#sha256=...`), a git repository at one commit (`git+https://example.com/plugin.git@<commit>`), or an existing MCP server (`mcp:npx:<package>`, `mcp:uvx:<package>`); see `footman plugin -h`. Details: [ADR-0056](../adr/0056-plugin-install-and-setup.md), [ADR-0084](../adr/0084-install-from-an-address-git-and-mcp-servers.md).
+
+On Linux each plugin runs in a bubblewrap sandbox that shows it only its own folders, the folders its manifest asks for, and the network only if it asks (`plugin_host.sandbox`: `auto`, the default, runs without it when bubblewrap is missing and says so in `footman plugin list`; `always`; `never`). `plugin_host.unsandboxed` lists plugins you let run with your full rights. Details: [ADR-0080](../adr/0080-plugin-sandbox.md).
+
+## Uninstall
+
+`footman uninstall` removes everything setup and later commands recorded in the install receipt: the service, the hotkeys, the files it wrote. It asks whether to keep your config and data, and separately whether to delete the API keys from your keychain. `--dry-run` shows what it would remove; `--keep-config`, `--keep-data`, `--remove-secrets` and `--purge` answer the questions in advance.
+
+For the full design, see [docs/design.md](../design.md).

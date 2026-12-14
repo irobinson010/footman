@@ -42,14 +42,14 @@ Each significant decision is recorded here, numbered and never deleted. A change
 | [0036](0036-persona-pack-format.md) | Persona pack format as built | Accepted |
 | [0037](0037-interim-tts-sherpa-kokoro-piper.md) | Interim TTS: sherpa-onnx Kokoro and Piper voices, phonemized in Go | Accepted |
 | [0038](0038-permission-gate-and-action-log.md) | Permission gate and action log | Accepted |
-| [0039](0039-click-confirmations.md) | Click confirmations: broker, channels, expiry; tighten by voice, loosen by click | Accepted |
+| [0039](0039-click-confirmations.md) | Click confirmations: broker, channels, expiry, and tighten by voice / loosen by click | Accepted |
 | [0040](0040-clip-bank-and-acknowledgement-timing.md) | Clip bank and acknowledgement timing | Accepted |
 | [0041](0041-two-stage-wake-word.md) | Two-stage wake word: a sensitive spotter checked by speech-to-text | Accepted |
 | [0042](0042-persona-replies-spoken-and-shown.md) | The persona talks back: wiring, live reload, replies spoken and shown | Accepted |
 | [0043](0043-system-context-and-status-tool.md) | The AI knows the machine: "system" context item on by default, read-only system_status tool | Accepted |
 | [0044](0044-web-answers.md) | Web answers: provider-side web search, `ai.web_search` and `user.location` | Accepted |
 | [0045](0045-voice-started-dictation.md) | Voice-started dictation: sessions, stop phrases, navigation keys, notes and files | Accepted |
-| [0046](0046-hands-free-accessibility-layer.md) | Hands-free control: the accessibility layer (AT-SPI2, clicks, windows, keys, safety) | Accepted |
+| [0046](0046-hands-free-accessibility-layer.md) | Hands-free control: the accessibility layer | Accepted |
 | [0047](0047-followup-listening-and-voice-confirmation.md) | Follow-up listening and voice confirmation | Accepted |
 | [0048](0048-stt-falls-back-to-cpu-when-the-gpu-does-not-open.md) | Speech-to-text falls back to the CPU when the GPU does not open | Accepted |
 | [0049](0049-wake-feedback-and-latency-journal.md) | Wake feedback: earcon, "didn't catch that" cue, tray, latency line, debug aid | Accepted |
