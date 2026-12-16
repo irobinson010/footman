@@ -28,6 +28,10 @@ const loginHost = "https://login.microsoftonline.com"
 // maxTokenBody caps an answer of the sign-in service.
 const maxTokenBody = 1 << 20
 
+// maxPollInterval caps the polling interval the sign-in service asks for,
+// in seconds, so a strange answer cannot stall the sign-in past its code.
+const maxPollInterval = 60
+
 // errNotSignedIn is a missing or unusable refresh token.
 var errNotSignedIn = errors.New("not signed in")
 
@@ -197,6 +201,9 @@ func (a *auth) startDeviceCode(ctx context.Context, scopes string) (deviceCode, 
 	if dc.Interval <= 0 {
 		dc.Interval = 5
 	}
+	if dc.Interval > maxPollInterval {
+		dc.Interval = maxPollInterval
+	}
 	if dc.ExpiresIn <= 0 || dc.ExpiresIn > 1800 {
 		dc.ExpiresIn = 900
 	}
@@ -231,7 +238,7 @@ func (a *auth) waitDeviceCode(ctx context.Context, dc deviceCode, scopes string,
 			return a.take(ctx, tok, scopes)
 		case errors.As(err, &oe) && oe.Code == "authorization_pending":
 		case errors.As(err, &oe) && oe.Code == "slow_down":
-			interval += 5 * time.Second
+			interval = min(interval+5*time.Second, maxPollInterval*time.Second)
 		case errors.As(err, &oe) && (oe.Code == "expired_token" || oe.Code == "code_expired"):
 			return errExpired
 		case errors.As(err, &oe) && (oe.Code == "authorization_declined" || oe.Code == "access_denied" && oe.aadsts() == 0):

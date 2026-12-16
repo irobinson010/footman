@@ -161,7 +161,12 @@ func (s *server) dispatch(ctx context.Context, wg *sync.WaitGroup, req rpcMessag
 			ch := s.waiting[id]
 			s.mu.Unlock()
 			if ch != nil {
-				ch <- req
+				// A second answer to the same id is dropped rather than
+				// blocking the read loop.
+				select {
+				case ch <- req:
+				default:
+				}
 			}
 		}
 		return

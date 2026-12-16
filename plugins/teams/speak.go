@@ -49,7 +49,13 @@ func clean(s string, n int) string {
 // >>>, with any fence inside it defused, so a message cannot close the
 // frame and speak as Footman.
 func fenced(s string) string {
-	return "<<<" + strings.NewReplacer("<<<", "<<", ">>>", ">>").Replace(s) + ">>>"
+	// One pass of the replacer leaves a fence behind in a longer run (">>>>>>"
+	// becomes ">>>>"), so it runs until none is left.
+	r := strings.NewReplacer("<<<", "<<", ">>>", ">>")
+	for strings.Contains(s, "<<<") || strings.Contains(s, ">>>") {
+		s = r.Replace(s)
+	}
+	return "<<<" + s + ">>>"
 }
 
 // clock says a time of day: "3 pm", "3:30 pm", "noon", "midnight".

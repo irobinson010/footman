@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -41,10 +42,20 @@ func runSetup(ctx context.Context, st Settings, stErr error, o options, in io.Re
 	a := newAuth(o.login, st, httpClient(), o.now, logf)
 	t := &teams{g: &graph{base: o.graph, hc: httpClient(), auth: a, sleep: o.sleep}, s: st, now: o.now, loc: o.loc, logf: logf}
 
+	// Microsoft may rotate the refresh token on any renewal, the checks'
+	// included; the last one seen is what is kept.
+	var mu sync.Mutex
 	var newRefresh string
 	a.keep = func(_ context.Context, refresh string) error {
+		mu.Lock()
+		defer mu.Unlock()
 		newRefresh = refresh
 		return nil
+	}
+	latest := func() string {
+		mu.Lock()
+		defer mu.Unlock()
+		return newRefresh
 	}
 	if a.signedIn() {
 		if _, err := a.token(ctx, st.readScopes()); err == nil {
@@ -52,7 +63,7 @@ func runSetup(ctx context.Context, st Settings, stErr error, o options, in io.Re
 			say("\nYou are already signed in%s.", ifSo(who != "", " as "+who))
 			if !askYes(in, out, "Sign in again? [y/N] ") {
 				// A renewed token from the check above is still kept.
-				return check(ctx, t, st, out, secretsFile, newRefresh)
+				return check(ctx, t, st, out, secretsFile, latest)
 			}
 		}
 	}
@@ -79,21 +90,13 @@ func runSetup(ctx context.Context, st Settings, stErr error, o options, in io.Re
 	} else {
 		say("Signed in.")
 	}
-	return check(ctx, t, st, out, secretsFile, newRefresh)
+	return check(ctx, t, st, out, secretsFile, latest)
 }
 
-// check stores a new sign-in and tries what each part of the Graph route
-// needs, saying what works.
-func check(ctx context.Context, t *teams, st Settings, out io.Writer, secretsFile, refresh string) error {
+// check tries what each part of the Graph route needs, saying what works,
+// then stores the newest sign-in.
+func check(ctx context.Context, t *teams, st Settings, out io.Writer, secretsFile string, latest func() string) error {
 	say := func(format string, a ...any) { _, _ = fmt.Fprintf(out, format+"\n", a...) }
-	if refresh != "" {
-		if err := keepForInstall(secretsFile, refresh); err != nil {
-			say("\nThe sign-in could not be kept: %v.", err)
-			say(`After Footman restarts, say "sign in to Teams" to sign in by voice instead.`)
-		} else {
-			say("The sign-in is kept in your keychain.")
-		}
-	}
 	say("\nChecking what your organization allows:")
 	failed, blocked := false, false
 	report := func(what string, err error) {
@@ -116,6 +119,15 @@ func check(ctx context.Context, t *teams, st Settings, out io.Writer, secretsFil
 		report("Followed teams", err)
 		if err == nil && len(missing) > 0 {
 			say("  Not found among your teams: %s.", strings.Join(missing, ", "))
+		}
+	}
+	// Kept after the checks, which may have renewed (and so rotated) it.
+	if refresh := latest(); refresh != "" {
+		if err := keepForInstall(secretsFile, refresh); err != nil {
+			say("\nThe sign-in could not be kept: %v.", err)
+			say(`After Footman restarts, say "sign in to Teams" to sign in by voice instead.`)
+		} else {
+			say("\nThe sign-in is kept in your keychain.")
 		}
 	}
 	switch {

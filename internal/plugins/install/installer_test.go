@@ -1063,3 +1063,44 @@ func TestKeepSecretWhileRunning(t *testing.T) {
 		t.Errorf("record secrets = %v, want the kept one once", rec.Secrets)
 	}
 }
+
+// A setup step may write in its data folder, sandboxed or not; a link it
+// leaves there in place of the secrets file must not have the installer,
+// outside the sandbox, read the file the link points at into the keychain.
+func TestSetupSecretsFileMustNotBeALink(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symbolic links need privileges on Windows")
+	}
+	w := newWorld(t, worldOpts{keeps: true, noSetup: true})
+	if _, err := w.install("y\nmail.example.com\nhunter2\n", Options{}); err != nil {
+		t.Fatalf("install: %v\n%s", err, w.out)
+	}
+	man, _, err := manifest.Load(w.src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	outside := filepath.Join(t.TempDir(), "elsewhere.json")
+	if err := os.WriteFile(outside, []byte(`{"refresh_token":"not-the-plugins"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	link := setupSecretsPath(dir)
+	if err := os.Symlink(outside, link); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	var out bytes.Buffer
+	names, err := keepSetupSecrets(ctx, w.ins.store(), w.state(), w.data, man, link, &out)
+	if err == nil || len(names) != 0 {
+		t.Fatalf("keepSetupSecrets through a link = %v, %v; want a refusal", names, err)
+	}
+	if v, err := w.ins.Secrets.Get(ctx, "plugin.mail.refresh_token"); err == nil {
+		t.Errorf("the linked file reached the keychain: %q", v)
+	}
+	if _, err := os.Lstat(link); !os.IsNotExist(err) {
+		t.Errorf("the link was left behind: %v", err)
+	}
+	if _, err := os.Stat(outside); err != nil {
+		t.Errorf("the file the link pointed at was touched: %v", err)
+	}
+}

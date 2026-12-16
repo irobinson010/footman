@@ -103,14 +103,27 @@ func SecretKeeper(st Store, stateDir, dataDir string) func(ctx context.Context, 
 // out; so is a value that is not text.
 func keepSetupSecrets(ctx context.Context, st Store, stateDir, dataDir string, man *manifest.Manifest, path string, out io.Writer) ([]string, error) {
 	defer func() { _ = os.Remove(path) }()
-	f, err := os.Open(path) //nolint:gosec // the plugin's own data folder, a name Footman chose
+	// The step may write in this folder, sandboxed or not: a link left there
+	// would have Footman, outside the sandbox, read a file the step cannot
+	// see. Only a plain file is read, and the one opened must be it.
+	li, err := os.Lstat(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
+	if !li.Mode().IsRegular() {
+		return nil, errors.New("the setup step left its secrets in something other than a plain file")
+	}
+	f, err := os.Open(path) //nolint:gosec // the plugin's own data folder, a name Footman chose
+	if err != nil {
+		return nil, err
+	}
 	defer func() { _ = f.Close() }()
+	if fi, err := f.Stat(); err != nil || !os.SameFile(li, fi) {
+		return nil, errors.New("the setup step's secrets file changed while it was read")
+	}
 	b, err := io.ReadAll(io.LimitReader(f, maxSetupSecrets+1))
 	if err != nil {
 		return nil, err
