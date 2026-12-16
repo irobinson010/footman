@@ -249,7 +249,7 @@ func runDaemon(ctx context.Context, o daemonOptions, logw io.Writer) (err error)
 		}
 	}
 	plugs, err := host.New(host.Config{
-		DevDir: cfg.String("plugin_host.dev_dir"), Enabled: cfg.Strings("plugin_host.dev_enabled"),
+		DevDir: expandHome(cfg.String("plugin_host.dev_dir")), Enabled: cfg.Strings("plugin_host.dev_enabled"),
 		Installed: plugininstall.Enabled(cfg), Verify: plugininstall.Verifier(pluginState),
 		Approve:  plugininstall.DirVerifier(pluginState),
 		EnvFor:   plugininstall.EnvFunc(cfg, deps.Platform.Secrets()),
@@ -890,6 +890,20 @@ func commandsConfig(cfg *config.Config) core.CommandsConfig {
 // netConfig maps the net.* keys (ADR-0076).
 func netConfig(cfg *config.Config) core.NetConfig {
 	return core.NetConfig{PublicIPURL: cfg.String("net.public_ip_url")}
+}
+
+// expandHome turns a leading ~ into the home folder, so a setting can name a
+// folder the way a shell would. Anything else is returned as it is.
+func expandHome(p string) string {
+	rest, ok := strings.CutPrefix(p, "~")
+	if !ok || (rest != "" && rest[0] != '/') {
+		return p
+	}
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return p
+	}
+	return filepath.Join(home, rest)
 }
 
 // filesConfig maps the files.* keys (ADR-0067): a leading tilde in an extra

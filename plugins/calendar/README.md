@@ -85,7 +85,7 @@ Footman only fetches over an encrypted connection (`https://`; `webcal://` is re
 | `account3_*`, `account4_*` | The same for a third and a fourth calendar. |
 | `reminders` | `off` (the default), or how long before an event to remind you, such as `10m`. |
 
-Run `footman plugin setup calendar` at any time to change the calendars or to check them again. It does not ask about `reminders`: set that in the config file (below). To take a calendar away, delete its `account2_*` lines (and its keychain entries) from the plugin's section of the config file.
+Run `footman plugin setup calendar` at any time to change the calendars or to check them again. It asks about `reminders` too; you can also set it on the settings page or in the config file (below). To take a calendar away, delete its `account2_*` lines (and its keychain entries) from the plugin's section of the config file.
 
 ## What to say
 

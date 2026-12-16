@@ -96,7 +96,7 @@ func TestRunCommandOffHidesTheTool(t *testing.T) {
 		if slices.Contains(offered(req), core.RunCommandTool) {
 			t.Errorf("mode %q: run_command offered", mode)
 		}
-		for _, want := range []string{`commands.shell = "off"`, "footman config set commands.shell ask", "cannot be switched on by voice"} {
+		for _, want := range []string{`commands.shell = "off"`, `commands.shell = "ask"`, "cannot be switched on by voice"} {
 			if !strings.Contains(req.System, want) {
 				t.Errorf("mode %q: system prompt lacks %q", mode, want)
 			}

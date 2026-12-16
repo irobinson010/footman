@@ -39,7 +39,7 @@ var neverLoosenByVoice = []string{"commands."}
 // neverChangeByVoice lists keys that are never changed by voice in either
 // direction, not even with a click: where "what's my public IP" sends its
 // request (ADR-0076). No value of it is safer than another, so it is changed
-// only in the settings page or with footman config set.
+// only in the settings page or the config file.
 var neverChangeByVoice = []string{"net.public_ip_url"}
 
 // VoicePolicy decides whether the key at path may be changed by voice,
@@ -61,9 +61,9 @@ func VoicePolicy(path string) (k Key, v Verdict, reason string) {
 	case k.Type == Secret:
 		return k, VoiceNever, "it holds a secret"
 	case slices.Contains(neverChangeByVoice, k.Path):
-		return k, VoiceNever, "it decides where Footman sends a request; change it in the settings page or with footman config set"
+		return k, VoiceNever, "it decides where Footman sends a request; change it in the settings page or in the config file"
 	case neverLoosen(k.Path):
-		return k, VoiceNever, "it decides whether the AI may run commands on this computer; change it in the settings page (Permissions, Running commands) or with footman config set"
+		return k, VoiceNever, "it decides whether the AI may run commands on this computer; change it in the settings page (Permissions, Running commands) or in the config file"
 	case k.Sensitive:
 		return k, VoiceNeedsClick, "it affects security or permissions"
 	}

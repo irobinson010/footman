@@ -59,7 +59,6 @@ class Plugin:
         name: str | None = None,
         title: str | None = None,
         description: str | None = None,
-        phrases: Sequence[str] = (),
     ) -> Callable[[F], F]:
         """Register a tool at a permission level.
 
@@ -76,7 +75,7 @@ class Plugin:
             tool_name = name or fn.__name__
             if tool_name in self._tools:
                 raise ValueError(f"tool {tool_name!r} is already registered")
-            self._tools[tool_name] = (permission, list(phrases))
+            self._tools[tool_name] = (permission, [])
             self._server.add_tool(
                 fn, name=tool_name, title=title, description=description, annotations=_annotations(permission)
             )

@@ -137,7 +137,7 @@ func voiceEnroll(ctx context.Context, c voiceRPC, out io.Writer) (err error) {
 	switch {
 	case res.ModeSet:
 		_, _ = fmt.Fprintln(out, "Speaker mode is now \"limit\": a voice Footman does not know can only ask questions.\n"+
-			"Change it in the settings page (Permissions, Your voice) or with footman config set speaker.mode.")
+			"Change it in the settings page (Permissions, Your voice) or edit speaker.mode in the config file.")
 	default:
 		_, _ = fmt.Fprintf(out, "Speaker mode stays %q.\n", res.Status.Setting)
 	}

@@ -930,8 +930,8 @@ func TestDescribeWithNothingRisky(t *testing.T) {
 		t.Fatal(err)
 	}
 	text := strings.Join(Describe(man, "linux", "amd64"), "\n")
-	mustContain(t, text, "any address on the internet", "own private folder, and no other files", "type for you, and read your windows and clipboard",
-		"listen to what Footman is doing", "a: changes things on this computer (not declared, so Footman assumes this)", "asks you before every use")
+	mustContain(t, text, "any address on the internet", "own private folder, and no other files", "Footman does not grant that yet",
+		"listen to what Footman is doing", "a: changes things on this computer (not declared, so Footman assumes this)", "Tools that only look run without asking")
 	if strings.Contains(text, "setup step") || strings.Contains(text, "needs the program") {
 		t.Errorf("text mentions things the plugin does not have:\n%s", text)
 	}

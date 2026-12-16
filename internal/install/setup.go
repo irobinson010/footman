@@ -24,8 +24,9 @@ const (
 	DatabaseFile = "footman.db"
 )
 
-// Providers are the AI providers offered at setup (ADR-0004).
-var Providers = []string{"claude", "openai", "gemini", "ollama"}
+// Providers are the AI providers offered at setup (ADR-0004, ADR-0082): every
+// name ai.provider accepts. The first is the default.
+var Providers = []string{"claude", "openai", "gemini", "ollama", "openrouter", "lmstudio", "llamacpp", "vllm"}
 
 var providerName = regexp.MustCompile(`^[a-z][a-z0-9_-]*$`)
 
