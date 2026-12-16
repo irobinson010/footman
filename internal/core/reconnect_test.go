@@ -170,3 +170,32 @@ func TestMicrophoneOpenedAgainAfterTheStreamEnds(t *testing.T) {
 		t.Errorf("Run = %v, want context.Canceled", err)
 	}
 }
+
+// A stop while the microphone is being opened again mutes it: it is not
+// opened again, and it shows as muted rather than as waiting to reopen.
+func TestMutedMicrophoneNotOpenedAgain(t *testing.T) {
+	r := newRig(t, func(_ *core.Deps, c *core.Config) {
+		c.Reconnect = time.Millisecond
+	})
+	fa := r.plat.Audio().(*pfake.Audio)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- r.p.Run(ctx) }()
+
+	eventually(t, "the microphone to be opened again", func() bool { return fa.Opened() >= 3 })
+	r.p.Stop()
+	eventually(t, "the microphone to show as muted", func() bool { return r.p.Mic().State == core.MicMuted })
+	opened := fa.Opened()
+	time.Sleep(50 * time.Millisecond) // many reconnect waits
+	if got := fa.Opened(); got != opened {
+		t.Errorf("a muted microphone was opened again: %d opens, was %d", got, opened)
+	}
+	if got := r.p.Mic(); got.State != core.MicMuted || got.Error != "" {
+		t.Errorf("Mic while muted = %+v", got)
+	}
+
+	cancel()
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Errorf("Run = %v, want context.Canceled", err)
+	}
+}

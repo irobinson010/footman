@@ -240,15 +240,17 @@ func (in *Input) portalHotkeys(ctx context.Context, p *portalConn, hs []hotkey) 
 	sigs, cancelSigs := p.subscribe(func(s *dbus.Signal) bool {
 		return s.Name == portalGS+".Activated" || s.Name == portalGS+".Deactivated"
 	}, 64)
+	// A restarted portal has forgotten the session: end, so the caller
+	// registers again. Watched before binding, so a restart during it is
+	// not missed.
+	restarted, cancelRestarted := p.ownerChanged(portalDest)
 	s, _, err := in.bindPortal(ctx, p, hs)
 	if err != nil {
 		cancelSigs()
+		cancelRestarted()
 		return nil, fmt.Errorf("linux input: binding hotkeys: %w", err)
 	}
 	closed, cancelClosed := p.sessionClosed(s)
-	// A restarted portal has forgotten the session: end, so the caller
-	// registers again.
-	restarted, cancelRestarted := p.ownerChanged(portalDest)
 	out := make(chan platform.HotkeyEvent, 16)
 	go func() {
 		defer close(out)
@@ -317,6 +319,20 @@ func (in *Input) kglobalaccelHotkeys(ctx context.Context, hs []hotkey) (<-chan p
 	if err != nil {
 		return nil, err
 	}
+	p, err := in.portal()
+	if err != nil {
+		return nil, err
+	}
+	// KGlobalAccel (KWin on Plasma 6) restarting forgets the registration:
+	// end, so the caller registers again. Watched before registering, so a
+	// restart during it is not missed.
+	restarted, cancelRestarted := p.ownerChanged(kglobalaccelDest)
+	serving := false
+	defer func() {
+		if !serving {
+			cancelRestarted()
+		}
+	}()
 	byID := map[string]string{}
 	var registered [][]string
 	unregister := func() {
@@ -358,20 +374,20 @@ func (in *Input) kglobalaccelHotkeys(ctx context.Context, hs []hotkey) (<-chan p
 		unregister()
 		return nil, fmt.Errorf("linux input: KGlobalAccel: %w", err)
 	}
-	if err := c.AddMatchSignal(dbus.WithMatchObjectPath(comp), dbus.WithMatchInterface(kglobalaccelComp)); err != nil {
+	compMatch := []dbus.MatchOption{dbus.WithMatchObjectPath(comp), dbus.WithMatchInterface(kglobalaccelComp)}
+	if err := c.AddMatchSignal(compMatch...); err != nil {
 		unregister()
 		return nil, err
 	}
-	p, _ := in.portal()
 	sigs, cancel := p.subscribe(func(s *dbus.Signal) bool {
 		return s.Path == comp && (s.Name == kglobalaccelComp+".globalShortcutPressed" || s.Name == kglobalaccelComp+".globalShortcutReleased")
 	}, 64)
-	// KGlobalAccel (KWin on Plasma 6) restarting forgets the registration:
-	// end, so the caller registers again.
-	restarted, cancelRestarted := p.ownerChanged(kglobalaccelDest)
+	serving = true
 	out := make(chan platform.HotkeyEvent, 16)
 	go func() {
 		defer close(out)
+		// Registered again after a restart: do not pile up match rules.
+		defer func() { _ = c.RemoveMatchSignal(compMatch...) }()
 		defer cancel()
 		defer cancelRestarted()
 		gone := false

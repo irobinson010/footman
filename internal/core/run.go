@@ -107,12 +107,14 @@ func (p *Pipeline) Mic() MicStatus {
 		return MicStatus{State: MicOff}
 	case p.rec != nil:
 		return MicStatus{State: MicRecording}
-	case p.mic.waiting != "":
-		return MicStatus{State: MicStopped, Error: p.mic.waiting + "; trying again"}
 	case p.muted:
 		return MicStatus{State: MicMuted}
 	case p.mic.pttOnly || p.wakeOff:
 		return MicStatus{State: MicPushToTalk}
+	case p.mic.waiting != "":
+		// After mute and listening off: a microphone the owner closed is
+		// not waiting to open again.
+		return MicStatus{State: MicStopped, Error: p.mic.waiting + "; trying again"}
 	}
 	return MicStatus{State: MicOn}
 }
@@ -156,6 +158,9 @@ func (p *Pipeline) microphone(ctx context.Context) error {
 	for {
 		p.mu.Lock()
 		muted, off, recording, changed := p.muted, p.wakeOff, p.rec != nil, p.changed
+		if muted || off {
+			p.mic.waiting = "" // closed on purpose now, not waiting to reopen
+		}
 		p.mu.Unlock()
 		if muted || off || recording {
 			if !recording { // a recording shows its own status
@@ -179,7 +184,7 @@ func (p *Pipeline) microphone(ctx context.Context) error {
 		// Let the last utterances finish; if one of them was a stop, stay up
 		// muted for the hotkeys rather than returning.
 		turns.Wait()
-		if err == nil && p.Muted() {
+		if err == nil && p.closedOnPurpose() {
 			continue
 		}
 		if p.cfg.Reconnect <= 0 {
@@ -206,6 +211,15 @@ func (p *Pipeline) microphone(ctx context.Context) error {
 			return ctx.Err()
 		}
 	}
+}
+
+// closedOnPurpose reports whether the microphone is muted (a stop) or
+// wake-word listening is off, so a stream that ended is not a failure to
+// retry.
+func (p *Pipeline) closedOnPurpose() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.muted || p.wakeOff
 }
 
 // backoff is the wait between tries with Config.Reconnect: first, doubling

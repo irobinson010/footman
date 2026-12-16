@@ -3,12 +3,15 @@
 package linux
 
 import (
+	"context"
 	"log"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/godbus/dbus/v5"
 )
 
 // A service started at login can start before the desktop has imported its
@@ -45,6 +48,9 @@ var sessionEnv struct {
 // sessionRecheck is how often an incomplete session is looked up again.
 const sessionRecheck = 5 * time.Second
 
+// managerEnvTimeout bounds asking the user manager for its environment.
+const managerEnvTimeout = 2 * time.Second
+
 // managerEnv returns the user service manager's environment. A variable so
 // tests can replace it.
 var managerEnv = func() ([]string, error) {
@@ -53,9 +59,13 @@ var managerEnv = func() ([]string, error) {
 		return nil, err
 	}
 	defer func() { _ = conn.Close() }()
-	v, err := conn.Object("org.freedesktop.systemd1", "/org/freedesktop/systemd1").
-		GetProperty("org.freedesktop.systemd1.Manager.Environment")
-	if err != nil {
+	// Bounded: callers (pasting, launching apps) wait on this.
+	ctx, cancel := context.WithTimeout(context.Background(), managerEnvTimeout)
+	defer cancel()
+	var v dbus.Variant
+	if err := conn.Object("org.freedesktop.systemd1", "/org/freedesktop/systemd1").
+		CallWithContext(ctx, "org.freedesktop.DBus.Properties.Get", 0, "org.freedesktop.systemd1.Manager", "Environment").
+		Store(&v); err != nil {
 		return nil, err
 	}
 	env, _ := v.Value().([]string)
