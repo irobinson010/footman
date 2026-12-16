@@ -95,7 +95,7 @@ var decisions = map[string]decision{
 	"speech.unload_after":     ordinary,
 
 	"ai.mode":                 tighten(true, "cloud", "offline"),
-	"ai.provider":             byVoice,
+	"ai.provider":             clickOnly("ollama", "openai"),
 	"ai.web_search":           tighten(true, true, false),
 	"ai.context.turns":        byVoice,
 	"ai.context.ttl":          byVoice,
@@ -329,6 +329,17 @@ func TestTightensCasesMatchDecisions(t *testing.T) {
 	for path, d := range decisions {
 		if d.tightens && !slices.Contains(cased, path) {
 			t.Errorf("%s: the decision gives a direction that Tightens does not have", path)
+		}
+	}
+}
+
+// The settings page asks for its confirm only on keys marked Sensitive, while
+// voice and a profile switch also guard keys under a never-by-voice prefix:
+// every guarded key must be marked, so the three agree.
+func TestGuardedKeysAreSensitive(t *testing.T) {
+	for _, k := range Schema() {
+		if guarded(k) != k.Sensitive {
+			t.Errorf("%s: guarded %v but sensitive %v", k.Path, guarded(k), k.Sensitive)
 		}
 	}
 }
