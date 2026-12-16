@@ -515,6 +515,11 @@ func runDaemon(ctx context.Context, o daemonOptions, logw io.Writer) (err error)
 			p.SetNet(netConfig(c))
 			p.SetFollowUp(c.Bool("speech.followup.enabled"), followUpTimeout(c))
 			p.SetCoaching(coachingConfig(c, coach))
+			// A shorter coaching.retention_days takes effect now, not at
+			// the next daily prune.
+			if _, err := coach.Prune(bctx); err != nil && bctx.Err() == nil {
+				logf("coaching retention: %v", err)
+			}
 			p.SetContext(contextTurns(c), contextTTL(c))
 			applyNotifications(c)
 			p.SetEarcon(c.Bool("speech.wake.earcon"))

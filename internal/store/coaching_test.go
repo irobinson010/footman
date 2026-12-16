@@ -1,8 +1,11 @@
 package store
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 )
@@ -73,5 +76,29 @@ func TestCoachingRows(t *testing.T) {
 	}
 	if all, _ := s.CoachingSince(ctx, time.Time{}); len(all) != 0 {
 		t.Errorf("after forget: %+v", all)
+	}
+}
+
+// Forget leaves no trace of the rows in the database file or its log.
+func TestForgetCoachingLeavesNoTrace(t *testing.T) {
+	ctx := context.Background()
+	s, path := open(t)
+	if _, err := s.AddCoaching(ctx, CoachingRow{Words: 3, Fillers: 1, FillerCount: map[string]int{"zxqmarkerfiller": 1}}); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := s.ForgetCoaching(ctx); err != nil || n != 1 {
+		t.Fatalf("forget = %d %v", n, err)
+	}
+	for _, f := range []string{path, path + "-wal"} {
+		b, err := os.ReadFile(f)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if bytes.Contains(b, []byte("zxqmarkerfiller")) {
+			t.Errorf("%s still holds a deleted row", filepath.Base(f))
+		}
 	}
 }

@@ -219,3 +219,25 @@ func TestCoachingSettingsByVoice(t *testing.T) {
 		t.Error("went to the AI")
 	}
 }
+
+// The spoken summary is numbers about the owner's dictation: it is said, but
+// kept out of the action log's events, which outlive coaching's retention
+// and its "forget".
+func TestCoachingSummaryNotLogged(t *testing.T) {
+	r := newRig(t, nil)
+	fast := bus.Subscribe(r.bus, core.FastPathDone, 8)
+	replied := bus.Subscribe(r.bus, core.Replied, 8)
+	r.p.SetCoaching(core.CoachingConfig{Enabled: true, Coach: fakeCoach{coaching.Summary{Spoken: "This week you dictated 1,240 words."}}})
+	r.submit(core.TriggerWake, "Footman, how was my dictation this week?")
+	if s := strings.Join(spoken(r.tts), " "); !strings.Contains(s, "1,240 words") {
+		t.Fatalf("said %q", s)
+	}
+	ev := await(t, fast, func(e core.FastPathRan) bool { return e.Rule == "coaching" })
+	if strings.Contains(ev.Reply, "1,240") {
+		t.Errorf("fast-path event carries the numbers: %q", ev.Reply)
+	}
+	rep := await(t, replied, func(core.Reply) bool { return true })
+	if strings.Contains(rep.Text, "1,240") {
+		t.Errorf("reply event carries the numbers: %q", rep.Text)
+	}
+}

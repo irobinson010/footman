@@ -259,6 +259,9 @@ func (p *Pipeline) coachSummary(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	// The numbers are spoken, not logged: the action log has its own
+	// retention and would outlive coaching's (and "forget").
+	quoteReply(ctx)
 	return s.Spoken, nil
 }
 
@@ -291,6 +294,7 @@ func (p *Pipeline) coachResult(ctx context.Context) string {
 	case !c.cfg.Enabled:
 		return coachOff
 	case c.result != nil && now.Before(c.resultUntil):
+		quoteReply(ctx)
 		return c.result.Spoken()
 	case c.exercise != "" && now.Before(c.exerciseUntil):
 		return "I haven't heard you dictate the exercise yet. It was: " + c.exercise

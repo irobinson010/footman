@@ -114,5 +114,8 @@ func (s *Store) ForgetCoaching(ctx context.Context) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
+	// Fold the write-ahead log back in and empty it, so no copy of the
+	// deleted rows stays in footman.db-wal. A busy log is not an error.
+	_, _ = s.db.ExecContext(ctx, `PRAGMA wal_checkpoint(TRUNCATE)`)
 	return r.RowsAffected()
 }
