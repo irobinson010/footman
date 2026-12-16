@@ -400,10 +400,14 @@ func TestKeyProblems(t *testing.T) {
 
 func TestMidStreamProblems(t *testing.T) {
 	t.Run("safety stop", func(t *testing.T) {
-		f := newFakeAPI(t, ok(`{"candidates":[{"content":{"parts":[{"text":"I"}]},"finishReason":"SAFETY"}]}`))
+		f := newFakeAPI(t, ok(`{"candidates":[{"content":{"parts":[{"text":"I"}]},"finishReason":"SAFETY"}],"usageMetadata":{"promptTokenCount":20,"candidatesTokenCount":1}}`))
 		_, err := chat(t, newProvider(f, ""), llm.Request{Messages: []llm.Message{user("x")}})
 		if err == nil || !strings.Contains(err.Error(), "SAFETY") {
 			t.Errorf("err = %v", err)
+		}
+		// The tokens were spent, so the error carries them for the cost caps.
+		if u, ok := llm.ErrorUsage(err); !ok || u.InputTokens != 20 || u.OutputTokens != 1 {
+			t.Errorf("usage = %+v, %v", u, ok)
 		}
 	})
 	t.Run("blocked prompt", func(t *testing.T) {

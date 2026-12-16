@@ -277,7 +277,7 @@ func (p *Pipeline) handleBusySegment(ctx context.Context, c claim) {
 	if pending {
 		// An answer from a voice that is not the owner's does not count
 		// (ADR-0077); the stop below works for any voice.
-		voice = p.startVoiceCheck(ctx, c.trig, c.voiceAudio())
+		voice = p.startVoiceCheck(ctx, c.trig, c.voiceAudio(), c.alone)
 	}
 	t, err := p.d.STT.Transcribe(ctx, c.seg.Audio)
 	text, ok := t.Text, err == nil

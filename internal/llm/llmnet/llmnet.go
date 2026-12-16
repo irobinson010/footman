@@ -466,14 +466,43 @@ func (l *Lines) Next() ([]byte, error) {
 	}
 }
 
+// Reasoning modes (config ai.providers.<name>.reasoning) say how a reply's
+// inline reasoning is found.
+const (
+	// ReasoningAuto strips reasoning that starts the reply with <think>.
+	// Text before any tag is spoken at once, so a reply whose opening
+	// <think> came from the chat template is not caught.
+	ReasoningAuto = "auto"
+	// ReasoningStrip is for models whose chat template supplies the
+	// opening <think>: everything up to the first </think> is reasoning.
+	// Nothing is spoken until it arrives, and a reply that never closes
+	// it is all reasoning.
+	ReasoningStrip = "strip"
+	// ReasoningNone passes the reply through as it is.
+	ReasoningNone = "none"
+)
+
 // ThinkFilter removes the reasoning that some local models (DeepSeek-R1,
 // Qwen3 and the like, served without a reasoning parser) write at the start
 // of their reply between <think> and </think>, so it is never spoken. Feed
-// it the text as it streams and Flush it at the end. The zero value is ready.
+// it the text as it streams and Flush it at the end. The zero value is ready
+// and works as ReasoningAuto; NewThinkFilter makes one for another mode.
 type ThinkFilter struct {
 	buf     string
 	inThink bool
 	passing bool // visible text has started; the rest is passed through
+}
+
+// NewThinkFilter returns a filter for a reasoning mode (ReasoningAuto,
+// ReasoningStrip or ReasoningNone). Empty or unknown means ReasoningAuto.
+func NewThinkFilter(mode string) ThinkFilter {
+	switch mode {
+	case ReasoningStrip:
+		return ThinkFilter{inThink: true}
+	case ReasoningNone:
+		return ThinkFilter{passing: true}
+	}
+	return ThinkFilter{}
 }
 
 const (

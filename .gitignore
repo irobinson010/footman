@@ -1,5 +1,7 @@
 # Binaries and build output
 /bin/
+# `go build ./plugins/<name>` run at the top writes the binary here
+/calendar
 /plugins/*/bin/
 /dist/
 *.exe

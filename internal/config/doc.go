@@ -47,6 +47,10 @@ type Doc struct {
 	headers map[string]int
 	// lastRoot is the offset after the last root-level key/value, or -1.
 	lastRoot int
+	// owner[key path] is the [table] a key/value was written in ("" for
+	// the root), for keys written directly in a table (not inline-table
+	// members).
+	owner map[string]string
 }
 
 // ParseDoc parses config text for editing. It checks TOML syntax only; use
@@ -57,7 +61,7 @@ func ParseDoc(src []byte) (*Doc, error) { return newDoc(src) }
 func (d *Doc) Bytes() []byte { return append([]byte{}, d.src...) }
 
 func newDoc(src []byte) (*Doc, error) {
-	d := &Doc{src: append([]byte{}, src...), raw: map[string]any{}, spans: map[string]span{}, section: map[string]int{}, headers: map[string]int{}, lastRoot: -1}
+	d := &Doc{src: append([]byte{}, src...), raw: map[string]any{}, spans: map[string]span{}, section: map[string]int{}, headers: map[string]int{}, lastRoot: -1, owner: map[string]string{}}
 	if err := toml.Unmarshal(d.src, &d.raw); err != nil {
 		var de *toml.DecodeError
 		if errors.As(err, &de) {
@@ -90,6 +94,7 @@ func (d *Doc) index() {
 			if inArray {
 				continue
 			}
+			d.owner[join(table, keyPath(n))] = table
 			end := d.walk(&p, n, table)
 			if table == "" {
 				d.lastRoot = lineEnd(d.src, end)
@@ -857,6 +862,13 @@ func (d *Doc) splice(key, lit string) ([]byte, error) {
 	if p, inner, ok := ProfileKey(key); ok {
 		if _, own := d.section[table]; !own {
 			table, name = ProfilesPrefix+"."+p, inner
+			// A profile written as dotted keys in another table
+			// ("work.replies.speak = ..." under [profiles]) gets the new
+			// key there too: a [profiles.<name>] table after it would
+			// define the profile twice, which TOML refuses.
+			if t, ok := d.profileTable(p); ok && t != table {
+				table, name = t, strings.TrimPrefix(key, t+".")
+			}
 		}
 	}
 	line := name + " = " + lit + "\n"
@@ -878,6 +890,27 @@ func (d *Doc) splice(key, lit string) ([]byte, error) {
 	}
 	out = append(out, "["+table+"]\n"...)
 	return append(out, line...), nil
+}
+
+// profileTable is the [table] that a profile's settings are written in: its
+// own [profiles.<name>] table, or else the table its dotted keys are in
+// ("profiles", or "" for the root). ok is false for a profile with neither.
+func (d *Doc) profileTable(name string) (string, bool) {
+	own := ProfilesPrefix + "." + name
+	if _, ok := d.section[own]; ok {
+		return own, true
+	}
+	var tables []string
+	for p, t := range d.owner {
+		if strings.HasPrefix(p, own+".") && !strings.HasPrefix(t, own) {
+			tables = append(tables, t)
+		}
+	}
+	if len(tables) == 0 {
+		return "", false
+	}
+	sort.Strings(tables) // the same answer every time
+	return tables[0], true
 }
 
 // insertAt inserts whole lines at a line boundary, adding the missing final

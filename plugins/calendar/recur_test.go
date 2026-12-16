@@ -7,6 +7,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/teambition/rrule-go"
 )
 
 func mustLoc(t *testing.T, name string) *time.Location {
@@ -368,5 +370,139 @@ func TestVTimezoneZoneIsSafeToShare(t *testing.T) {
 		if n != 5 {
 			t.Errorf("expand %d: %d occurrences, want 5", i, n)
 		}
+	}
+}
+
+// An hourly rule from decades back is started just before the range, so it
+// is not stepped through hour by hour to reach it (it used to hit the step
+// cap and show nothing), and it keeps its alignment.
+func TestOldHourlyRuleIsSkippedAhead(t *testing.T) {
+	start := time.Date(1950, 1, 1, 8, 30, 0, 0, time.UTC)
+	src := "BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:h\nSUMMARY:Every hour\nDTSTART:19500101T083000Z\nRRULE:FREQ=HOURLY\nEND:VEVENT\n" +
+		"BEGIN:VEVENT\nUID:f\nSUMMARY:Every five\nDTSTART:19500101T083000Z\nRRULE:FREQ=HOURLY;INTERVAL=5\nEND:VEVENT\n" +
+		"BEGIN:VEVENT\nUID:w\nSUMMARY:Weekday nine\nDTSTART:19500101T090000Z\nRRULE:FREQ=HOURLY;BYDAY=MO,TU,WE,TH,FR;BYHOUR=9\nEND:VEVENT\n" +
+		"BEGIN:VEVENT\nUID:c\nSUMMARY:Counted\nDTSTART:19500101T083000Z\nRRULE:FREQ=HOURLY;COUNT=3\nEND:VEVENT\nEND:VCALENDAR\n"
+	root, err := parseICS(strings.NewReader(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	from := time.Date(2026, 12, 14, 0, 0, 0, 0, time.UTC) // a Monday
+	to := from.AddDate(0, 0, 1)
+	got, cut := expandAll(readEvents(root, time.UTC, "c"), from, to, time.UTC)
+	if cut != 0 {
+		t.Errorf("%d rule(s) cut short", cut)
+	}
+	var five []time.Time
+	n := map[string]int{}
+	for _, e := range got {
+		n[e.Title]++
+		if e.Title == "Every five" {
+			five = append(five, e.Start)
+		}
+	}
+	if n["Every hour"] != 24 || n["Weekday nine"] != 1 || n["Counted"] != 0 {
+		t.Errorf("counts = %v", n)
+	}
+	var want []time.Time
+	for w := from; w.Before(to); w = w.Add(30 * time.Minute) {
+		if w.Sub(start)%(5*time.Hour) == 0 {
+			want = append(want, w)
+		}
+	}
+	if fmt.Sprint(five) != fmt.Sprint(want) {
+		t.Errorf("every five hours: %v, want %v", five, want)
+	}
+}
+
+// A rule that cannot be started later (BYSETPOS) keeps the step cap, and
+// says it was cut short.
+func TestOldHourlyRuleWithSetposIsCutShort(t *testing.T) {
+	src := "BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:s\nSUMMARY:Half hours\nDTSTART:19900101T000000Z\nRRULE:FREQ=HOURLY;BYMINUTE=0,30;BYSETPOS=1,2\nEND:VEVENT\nEND:VCALENDAR\n"
+	root, err := parseICS(strings.NewReader(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	from := time.Date(2026, 12, 14, 0, 0, 0, 0, time.UTC)
+	got, cut := expandAll(readEvents(root, time.UTC, "c"), from, from.AddDate(0, 0, 1), time.UTC)
+	if cut != 1 {
+		t.Errorf("cut = %d, want 1 (got %d occurrences)", cut, len(got))
+	}
+}
+
+func TestSkipAhead(t *testing.T) {
+	start := time.Date(1601, 1, 1, 2, 15, 0, 0, time.UTC)
+	from := time.Date(2026, 12, 14, 0, 0, 0, 0, time.UTC)
+	opt := &rrule.ROption{Freq: rrule.HOURLY, Interval: 7}
+	got := skipAhead(opt, start, from)
+	if !got.Before(from) || from.Sub(got) > 14*time.Hour {
+		t.Errorf("start %v is not just before %v", got, from)
+	}
+	if (got.Unix()-start.Unix())%(7*3600) != 0 {
+		t.Errorf("start %v is not a whole number of intervals after %v", got, start)
+	}
+	for _, o := range []*rrule.ROption{
+		{Freq: rrule.HOURLY, Count: 5},
+		{Freq: rrule.HOURLY, Bysetpos: []int{1}},
+		{Freq: rrule.DAILY},
+	} {
+		if got := skipAhead(o, start, from); !got.Equal(start) {
+			t.Errorf("%+v: start moved to %v", o, got)
+		}
+	}
+	if got := skipAhead(opt, from, start); !got.Equal(from) {
+		t.Errorf("a start after the range moved to %v", got)
+	}
+}
+
+// Started later, an old hourly rule in a zone with DST still gives exactly
+// the occurrences stepping from its real start would, across the clock
+// change, with an EXDATE and a moved occurrence (RECURRENCE-ID) inside the
+// range.
+func TestOldHourlyRuleSkippedAheadKeepsExceptions(t *testing.T) {
+	ny := mustLoc(t, "America/New_York")
+	src := "BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:h\nSUMMARY:Check\n" +
+		"DTSTART;TZID=America/New_York:20000103T013000\nDTEND;TZID=America/New_York:20000103T014500\n" +
+		"RRULE:FREQ=HOURLY;INTERVAL=5;BYDAY=SA,SU,MO\n" +
+		"EXDATE;TZID=America/New_York:20260308T123000\nEND:VEVENT\n" +
+		"BEGIN:VEVENT\nUID:h\nSUMMARY:Moved\nRECURRENCE-ID;TZID=America/New_York:20260309T083000\n" +
+		"DTSTART;TZID=America/New_York:20260309T090000\nDTEND;TZID=America/New_York:20260309T091500\nEND:VEVENT\nEND:VCALENDAR\n"
+	root, err := parseICS(strings.NewReader(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Saturday to Tuesday, over the spring-forward of Sunday 8 March 2026.
+	from := time.Date(2026, 3, 7, 0, 0, 0, 0, ny)
+	to := time.Date(2026, 3, 10, 0, 0, 0, 0, ny)
+	got, cut := expandAll(readEvents(root, ny, "c"), from, to, ny)
+	if cut != 0 {
+		t.Errorf("%d rule(s) cut short", cut)
+	}
+	// Step the wall clock from the real start, five hours at a time.
+	start := time.Date(2000, 1, 3, 1, 30, 0, 0, time.UTC)
+	var want []string
+	for w := start; w.Before(time.Date(2026, 3, 10, 0, 0, 0, 0, time.UTC)); w = w.Add(5 * time.Hour) {
+		at := time.Date(w.Year(), w.Month(), w.Day(), w.Hour(), w.Minute(), 0, 0, ny)
+		if at.Hour() != w.Hour() {
+			// A wall time the clock skips is the one an hour later.
+			at = at.Add(time.Hour)
+		}
+		if at.Before(from) || (w.Weekday() > time.Monday && w.Weekday() < time.Saturday) {
+			continue
+		}
+		switch w {
+		case time.Date(2026, 3, 8, 12, 30, 0, 0, time.UTC): // EXDATE
+			continue
+		case time.Date(2026, 3, 9, 8, 30, 0, 0, time.UTC): // moved
+			want = append(want, "Moved "+time.Date(2026, 3, 9, 9, 0, 0, 0, ny).Format(time.RFC3339))
+			continue
+		}
+		want = append(want, "Check "+at.Format(time.RFC3339))
+	}
+	var have []string
+	for _, e := range got {
+		have = append(have, e.Title+" "+e.Start.In(ny).Format(time.RFC3339))
+	}
+	if strings.Join(have, "\n") != strings.Join(want, "\n") {
+		t.Errorf("occurrences:\n%s\nwant:\n%s", strings.Join(have, "\n"), strings.Join(want, "\n"))
 	}
 }

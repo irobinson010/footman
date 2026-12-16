@@ -68,7 +68,8 @@ func newHTTPProvider(name string, cfg *config.Config, live func() *config.Config
 	mode := liveMode(cfg, live)
 	if name == ollama.Name {
 		model := cfg.String(base + "model")
-		p := ollama.New(ollama.Options{URL: cfg.String(base + "url"), Model: model, APIKey: key, Mode: mode, Logf: logf})
+		p := ollama.New(ollama.Options{URL: cfg.String(base + "url"), Model: model,
+			Reasoning: cfg.String(base + "reasoning"), APIKey: key, Mode: mode, Logf: logf})
 		if model == "" {
 			model = ollama.DefaultModel
 		}
@@ -76,7 +77,7 @@ func newHTTPProvider(name string, cfg *config.Config, live func() *config.Config
 	}
 	model := cfg.String(base + "model")
 	p := openai.New(openai.Options{Name: name, URL: cfg.String(base + "url"), Model: model,
-		Effort: cfg.String(base + "effort"), APIKey: key, Mode: mode, Logf: logf})
+		Effort: cfg.String(base + "effort"), Reasoning: cfg.String(base + "reasoning"), APIKey: key, Mode: mode, Logf: logf})
 	if model == "" {
 		model = openai.Presets[name].Model
 	}

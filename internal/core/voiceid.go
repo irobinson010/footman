@@ -118,11 +118,13 @@ func (p *Pipeline) voiceActive() (speakerid.Mode, bool) {
 const defaultVoiceCheckTimeout = 2 * time.Second
 
 // startVoiceCheck scores a's voice in the background, for a turn started by
-// trig, so it runs alongside the transcription. Only wake-word and
+// trig, so it runs alongside the transcription. alone, when set, is the
+// command's own segment, which a holds after a wake word said on its own;
+// it is scored too, and the lower verdict counts (Recognizer.IdentifyParts). Only wake-word and
 // follow-up turns are checked. Waiting for the result is bounded: a check
 // that has not finished VoiceCheckTimeout after the wait starts, or whose
 // context ends, is Failed, which the policy treats as an unknown voice.
-func (p *Pipeline) startVoiceCheck(ctx context.Context, trig Trigger, a speech.Audio) voiceWait {
+func (p *Pipeline) startVoiceCheck(ctx context.Context, trig Trigger, a, alone speech.Audio) voiceWait {
 	if trig != TriggerWake && trig != TriggerFollowUp {
 		return noVoiceCheck
 	}
@@ -131,7 +133,7 @@ func (p *Pipeline) startVoiceCheck(ctx context.Context, trig Trigger, a speech.A
 		return noVoiceCheck
 	}
 	ch := make(chan speakerid.Check, 1)
-	go func() { ch <- p.d.Speaker.Identify(ctx, a) }()
+	go func() { ch <- p.d.Speaker.IdentifyParts(ctx, a, alone) }()
 	limit := p.cfg.VoiceCheckTimeout
 	if limit <= 0 {
 		limit = defaultVoiceCheckTimeout

@@ -263,6 +263,27 @@ func (r *Recognizer) Identify(ctx context.Context, a speech.Audio) Check {
 	return r.remember(c)
 }
 
+// rank orders verdicts from the least trusted up, for IdentifyParts.
+var rank = map[Who]int{Failed: 0, Unknown: 1, Unverified: 2, Guest: 3, Owner: 4}
+
+// IdentifyParts scores whole, the audio a command is checked on, and also
+// alone, the command's own segment, when whole put a wake word said on its
+// own in front of it (ADR-0077). Mixed audio can score as the owner when a
+// stranger speaks right after the owner's lone wake word, so when alone is
+// long enough to score (MinSpeech) the less trusted of the two verdicts is
+// returned. A shorter alone cannot be scored on its own, and whole decides.
+// With alone empty it is Identify.
+func (r *Recognizer) IdentifyParts(ctx context.Context, whole, alone speech.Audio) Check {
+	c := r.Identify(ctx, whole)
+	if alone.Duration() < MinSpeech || c.Who == Failed {
+		return c
+	}
+	if a := r.Identify(ctx, alone); rank[a.Who] < rank[c.Who] {
+		return a
+	}
+	return r.remember(c)
+}
+
 // Adapt folds the owner utterance c into the profile, when Identify found it
 // confident enough, speaker.adapt is on and the profile is still the one it
 // was scored against, and reports whether it did. The caller calls it only

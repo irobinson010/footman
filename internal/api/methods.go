@@ -573,6 +573,10 @@ type ConfigSetResult struct {
 	// Reload is "live" or "restart": whether the daemon must be restarted
 	// for the change to take effect ("" for plugin keys).
 	Reload string `json:"reload"`
+	// RestartPending lists every restart-only setting whose value in force
+	// now differs from the one the daemon started with, so is waiting for
+	// a restart. A setting changed back is not in it.
+	RestartPending []string `json:"restart_pending"`
 }
 
 func (m *methods) configSet(ctx context.Context, c *Conn, params json.RawMessage) (any, error) {
@@ -599,12 +603,12 @@ func (m *methods) configSet(ctx context.Context, c *Conn, params json.RawMessage
 	// A socket client is the owner at the keyboard (design §29), but is
 	// recorded as "api" in the action log.
 	permissions.PublishConfigChanges(m.d.Bus, old, cfg, core.ActorAPI, permissions.HowAuto, "config.set")
-	return configResult(cfg, p.Key), nil
+	return m.configResult(cfg, p.Key), nil
 }
 
 // configResult is the ConfigSetResult for key in cfg.
-func configResult(cfg *config.Config, key string) ConfigSetResult {
-	res := ConfigSetResult{Key: key}
+func (m *methods) configResult(cfg *config.Config, key string) ConfigSetResult {
+	res := ConfigSetResult{Key: key, RestartPending: m.d.Config.RestartPending()}
 	if id, rest, ok := pluginKey(key); ok {
 		res.Value = pluginValue(cfg.Plugin(id), rest)
 	} else if name, inner, ok := config.ProfileKey(key); ok {
@@ -671,7 +675,7 @@ func (m *methods) configUnset(ctx context.Context, c *Conn, params json.RawMessa
 		return nil, err
 	}
 	permissions.PublishConfigChanges(m.d.Bus, old, cfg, core.ActorAPI, permissions.HowAuto, "config.unset")
-	return configResult(cfg, p.Key), nil
+	return m.configResult(cfg, p.Key), nil
 }
 
 // decodeValue decodes a JSON value into the Go types config.Set takes:
@@ -796,14 +800,30 @@ func (m *methods) setListening(ctx context.Context, c *Conn, params json.RawMess
 // It is safe for concurrent use.
 type ConfigFile struct {
 	path string
+	// started is the config the daemon started with, which restart-only
+	// settings still have until it restarts.
+	started *config.Config
 
 	mu  sync.Mutex
 	cur *config.Config
 }
 
-// NewConfigFile wraps the config at path, already loaded as cfg.
+// NewConfigFile wraps the config at path, already loaded as cfg, the config
+// the daemon starts with.
 func NewConfigFile(path string, cfg *config.Config) *ConfigFile {
-	return &ConfigFile{path: path, cur: cfg}
+	return &ConfigFile{path: path, cur: cfg, started: cfg}
+}
+
+// Started returns the config the daemon started with.
+func (f *ConfigFile) Started() *config.Config { return f.started }
+
+// RestartPending lists the restart-only settings whose value now differs
+// from the one the daemon started with (config.RestartPending).
+func (f *ConfigFile) RestartPending() []string {
+	if p := config.RestartPending(f.started, f.Current()); p != nil {
+		return p
+	}
+	return []string{}
 }
 
 // Path returns the file's path.

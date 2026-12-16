@@ -571,6 +571,10 @@ type claim struct {
 	// the command with the wake word said before it, when the command
 	// alone (seg) does not hold it.
 	voice speech.Audio
+	// alone, when set, is the command's own segment, when the audio the
+	// speaker is checked on puts a wake word said on its own in front of
+	// it: the command is scored alone too (ADR-0077).
+	alone speech.Audio
 }
 
 // voiceAudio is the audio c's speaker is checked on.
@@ -677,13 +681,14 @@ func (p *Pipeline) claimLocked(seg speech.Segment) (c claim, ok bool) {
 		// (ADR-0077): without the second stage the cut below drops the
 		// wake word, so the voice keeps it, and a wake word said on its
 		// own before the command is put in front, with no gap.
-		var voice speech.Audio
+		var voice, alone speech.Audio
 		if !verify {
 			voice = trimFrom(seg, p.armedAt-wakeLookback).Audio
 			if n := audio.Speech.Samples(limit + wakeLookback); len(voice.Samples) > n {
 				voice.Samples = voice.Samples[:n]
 			}
 			if h := p.voiceHead; needHead && len(h.Samples) > 0 {
+				alone = voice
 				voice.Samples = append(slices.Clone(h.Samples), voice.Samples...)
 			}
 		}
@@ -695,13 +700,14 @@ func (p *Pipeline) claimLocked(seg speech.Segment) (c claim, ok bool) {
 			if h := p.armedRaw; len(h.Audio.Samples) > 0 && seg.Start > h.Start {
 				seg = withRawHead(h, seg)
 			} else if needHead && len(p.armedHead.Samples) > 0 {
+				alone = seg.Audio
 				joined := make([]float32, 0, len(p.armedHead.Samples)+audio.Speech.Samples(wakeGap)+len(seg.Audio.Samples))
 				joined = append(joined, p.armedHead.Samples...)
 				joined = append(joined, make([]float32, audio.Speech.Samples(wakeGap))...)
 				seg.Audio.Samples = append(joined, seg.Audio.Samples...)
 			}
 		}
-		c = claim{trig: p.armed, seg: seg, verify: verify, voice: voice}
+		c = claim{trig: p.armed, seg: seg, verify: verify, voice: voice, alone: alone}
 	} else {
 		c = claim{trig: p.armed, seg: seg}
 	}
@@ -855,7 +861,7 @@ func (p *Pipeline) transcribeAndHandle(ctx context.Context, id uint64, c claim, 
 	p.setState(id, Transcribing)
 	start := time.Now()
 	// Who is speaking is worked out alongside the transcript (ADR-0077).
-	voice := p.startVoiceCheck(ctx, c.trig, c.voiceAudio())
+	voice := p.startVoiceCheck(ctx, c.trig, c.voiceAudio(), c.alone)
 	t, err := p.d.STT.Transcribe(ctx, c.seg.Audio)
 	if err != nil {
 		_ = p.fail(id, fmt.Errorf("transcribe: %w", err))

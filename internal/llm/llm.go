@@ -233,6 +233,9 @@ func Collect(s Stream) (Reply, error) {
 		}
 		if err != nil {
 			r.Message.Text = text.String()
+			if u, ok := ErrorUsage(err); ok {
+				r.Usage = u
+			}
 			return r, err
 		}
 		switch e.Kind {

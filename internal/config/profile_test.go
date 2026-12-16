@@ -136,6 +136,33 @@ func TestProfileChangesAndRestart(t *testing.T) {
 	}
 }
 
+func TestRestartPendingComparesWithTheStart(t *testing.T) {
+	started, err := Parse([]byte(profilesFile)) // work, with input.dictate.key = "F9"
+	if err != nil {
+		t.Fatal(err)
+	}
+	gaming, _ := started.WithProfile("gaming")
+	if got := RestartPending(started, gaming); strings.Join(got, ",") != "input.dictate.key" {
+		t.Errorf("pending in gaming = %v", got)
+	}
+	changes := ProfileChanges(started, gaming)
+	if got := RestartChanges(started, changes); len(got) != 1 || got[0].Key != "input.dictate.key" {
+		t.Errorf("restart changes into gaming = %+v", got)
+	}
+	// Back to work: the dictate key is what Footman started with.
+	work, _ := gaming.WithProfile("work")
+	if got := RestartPending(started, work); len(got) != 0 {
+		t.Errorf("pending back in work = %v", got)
+	}
+	if got := RestartChanges(started, ProfileChanges(gaming, work)); len(got) != 0 {
+		t.Errorf("restart changes back into work = %+v", got)
+	}
+	// Without a start to compare with, every restart-only change counts.
+	if got := RestartChanges(nil, ProfileChanges(gaming, work)); len(got) != 1 {
+		t.Errorf("restart changes with no start = %+v", got)
+	}
+}
+
 func TestSwitchVerdict(t *testing.T) {
 	for _, c := range []struct {
 		name, from, to string
@@ -252,5 +279,59 @@ func TestProfileEdits(t *testing.T) {
 	text := read()
 	if !strings.Contains(text, "# my settings") || !strings.Contains(text, "# out loud") || strings.Contains(text, "wake_word") {
 		t.Errorf("after removing:\n%s", text)
+	}
+}
+
+// A profile written as dotted keys under [profiles], or at the top of the
+// file, can be edited like one written as its own table.
+func TestEditProfilesWrittenAsDottedKeys(t *testing.T) {
+	for name, src := range map[string]string{
+		"under [profiles]": "version = 1\n\n[profiles]\nactive = \"work\"\n# work days\nwork.replies.speak = \"never\"\nwork.input.wake_word = false\ngaming.input.wake_word = false\n",
+		"at the top":       "version = 1\nprofiles.active = \"work\"\nprofiles.work.replies.speak = \"never\"\nprofiles.work.input.wake_word = false\nprofiles.gaming.input.wake_word = false\n\n[replies]\nspeak = \"when-voice\"\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := filepath.Join(t.TempDir(), "config.toml")
+			if err := os.WriteFile(p, []byte(src), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			for _, step := range []struct {
+				what string
+				do   func() error
+			}{
+				{"change a setting", func() error { return SetFile(p, "profiles.work.replies.speak", "always") }},
+				{"add a setting", func() error { return SetFile(p, "profiles.work.permissions.act", "deny") }},
+				{"add one to another profile", func() error { return SetFile(p, "profiles.gaming.input.dictate.key", "F9") }},
+				{"take one out", func() error { return UnsetFile(p, "profiles.work.input.wake_word") }},
+				{"add a profile", func() error { return AddProfileFile(p, "home") }},
+				{"add to the new profile", func() error { return SetFile(p, "profiles.home.replies.speak", "never") }},
+				{"remove a profile", func() error { return RemoveProfileFile(p, "gaming") }},
+			} {
+				if err := step.do(); err != nil {
+					b, _ := os.ReadFile(p)
+					t.Fatalf("%s: %v\n%s", step.what, err, b)
+				}
+			}
+			c, err := Load(p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			work := c.Profile("work")
+			if work["replies.speak"] != "always" || work["permissions.act"] != "deny" || len(work) != 2 {
+				t.Errorf("work = %v", work)
+			}
+			if c.Profile("home")["replies.speak"] != "never" || c.HasProfile("gaming") {
+				t.Errorf("profiles = %v, home = %v", c.Profiles(), c.Profile("home"))
+			}
+			if c.String("permissions.act") != "deny" {
+				t.Errorf("the work profile in force does not apply: permissions.act = %s", c.String("permissions.act"))
+			}
+			b, _ := os.ReadFile(p)
+			if strings.Contains(string(b), "[profiles.work]") {
+				t.Errorf("the profile was written twice:\n%s", b)
+			}
+			if name == "under [profiles]" && !strings.Contains(string(b), "# work days\n") {
+				t.Errorf("a comment was lost:\n%s", b)
+			}
+		})
 	}
 }

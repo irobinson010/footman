@@ -23,6 +23,9 @@ type ProfilesResult struct {
 	// Active is the profile in force, "" for none.
 	Active   string    `json:"active"`
 	Profiles []Profile `json:"profiles"`
+	// RestartPending is config.set's: the restart-only settings waiting for
+	// a restart.
+	RestartPending []string `json:"restart_pending"`
 }
 
 // ProfileParams are the params of profiles.create and profiles.delete.
@@ -43,8 +46,13 @@ type ProfileSwitchResult struct {
 	Active  string                 `json:"active"`
 	Changes []config.ProfileChange `json:"changes"`
 	// Restart lists the changed settings that take effect only after a
-	// restart.
+	// restart: those whose new value differs from the one the daemon
+	// started with (one going back to it needs no restart).
 	Restart []string `json:"restart"`
+	// RestartPending lists every restart-only setting that would differ
+	// from the one the daemon started with after the switch (after it is
+	// made, unless DryRun).
+	RestartPending []string `json:"restart_pending"`
 	// Loosens says the switch loosens a security-sensitive setting, so
 	// the settings page asks before it; LoosensKey and Reason say which
 	// and why.
@@ -54,11 +62,11 @@ type ProfileSwitchResult struct {
 }
 
 func (m *methods) profilesList(ctx context.Context, c *Conn, params json.RawMessage) (any, error) {
-	return profilesOf(m.d.Config.Current()), nil
+	return m.profilesOf(m.d.Config.Current()), nil
 }
 
-func profilesOf(cfg *config.Config) ProfilesResult {
-	res := ProfilesResult{Active: cfg.ActiveProfile(), Profiles: []Profile{}}
+func (m *methods) profilesOf(cfg *config.Config) ProfilesResult {
+	res := ProfilesResult{Active: cfg.ActiveProfile(), Profiles: []Profile{}, RestartPending: m.d.Config.RestartPending()}
 	for _, n := range cfg.Profiles() {
 		p := Profile{Name: n, Settings: map[string]any{}}
 		for k, v := range cfg.Profile(n) {
@@ -78,7 +86,7 @@ func (m *methods) profilesCreate(ctx context.Context, c *Conn, params json.RawMe
 	if err != nil {
 		return nil, profileError(err)
 	}
-	return profilesOf(cfg), nil
+	return m.profilesOf(cfg), nil
 }
 
 // profilesDelete removes a profile. When it is the one in force, the file's
@@ -95,7 +103,7 @@ func (m *methods) profilesDelete(ctx context.Context, c *Conn, params json.RawMe
 		return nil, profileError(err)
 	}
 	permissions.PublishConfigChanges(m.d.Bus, old, cfg, core.ActorAPI, permissions.HowAuto, "profiles.delete")
-	return profilesOf(cfg), nil
+	return m.profilesOf(cfg), nil
 }
 
 func (m *methods) profilesSwitch(ctx context.Context, c *Conn, params json.RawMessage) (any, error) {
@@ -109,14 +117,15 @@ func (m *methods) profilesSwitch(ctx context.Context, c *Conn, params json.RawMe
 		return nil, &Error{Code: CodeNotFound, Message: err.Error()}
 	}
 	changes := config.ProfileChanges(old, to)
-	res := ProfileSwitchResult{Active: old.ActiveProfile(), Changes: changes, Restart: []string{}}
+	res := ProfileSwitchResult{Active: old.ActiveProfile(), Changes: changes, Restart: []string{}, RestartPending: []string{}}
 	if res.Changes == nil {
 		res.Changes = []config.ProfileChange{}
 	}
-	for _, ch := range changes {
-		if ch.Reload == config.Restart {
-			res.Restart = append(res.Restart, ch.Key)
-		}
+	for _, ch := range config.RestartChanges(m.d.Config.Started(), changes) {
+		res.Restart = append(res.Restart, ch.Key)
+	}
+	if p := config.RestartPending(m.d.Config.Started(), to); p != nil {
+		res.RestartPending = p
 	}
 	if v, key, why := config.SwitchVerdict(changes); v != config.VoiceAllowed {
 		res.Loosens, res.LoosensKey, res.Reason = true, key, why
@@ -129,6 +138,7 @@ func (m *methods) profilesSwitch(ctx context.Context, c *Conn, params json.RawMe
 		return nil, profileError(err)
 	}
 	res.Active = cfg.ActiveProfile()
+	res.RestartPending = m.d.Config.RestartPending()
 	permissions.PublishConfigChanges(m.d.Bus, old, cfg, core.ActorAPI, permissions.HowAuto, "profiles.switch")
 	return res, nil
 }

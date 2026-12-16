@@ -224,3 +224,49 @@ func guarded(k Key) bool {
 	}
 	return false
 }
+
+// RestartPending lists the restart-only settings whose value in now differs
+// from their value in started, the config the daemon started with: what a
+// restart would change (ADR-0085). A setting changed and then changed back
+// is not in it. Sorted.
+func RestartPending(started, now *Config) []string {
+	if started == nil || now == nil {
+		return nil
+	}
+	keys := map[string]bool{}
+	for k := range started.values {
+		keys[k] = true
+	}
+	for k := range now.values {
+		keys[k] = true
+	}
+	var out []string
+	for k := range keys {
+		if sk, ok := Lookup(k); !ok || sk.Reload != Restart {
+			continue
+		}
+		if fmt.Sprint(started.values[k]) != fmt.Sprint(now.values[k]) {
+			out = append(out, k)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// RestartChanges keeps the changes that take effect only after a restart
+// and that a restart would make: a restart-only setting going back to the
+// value the daemon started with needs none. A nil started keeps every
+// restart-only change.
+func RestartChanges(started *Config, changes []ProfileChange) []ProfileChange {
+	var out []ProfileChange
+	for _, c := range changes {
+		if c.Reload != Restart {
+			continue
+		}
+		if started != nil && fmt.Sprint(started.values[c.Key]) == fmt.Sprint(c.New) {
+			continue
+		}
+		out = append(out, c)
+	}
+	return out
+}
