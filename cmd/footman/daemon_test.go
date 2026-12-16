@@ -442,7 +442,10 @@ func TestModelsUnloadWhenIdleAndReloadOnUse(t *testing.T) {
 		t.Fatalf("no stt in %+v", s.Models)
 		return api.ModelState{}
 	}
-	if m := stt(); !m.Loaded || m.Engine != "fake" || m.Loads != 1 {
+	// The STT loads at startup. It may already be idle-unloaded by the time
+	// the first status arrives (200ms is short on a loaded machine), so only
+	// the engine and the single load are asserted here.
+	if m := stt(); m.Engine != "fake" || m.Loads != 1 {
 		t.Fatalf("at start: %+v", m)
 	}
 	deadline := time.Now().Add(5 * time.Second)

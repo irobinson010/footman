@@ -5,6 +5,7 @@ package linux
 import (
 	"context"
 	"errors"
+	"slices"
 	"sync"
 	"testing"
 
@@ -29,6 +30,14 @@ func (p *player) rec(s string) *dbus.Error {
 	defer p.mu.Unlock()
 	p.calls = append(p.calls, s)
 	return nil
+}
+
+// got returns the recorded calls; the D-Bus handlers append from their own
+// goroutines, so the test reads them under the lock.
+func (p *player) got() []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return slices.Clone(p.calls)
 }
 
 func (p *player) export(t *testing.T, c *dbus.Conn) {
@@ -59,14 +68,14 @@ func TestMedia(t *testing.T) {
 	if err := p.Media(ctx, platform.MediaPause); err != nil {
 		t.Fatal(err)
 	}
-	if len(idle.calls) != 0 || len(playing.calls) != 1 || playing.calls[0] != "Pause" {
-		t.Errorf("idle %v, playing %v", idle.calls, playing.calls)
+	if ic, pc := idle.got(), playing.got(); len(ic) != 0 || len(pc) != 1 || pc[0] != "Pause" {
+		t.Errorf("idle %v, playing %v", ic, pc)
 	}
 	if err := p.Media(ctx, platform.MediaNext); err != nil {
 		t.Fatal(err)
 	}
-	if got := playing.calls[len(playing.calls)-1]; got != "Next" {
-		t.Errorf("last call %q", got)
+	if pc := playing.got(); pc[len(pc)-1] != "Next" {
+		t.Errorf("last call %q", pc[len(pc)-1])
 	}
 	if err := p.Media(ctx, "bogus"); err == nil {
 		t.Error("bogus command accepted")
