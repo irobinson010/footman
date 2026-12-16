@@ -1,6 +1,6 @@
 # 0079. Calendar plugin: CalDAV and ICS feeds, read-only
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-13
 - Implements: #135 item 2 (a first-party plugin over the plugin host, 0053, approved as 0058 says)
 - Follows: 0057 and 0074 (the email plugin and its numbered accounts, whose shape it copies), 0075 (background plugins)
