@@ -15,6 +15,7 @@ import (
 
 	"github.com/irobinson010/footman/internal/config"
 	"github.com/irobinson010/footman/internal/platform"
+	"github.com/irobinson010/footman/internal/plugins/host"
 	"github.com/irobinson010/footman/internal/plugins/manifest"
 )
 
@@ -101,7 +102,9 @@ func ConfigEnv(ctx context.Context, man *manifest.Manifest, table map[string]any
 					set = false
 					break
 				}
-				return nil, fmt.Errorf("read the keychain for %q: %w", key, err)
+				// Likely the keychain not running or still locked at
+				// login: the host reads it again when the plugin starts.
+				return nil, fmt.Errorf("read the keychain for %q: %w", key, keychainNotReady{err})
 			}
 			val = v
 		case set:
@@ -439,3 +442,11 @@ func MissingSettings(ctx context.Context, man *manifest.Manifest, st Store) []st
 	}
 	return missing
 }
+
+// keychainNotReady is a keychain read that failed for a reason other than a
+// missing entry. It is also host.ErrEnvNotReady, so the plugin is loaded and
+// its settings are read again when it starts.
+type keychainNotReady struct{ err error }
+
+func (e keychainNotReady) Error() string   { return e.err.Error() }
+func (e keychainNotReady) Unwrap() []error { return []error{e.err, host.ErrEnvNotReady} }

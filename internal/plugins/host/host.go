@@ -291,7 +291,13 @@ func (h *Host) loadOne(ctx context.Context, id string, installed bool) (*Plugin,
 	}
 	if h.cfg.EnvFor != nil {
 		if p.extraEnv, err = h.cfg.EnvFor(ctx, man); err != nil {
-			return nil, err
+			if !errors.Is(err, ErrEnvNotReady) {
+				return nil, err
+			}
+			// Loaded now, so its tools are offered; started only once its
+			// settings can be read (a keychain still locked at login).
+			p.envPending = true
+			p.logf("its settings cannot be read yet, so it starts once they can: %v", err)
 		}
 	}
 	if err := p.loadTools(ctx); err != nil {

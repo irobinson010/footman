@@ -32,6 +32,11 @@ var (
 	ErrClosed = errors.New("the plugin host is shutting down")
 	// ErrTimeout: the plugin did not answer in time.
 	ErrTimeout = errors.New("the plugin did not answer in time")
+	// ErrEnvNotReady, wrapped in an error from Config.EnvFor, says the
+	// plugin's settings cannot be read yet (the keychain is not running or
+	// still locked just after login). The plugin is loaded anyway and its
+	// settings are read again each time it is started until that works.
+	ErrEnvNotReady = errors.New("the plugin's settings cannot be read yet")
 )
 
 // Plugin is one loaded plugin: its manifest, its cached tools and, while it
@@ -43,9 +48,12 @@ type Plugin struct {
 	dataDir  string // its private data folder
 	depsDir  string // programs it requires, put in front of its PATH
 	extraEnv []string
-	cache    string // where its tool list is cached
-	manBytes []byte
-	idle     time.Duration
+	// envPending: Config.EnvFor failed with ErrEnvNotReady at load, so
+	// extraEnv is read when the plugin is started (guarded by startLock).
+	envPending bool
+	cache      string // where its tool list is cached
+	manBytes   []byte
+	idle       time.Duration
 
 	// approved: the install approval matches the files (see Config.Approve).
 	approved bool
@@ -129,6 +137,21 @@ func (p *Plugin) program() (exe string, fingerprint string, err error) {
 	return exe, "", nil
 }
 
+// readPendingEnv reads the plugin's settings that could not be read at load
+// (envPending). The caller holds startLock.
+func (p *Plugin) readPendingEnv(ctx context.Context) error {
+	if !p.envPending || p.h.cfg.EnvFor == nil {
+		return nil
+	}
+	env, err := p.h.cfg.EnvFor(ctx, p.man)
+	if err != nil {
+		return fmt.Errorf("its settings: %w", err)
+	}
+	p.extraEnv, p.envPending = env, false
+	p.logf("its settings could be read now")
+	return nil
+}
+
 // env is the plugin's whole environment (see Environment): the plugin's own
 // config comes last, as FOOTMAN_CONFIG_<KEY> (ADR-0056).
 func (p *Plugin) env() []string {
@@ -183,6 +206,11 @@ func (p *Plugin) launch(ctx context.Context) (*proc, handshakeInfo, error) {
 	}
 	if err := os.MkdirAll(p.dataDir, 0o700); err != nil {
 		return failed(fmt.Errorf("data folder: %w", err))
+	}
+	if err := p.readPendingEnv(ctx); err != nil {
+		// Not a crash: the keychain is not ready, and the next start
+		// tries again.
+		return nil, handshakeInfo{}, err
 	}
 	argv := append([]string{exe}, p.man.Run.Command[1:]...)
 	env := p.env()

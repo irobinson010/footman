@@ -85,6 +85,9 @@ type micLoop struct {
 	// for push-to-talk.
 	pttOnly bool
 	err     error
+	// waiting says why the microphone is closed while Run waits to open it
+	// again (Config.Reconnect); "" while it is open.
+	waiting string
 }
 
 // Mic reports what the microphone loop is doing: whether it is on, muted by a
@@ -104,6 +107,8 @@ func (p *Pipeline) Mic() MicStatus {
 		return MicStatus{State: MicOff}
 	case p.rec != nil:
 		return MicStatus{State: MicRecording}
+	case p.mic.waiting != "":
+		return MicStatus{State: MicStopped, Error: p.mic.waiting + "; trying again"}
 	case p.muted:
 		return MicStatus{State: MicMuted}
 	case p.mic.pttOnly || p.wakeOff:
@@ -125,12 +130,16 @@ func (p *Pipeline) microphone(ctx context.Context) error {
 	// what was already heard.
 	defer func() { p.closeSession(EndMicrophone, ctx.Err() == nil) }()
 	if combos := nonEmpty(p.cfg.DictateHotkey, p.cfg.CommandHotkey, p.cfg.StopHotkey); len(combos) > 0 {
-		chans, err := p.registerHotkeys(hctx, combos)
-		if err != nil {
-			return err
-		}
-		for _, ch := range chans {
-			hotkeys.Go(func() { p.hotkeyLoop(hctx, &recs, ch) })
+		if p.cfg.Reconnect > 0 {
+			hotkeys.Go(func() { p.keepHotkeys(hctx, &recs, combos) })
+		} else {
+			chans, err := p.registerHotkeys(hctx, combos)
+			if err != nil {
+				return err
+			}
+			for _, ch := range chans {
+				hotkeys.Go(func() { p.hotkeyLoop(hctx, &recs, ch) })
+			}
 		}
 	}
 
@@ -143,6 +152,7 @@ func (p *Pipeline) microphone(ctx context.Context) error {
 
 	var turns sync.WaitGroup
 	defer turns.Wait()
+	retry := backoff{first: p.cfg.Reconnect}
 	for {
 		p.mu.Lock()
 		muted, off, recording, changed := p.muted, p.wakeOff, p.rec != nil, p.changed
@@ -158,20 +168,142 @@ func (p *Pipeline) microphone(ctx context.Context) error {
 				return ctx.Err()
 			}
 		}
+		opened := time.Now()
 		ended, err := p.listen(ctx, &turns)
-		if err != nil {
-			return err
-		}
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		if ended {
-			// Let the last utterances finish; if one of them was a stop, stay
-			// up muted for the hotkeys rather than returning.
-			turns.Wait()
-			if !p.Muted() {
-				return nil
+		if err == nil && !ended {
+			continue
+		}
+		// Let the last utterances finish; if one of them was a stop, stay up
+		// muted for the hotkeys rather than returning.
+		turns.Wait()
+		if err == nil && p.Muted() {
+			continue
+		}
+		if p.cfg.Reconnect <= 0 {
+			return err
+		}
+		// The sound server is not up yet, restarted, or the device went
+		// away: open the microphone again after a wait, keeping the
+		// hotkeys. A stream that ran a while starts the waits afresh.
+		why := "the microphone stream ended"
+		if err != nil {
+			why = err.Error()
+		}
+		if time.Since(opened) > MaxReconnect {
+			retry.reset()
+		}
+		if retry.tries == 0 {
+			p.logf("microphone: %s; opening it again until it works", why)
+		}
+		p.setMic(platform.MicOff)
+		p.mu.Lock()
+		p.mic.waiting = why
+		p.mu.Unlock()
+		if !retry.wait(ctx) {
+			return ctx.Err()
+		}
+	}
+}
+
+// backoff is the wait between tries with Config.Reconnect: first, doubling
+// up to MaxReconnect.
+type backoff struct {
+	first time.Duration
+	next  time.Duration
+	tries int
+}
+
+// wait sleeps for the next wait, or until ctx is done (then false).
+func (b *backoff) wait(ctx context.Context) bool {
+	if b.next <= 0 {
+		b.next = b.first
+	}
+	t := time.NewTimer(b.next)
+	defer t.Stop()
+	b.tries++
+	b.next = min(2*b.next, MaxReconnect)
+	select {
+	case <-t.C:
+		return true
+	case <-ctx.Done():
+		return false
+	}
+}
+
+func (b *backoff) reset() { b.next, b.tries = 0, 0 }
+
+// micWorks is called at the first frame of each capture: a microphone Run
+// was waiting to open again (Config.Reconnect) works again.
+func (p *Pipeline) micWorks() {
+	p.mu.Lock()
+	was := p.mic.waiting
+	p.mic.waiting = ""
+	p.mu.Unlock()
+	if was != "" {
+		p.logf("microphone: open again")
+	}
+}
+
+// logf writes to Config.Logf, if set.
+func (p *Pipeline) logf(format string, args ...any) {
+	if p.cfg.Logf != nil {
+		p.cfg.Logf(format, args...)
+	}
+}
+
+// keepHotkeys registers combos and serves them until ctx is done. When they
+// cannot be registered (the desktop's shortcut service has not started yet)
+// or their registration ends (it restarted), it registers them again after a
+// wait (Config.Reconnect), and logs once when it starts waiting and once
+// when they work again.
+func (p *Pipeline) keepHotkeys(ctx context.Context, recs *sync.WaitGroup, combos []string) {
+	retry := backoff{first: p.cfg.Reconnect}
+	lost := false
+	for ctx.Err() == nil {
+		chans, err := p.registerHotkeys(ctx, combos)
+		if err != nil {
+			if ctx.Err() != nil {
+				return
 			}
+			if retry.tries == 0 {
+				p.logf("hotkeys not registered yet (tried again until they are): %v", err)
+				bus.Publish(p.d.Bus, Failed, Failure{State: Idle, Err: "hotkeys: " + err.Error()})
+			}
+			p.mu.Lock()
+			p.hotkeyErrs = map[string]string{}
+			for _, c := range combos {
+				p.hotkeyErrs[c] = err.Error()
+			}
+			p.mu.Unlock()
+			if !retry.wait(ctx) {
+				return
+			}
+			continue
+		}
+		if retry.tries > 0 || lost {
+			p.logf("hotkeys registered again")
+		}
+		served := time.Now()
+		var loops sync.WaitGroup
+		for _, ch := range chans {
+			loops.Go(func() { p.hotkeyLoop(ctx, recs, ch) })
+		}
+		loops.Wait()
+		if ctx.Err() != nil {
+			return
+		}
+		// The desktop dropped them (its shortcut service or portal
+		// restarted). Waits start afresh after a registration that held.
+		lost = true
+		if time.Since(served) > MaxReconnect {
+			retry.reset()
+		}
+		p.logf("hotkeys: the desktop dropped them (its shortcut service restarted?); registering them again")
+		if !retry.wait(ctx) {
+			return
 		}
 	}
 }
@@ -187,6 +319,9 @@ func (p *Pipeline) registerHotkeys(ctx context.Context, combos []string) ([]<-ch
 		if err != nil {
 			return nil, err
 		}
+		p.mu.Lock()
+		p.hotkeyErrs = nil
+		p.mu.Unlock()
 		return []<-chan platform.HotkeyEvent{ch}, nil
 	}
 	var chans []<-chan platform.HotkeyEvent

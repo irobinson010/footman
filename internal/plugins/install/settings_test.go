@@ -12,6 +12,7 @@ import (
 	"github.com/irobinson010/footman/internal/config"
 	"github.com/irobinson010/footman/internal/platform"
 	"github.com/irobinson010/footman/internal/platform/fake"
+	"github.com/irobinson010/footman/internal/plugins/host"
 	"github.com/irobinson010/footman/internal/plugins/manifest"
 	"github.com/irobinson010/footman/internal/registry"
 )
@@ -297,5 +298,29 @@ func TestEnabledAndMissingSettings(t *testing.T) {
 	cfg, _ := config.Load(st.ConfigPath)
 	if got := Enabled(cfg); len(got) != 2 || got[0] != "abe" || got[1] != "mail" {
 		t.Errorf("Enabled = %v", got)
+	}
+}
+
+// lockedKeychain fails every read, as a keychain that is not running yet or
+// still locked just after login does.
+type lockedKeychain struct{ platform.Secrets }
+
+func (lockedKeychain) Get(context.Context, string) (string, error) {
+	return "", errors.New("linux secrets: the collection is locked")
+}
+
+// A keychain that cannot be read yet is reported as the plugin's settings
+// not being ready, so the host reads them again when it starts the plugin;
+// a bad reference in the config still is not.
+func TestConfigEnvKeychainNotReady(t *testing.T) {
+	man := mailMan(t)
+	table := map[string]any{"folders": []any{"Inbox"}, "host": "h", "token": "keychain:plugin.mail.token"}
+	_, err := ConfigEnv(context.Background(), man, table, lockedKeychain{})
+	if !errors.Is(err, host.ErrEnvNotReady) || !strings.Contains(err.Error(), "the collection is locked") {
+		t.Errorf("err = %v, want the keychain error, as not ready", err)
+	}
+	table["token"] = "keychain:claude"
+	if _, err := ConfigEnv(context.Background(), man, table, lockedKeychain{}); err == nil || errors.Is(err, host.ErrEnvNotReady) {
+		t.Errorf("a refused reference: err = %v, want a plain error", err)
 	}
 }

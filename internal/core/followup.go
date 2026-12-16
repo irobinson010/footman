@@ -120,7 +120,12 @@ func (p *Pipeline) trackCapture(ctx context.Context, in <-chan audio.Frame) <-ch
 	out := make(chan audio.Frame)
 	go func() {
 		defer close(out)
+		first := true
 		for f := range in {
+			if first {
+				first = false
+				p.micWorks()
+			}
 			p.fu.capPos.Store(int64(f.Offset + f.Duration()))
 			select {
 			case out <- f:

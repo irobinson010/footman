@@ -3,6 +3,7 @@ package main
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/irobinson010/footman/internal/config"
 	"github.com/irobinson010/footman/internal/platform"
@@ -78,5 +79,32 @@ func TestMachineFacts(t *testing.T) {
 	p.Sys = platform.SystemFacts{OS: "Linux", Distro: "Test OS 1"}
 	if f := machineFacts(t.Context(), p, logf); f.Distro != "Test OS 1" {
 		t.Errorf("facts = %+v, want the platform's", f)
+	}
+}
+
+func TestLateFactsWaitsForTheDesktop(t *testing.T) {
+	l := &lateFacts{f: platform.SystemFacts{OS: "Linux"}}
+	calls := 0
+	collect := func() platform.SystemFacts {
+		calls++
+		if calls < 3 {
+			return platform.SystemFacts{OS: "Linux"}
+		}
+		return platform.SystemFacts{OS: "Linux", Desktop: "KDE", Session: "wayland"}
+	}
+	var got []platform.SystemFacts
+	l.watch(t.Context(), time.Millisecond, time.Minute, collect, func(f platform.SystemFacts) { got = append(got, f) })
+	if calls != 3 || len(got) != 1 || got[0].Desktop != "KDE" || l.get().Session != "wayland" {
+		t.Errorf("calls %d, found %+v, kept %+v", calls, got, l.get())
+	}
+}
+
+func TestLateFactsGivesUp(t *testing.T) {
+	l := &lateFacts{}
+	found := false
+	l.watch(t.Context(), time.Millisecond, 20*time.Millisecond, func() platform.SystemFacts { return platform.SystemFacts{} },
+		func(platform.SystemFacts) { found = true })
+	if found {
+		t.Error("found facts that were never there")
 	}
 }

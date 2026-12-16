@@ -164,3 +164,42 @@ func TestInstalledPluginNeedsAStateFolder(t *testing.T) {
 		t.Error("host.New accepted installed plugins with no state folder")
 	}
 }
+
+// Just after login the keychain may not be running or may still be locked.
+// A plugin whose settings cannot be read yet is loaded anyway (its tools come
+// from the cache) and reads them when it is started, until that works.
+func TestPluginSettingsReadAgainWhenTheKeychainWasNotReady(t *testing.T) {
+	r := newRig(t)
+	r.installed("mail")
+	good := func(context.Context, *manifest.Manifest) ([]string, error) {
+		return []string{manifest.EnvName("host") + "=mail.example.com"}, nil
+	}
+	first := r.host(nil, func(c *host.Config) { c.Installed = []string{"mail"}; c.EnvFor = good })
+	r.load(first) // caches the tool list
+	if err := first.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	locked := 2
+	h := r.host(nil, func(c *host.Config) {
+		c.Installed = []string{"mail"}
+		c.EnvFor = func(ctx context.Context, man *manifest.Manifest) ([]string, error) {
+			if locked > 0 {
+				locked--
+				return nil, fmt.Errorf("read the keychain for %q: %w", "password", errors.Join(errors.New("the collection is locked"), host.ErrEnvNotReady))
+			}
+			return good(ctx, man)
+		}
+	})
+	r.load(h)
+	if _, err := run(t, h, "mail__env", `{"name":"FOOTMAN_CONFIG_HOST"}`); !errors.Is(err, host.ErrEnvNotReady) {
+		t.Fatalf("first call err = %v, want the settings not ready", err)
+	}
+	res, err := run(t, h, "mail__env", `{"name":"FOOTMAN_CONFIG_HOST"}`)
+	if err != nil || res.Text != "mail.example.com" {
+		t.Errorf("once the keychain opened: %q, %v", res.Text, err)
+	}
+	if !strings.Contains(r.journal(), "its settings could be read now") {
+		t.Errorf("journal:\n%s", r.journal())
+	}
+}

@@ -287,6 +287,13 @@ func runDaemon(ctx context.Context, o daemonOptions, logw io.Writer) (err error)
 	}
 
 	pcfg := pipelineConfig(cfg)
+	if !o.fakesOnly {
+		// A daemon started at login may start before the desktop's
+		// shortcut service and sound server, and they can restart later:
+		// keep registering the hotkeys and opening the microphone rather
+		// than stopping for the whole run (the tests' fakes end at once).
+		pcfg.Reconnect, pcfg.Logf = time.Second, logf
+	}
 	// "Ashford, open YouTube" must lose "Ashford", as the spotter heard it.
 	pcfg.WakeWords = routerWakeWords(wakeWords)
 	pcfg.FastRules = append([]core.FastRule{
@@ -346,14 +353,26 @@ func runDaemon(ctx context.Context, o daemonOptions, logw io.Writer) (err error)
 	personas.apply(cfg)
 	// What the AI is told about this computer (ADR-0043): collected once,
 	// given while context.cloud (or .local) includes "system".
-	facts := machineFacts(ctx, deps.Platform, logf)
-	p.SetSystemContext(systemContext(cfg, facts))
+	facts := &lateFacts{f: machineFacts(ctx, deps.Platform, logf)}
+	p.SetSystemContext(systemContext(cfg, facts.get()))
 	p.SetWebSearch(cfg.Bool("ai.web_search"))
 
 	var bg sync.WaitGroup
 	defer bg.Wait()
 	bctx, stopBG := context.WithCancel(context.WithoutCancel(ctx))
 	defer stopBG()
+	// Started before the desktop imported its variables, the facts lack the
+	// desktop and session: look again for a while.
+	if f := facts.get(); !o.fakesOnly && (f.Desktop == "" || f.Session == "") {
+		bg.Go(func() {
+			facts.watch(bctx, lateFactsEvery, lateFactsFor, func() platform.SystemFacts {
+				return machineFacts(bctx, deps.Platform, logf)
+			}, func(f platform.SystemFacts) {
+				p.SetSystemContext(systemContext(cfgFile.Current(), f))
+				logf("system facts: desktop %s, %s session (known since start-up finished)", f.Desktop, f.Session)
+			})
+		})
+	}
 	// The outcome of a clicked setting change is shown as a notification.
 	settings.Told = func(text string) {
 		if _, err := broker.Notifier.Notify(bctx, platform.Notification{Title: "Footman", Body: text}); err != nil && bctx.Err() == nil {
@@ -501,7 +520,7 @@ func runDaemon(ctx context.Context, o daemonOptions, logw io.Writer) (err error)
 			p.SetEarcon(c.Bool("speech.wake.earcon"))
 			p.SetWakeDebug(c.Bool("speech.wake.debug"))
 			personas.apply(c)
-			p.SetSystemContext(systemContext(c, facts))
+			p.SetSystemContext(systemContext(c, facts.get()))
 			p.SetWebSearch(c.Bool("ai.web_search"))
 			// Changes made through config.set or by voice are already in
 			// old, so only hand edits show up here.

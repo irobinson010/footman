@@ -62,6 +62,8 @@ type Input struct {
 	socket    func() string // Wayland socket path
 	dataHome  func() string // XDG_DATA_HOME
 	tokenFile string
+	// desktop names the desktop (XDG_CURRENT_DESKTOP), for the hotkeys.
+	desktop func() string
 
 	// forceKGlobalAccel skips the portal for hotkeys (tests).
 	forceKGlobalAccel bool
@@ -77,6 +79,9 @@ type Input struct {
 	dc     *dataControl
 	kb     *keyboardWatch
 	remote *remoteDesktop
+	// hotkeysWaiting is when Hotkeys first found neither KGlobalAccel nor
+	// a known desktop (zero once it has registered).
+	hotkeysWaiting time.Time
 
 	insertMu sync.Mutex // one Type or Paste at a time
 }
@@ -93,6 +98,10 @@ func newInput(b *bus, dial func(...dbus.ConnOption) (*dbus.Conn, error), w platf
 		socket:    waylandSocket,
 		dataHome:  func() string { return xdgDir("XDG_DATA_HOME", ".local/share") },
 		tokenFile: filepath.Join(paths.Data(), "remote-desktop.token"),
+		desktop: func() string {
+			adoptSessionEnv()
+			return os.Getenv("XDG_CURRENT_DESKTOP")
+		},
 	}
 	in.remote = &remoteDesktop{portal: in.portal, tokenFile: in.tokenFile}
 	return in

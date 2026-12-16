@@ -246,3 +246,27 @@ func TestStatusRealProc(t *testing.T) {
 		t.Error("this process is not listed")
 	}
 }
+
+// A daemon started before the desktop imported its variables learns the
+// desktop and session later; the other facts stay as first read.
+func TestFactsPickUpALateDesktop(t *testing.T) {
+	env := map[string]string{}
+	s := testSys(t, env, nil)
+	adopted := 0
+	s.adopt = func() { adopted++ }
+	if f := s.facts(t.Context()); f.Desktop != "" || f.Session != "" {
+		t.Fatalf("before the desktop: desktop, session = %q, %q", f.Desktop, f.Session)
+	}
+	env["XDG_CURRENT_DESKTOP"], env["XDG_SESSION_TYPE"] = "KDE", "wayland"
+	f := s.facts(t.Context())
+	if f.Desktop != "KDE" || f.Session != "wayland" || f.OS != "Linux" {
+		t.Errorf("after the desktop: %+v", f)
+	}
+	if adopted != 2 {
+		t.Errorf("adopt called %d times, want 2", adopted)
+	}
+	s.facts(t.Context())
+	if adopted != 2 {
+		t.Errorf("adopt called again once the desktop was known (%d)", adopted)
+	}
+}

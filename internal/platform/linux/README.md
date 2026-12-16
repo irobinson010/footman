@@ -20,6 +20,7 @@ windows (KDE), clipboard, audio and the systemd user service.
 | Audio | `pactl` (list, watch), `parec` (capture) and `pacat` (playback) from `pulseaudio-utils`; also works on PipeWire via pipewire-pulse (ADR-0026) |
 | System info | `platform.SystemInfo` (ADR-0043). `Facts`: `/etc/os-release`, `/proc/cpuinfo`, `/proc/meminfo`, the session's environment, and `lspci -mm` run once (else `/proc/driver/nvidia`), cached. `Status`: every `/proc/<pid>/stat` sampled twice 0.5 s apart (names only, never command lines), `/proc/meminfo`, `/proc/loadavg`, `/proc/uptime`, statfs of local filesystems in `/proc/self/mounts`, `/sys/class/power_supply`, and `nvidia-smi` when installed |
 | Service | systemd user unit `$XDG_CONFIG_HOME/systemd/user/footman.service`, started with the graphical session; `systemctl --user` enables, (re)starts, stops and disables it (ADR-0030) |
+| Session variables | `session_env.go`: a daemon started before the desktop imported its variables (Plasma does it after `graphical-session.target`) takes the missing ones (`WAYLAND_DISPLAY`, `DISPLAY`, `XDG_CURRENT_DESKTOP`, `SSH_AUTH_SOCK`, ...) from the user manager's `Environment` when next needed, at most every 5 s, never replacing a set one; skipped under test (ADR-0030, ADR-0031) |
 
 Pure Go, no cgo.
 

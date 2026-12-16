@@ -84,10 +84,106 @@ func (in *Input) Hotkeys(ctx context.Context, combos []string) (<-chan platform.
 	if in.forcePortal {
 		return in.portalHotkeys(ctx, p, hs)
 	}
-	if _, _, kerr := in.kglobalaccel(ctx); kerr == nil || in.forceKGlobalAccel || p.version(ctx, portalGS) == 0 {
+	if in.forceKGlobalAccel {
 		return in.kglobalaccelHotkeys(ctx, hs)
 	}
-	return in.portalHotkeys(ctx, p, hs)
+	_, _, kerr := in.kglobalaccel(ctx)
+	in.mu.Lock()
+	if kerr == nil {
+		in.hotkeysWaiting = time.Time{}
+	} else if in.hotkeysWaiting.IsZero() {
+		in.hotkeysWaiting = time.Now()
+	}
+	waited := time.Since(in.hotkeysWaiting)
+	in.mu.Unlock()
+	switch chooseHotkeys(kerr == nil, in.desktop(), waited, func() uint32 { return p.version(ctx, portalGS) }) {
+	case hotkeysNotReady:
+		return nil, errHotkeysNotReady
+	case hotkeysPortal:
+		return in.portalHotkeys(ctx, p, hs)
+	}
+	return in.kglobalaccelHotkeys(ctx, hs)
+}
+
+// errHotkeysNotReady is returned while the desktop's shortcut service has not
+// started yet; the caller registers again later.
+var errHotkeysNotReady = errors.New("linux input: the desktop's global shortcut service is not running yet")
+
+// hotkeyDesktopWait is how long Hotkeys waits, with no KGlobalAccel, for the
+// session to say which desktop it is before using the portal.
+const hotkeyDesktopWait = 30 * time.Second
+
+// hotkeyPath is where Hotkeys registers the keys.
+type hotkeyPath int
+
+const (
+	hotkeysKGlobalAccel hotkeyPath = iota
+	hotkeysPortal
+	hotkeysNotReady
+)
+
+// chooseHotkeys picks where to register the hotkeys. kga says KGlobalAccel is
+// running; desktop is XDG_CURRENT_DESKTOP; waited is how long no KGlobalAccel
+// has been found; gs gives the GlobalShortcuts portal's version (asked only
+// when needed, since asking starts the portal). On KDE before KWin has
+// started KGlobalAccel, and on a session that has not said what it is yet
+// (a daemon started early at login), it waits rather than using the portal,
+// whose KDE dialog would then come up at every login (ADR-0030). Without
+// either it is KGlobalAccel, which fails as unsupported.
+func chooseHotkeys(kga bool, desktop string, waited time.Duration, gs func() uint32) hotkeyPath {
+	switch {
+	case kga:
+		return hotkeysKGlobalAccel
+	case isKDE(desktop):
+		return hotkeysNotReady
+	case desktop == "" && waited < hotkeyDesktopWait:
+		return hotkeysNotReady
+	case gs() > 0:
+		return hotkeysPortal
+	}
+	return hotkeysKGlobalAccel
+}
+
+// isKDE reports whether XDG_CURRENT_DESKTOP (a colon-separated list) names KDE.
+func isKDE(desktop string) bool {
+	for _, d := range strings.Split(desktop, ":") {
+		if strings.EqualFold(strings.TrimSpace(d), "KDE") {
+			return true
+		}
+	}
+	return false
+}
+
+// ownerChanged returns a channel closed when bus name changes owner (the
+// service quit or restarted, so what was registered with it is gone) or the
+// connection closes, and a func that stops watching.
+func (p *portalConn) ownerChanged(name string) (<-chan struct{}, func()) {
+	opts := []dbus.MatchOption{
+		dbus.WithMatchSender("org.freedesktop.DBus"),
+		dbus.WithMatchObjectPath("/org/freedesktop/DBus"),
+		dbus.WithMatchInterface("org.freedesktop.DBus"),
+		dbus.WithMatchMember("NameOwnerChanged"),
+		dbus.WithMatchArg(0, name),
+	}
+	matched := p.conn.AddMatchSignal(opts...) == nil
+	ch, cancel := p.subscribe(func(s *dbus.Signal) bool {
+		if s.Name != "org.freedesktop.DBus.NameOwnerChanged" || len(s.Body) != 3 {
+			return false
+		}
+		n, _ := s.Body[0].(string)
+		return n == name
+	}, 1)
+	done := make(chan struct{})
+	go func() {
+		<-ch // a change of owner, or the subscription ending
+		close(done)
+	}()
+	return done, func() {
+		cancel()
+		if matched {
+			_ = p.conn.RemoveMatchSignal(opts...)
+		}
+	}
 }
 
 // bindPortal opens a GlobalShortcuts session and binds hs in it, returning
@@ -150,11 +246,15 @@ func (in *Input) portalHotkeys(ctx context.Context, p *portalConn, hs []hotkey) 
 		return nil, fmt.Errorf("linux input: binding hotkeys: %w", err)
 	}
 	closed, cancelClosed := p.sessionClosed(s)
+	// A restarted portal has forgotten the session: end, so the caller
+	// registers again.
+	restarted, cancelRestarted := p.ownerChanged(portalDest)
 	out := make(chan platform.HotkeyEvent, 16)
 	go func() {
 		defer close(out)
 		defer cancelSigs()
 		defer cancelClosed()
+		defer cancelRestarted()
 		defer p.closeSession(s)
 		for {
 			select {
@@ -182,6 +282,8 @@ func (in *Input) portalHotkeys(ctx context.Context, p *portalConn, hs []hotkey) 
 					return
 				}
 			case <-closed:
+				return
+			case <-restarted:
 				return
 			case <-ctx.Done():
 				return
@@ -264,13 +366,25 @@ func (in *Input) kglobalaccelHotkeys(ctx context.Context, hs []hotkey) (<-chan p
 	sigs, cancel := p.subscribe(func(s *dbus.Signal) bool {
 		return s.Path == comp && (s.Name == kglobalaccelComp+".globalShortcutPressed" || s.Name == kglobalaccelComp+".globalShortcutReleased")
 	}, 64)
+	// KGlobalAccel (KWin on Plasma 6) restarting forgets the registration:
+	// end, so the caller registers again.
+	restarted, cancelRestarted := p.ownerChanged(kglobalaccelDest)
 	out := make(chan platform.HotkeyEvent, 16)
 	go func() {
 		defer close(out)
 		defer cancel()
-		defer unregister() // gives the keys back to other apps while we are not running
+		defer cancelRestarted()
+		gone := false
+		defer func() {
+			if !gone {
+				unregister() // gives the keys back to other apps while we are not running
+			}
+		}()
 		for {
 			select {
+			case <-restarted:
+				gone = true // nothing to give back to a service that went away
+				return
 			case sig, ok := <-sigs:
 				if !ok {
 					return

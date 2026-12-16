@@ -38,6 +38,9 @@ type runFunc func(ctx context.Context, s runSpec) (runResult, error)
 var errNoTool = errors.New("not installed")
 
 func defaultRun(ctx context.Context, s runSpec) (runResult, error) {
+	// The helpers (wl-copy, xdg-open, gio) and the apps they start need the
+	// session's variables, which a daemon started early may still lack.
+	adoptSessionEnv()
 	path, err := exec.LookPath(s.Name)
 	if err != nil {
 		return runResult{}, fmt.Errorf("%s: %w", s.Name, errNoTool)

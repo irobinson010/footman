@@ -243,6 +243,7 @@ func newInputRig(t *testing.T, app string, withKGA bool) *inputRig {
 	in := p.input
 	in.socket = func() string { return wl.socket }
 	in.windows = stubWindows{app}
+	in.desktop = func() string { return "TEST" } // a known desktop that is not KDE
 	return &inputRig{in: in, portal: fp, wl: wl}
 }
 
@@ -662,5 +663,75 @@ func TestPasteWithoutWayland(t *testing.T) {
 	r.in.socket = func() string { return "" }
 	if err := r.in.Paste(context.Background(), "x"); !errors.Is(err, platform.ErrUnsupported) {
 		t.Errorf("err = %v, want ErrUnsupported", err)
+	}
+}
+
+func TestChooseHotkeys(t *testing.T) {
+	asked := false
+	gs := func(v uint32) func() uint32 { return func() uint32 { asked = true; return v } }
+	for _, c := range []struct {
+		name    string
+		kga     bool
+		desktop string
+		waited  time.Duration
+		gs      uint32
+		want    hotkeyPath
+	}{
+		{"KGlobalAccel running", true, "", 0, 1, hotkeysKGlobalAccel},
+		{"KDE before KWin", false, "KDE", time.Hour, 1, hotkeysNotReady},
+		{"KDE in a list", false, "ubuntu:KDE", 0, 1, hotkeysNotReady},
+		{"desktop not imported yet", false, "", time.Second, 1, hotkeysNotReady},
+		{"desktop never said", false, "", time.Minute, 1, hotkeysPortal},
+		{"GNOME", false, "GNOME", 0, 1, hotkeysPortal},
+		{"nothing", false, "GNOME", 0, 0, hotkeysKGlobalAccel},
+	} {
+		asked = false
+		if got := chooseHotkeys(c.kga, c.desktop, c.waited, gs(c.gs)); got != c.want {
+			t.Errorf("%s: got %v, want %v", c.name, got, c.want)
+		}
+		if asked && (c.kga || c.want == hotkeysNotReady) {
+			t.Errorf("%s: asked the portal, which starts it", c.name)
+		}
+	}
+}
+
+// Early at login on KDE, KWin (which runs KGlobalAccel) may not be up yet:
+// Hotkeys says so instead of going to the portal, whose dialog would come up.
+func TestHotkeysWaitForKGlobalAccelOnKDE(t *testing.T) {
+	r := newInputRig(t, "", false)
+	r.in.desktop = func() string { return "KDE" }
+	if _, err := r.in.Hotkeys(context.Background(), []string{"F8"}); !errors.Is(err, errHotkeysNotReady) {
+		t.Fatalf("err = %v, want not ready", err)
+	}
+	if n := r.portal.get(func(f *fakePortal) any { return len(f.bound) }).(int); n != 0 {
+		t.Errorf("bound through the portal %d times", n)
+	}
+}
+
+// When KGlobalAccel goes away (KWin restarting), the hotkey channel ends so
+// the pipeline registers again, and nothing is sent to the service that left.
+func TestHotkeysEndWhenKGlobalAccelRestarts(t *testing.T) {
+	r := newInputRig(t, "", true)
+	r.portal.set(func(f *fakePortal) { f.gsVersion = 0 })
+	ch, err := r.in.Hotkeys(t.Context(), []string{"Pause"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.portal.kgaConn.Close(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case _, ok := <-ch:
+		if ok {
+			t.Fatal("an event, want the channel closed")
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("the hotkeys did not end when KGlobalAccel went away")
+	}
+	r.portal.mu.Lock()
+	inactive := r.portal.inactive
+	r.portal.mu.Unlock()
+	if len(inactive) != 0 {
+		t.Errorf("setInactive sent to a service that left: %v", inactive)
 	}
 }

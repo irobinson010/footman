@@ -245,7 +245,20 @@ type Config struct {
 	// Footman is busy (defaults DefaultNotifySettle, DefaultNotifyMaxWait and
 	// DefaultNotifyRetry).
 	NotifySettle, NotifyMaxWait, NotifyRetry time.Duration
+	// Reconnect, when positive, lets Run outlive a desktop that is not ready
+	// yet or restarts (a daemon started early at login, KWin or PipeWire
+	// restarting): hotkeys that cannot be registered, or whose registration
+	// ends, are registered again, and a microphone stream that fails or ends
+	// on its own is opened again, waiting Reconnect at first and doubling up
+	// to MaxReconnect between tries. Zero means Run returns instead.
+	Reconnect time.Duration
+	// Logf, if set, is told when Run starts waiting for the desktop and when
+	// it recovers (Reconnect).
+	Logf func(format string, args ...any)
 }
+
+// MaxReconnect is the longest wait between tries with Config.Reconnect.
+const MaxReconnect = 30 * time.Second
 
 // Pipeline is the voice pipeline state machine. Create one with New, drive it
 // with Run (microphone and hotkeys) or Submit (text), and stop everything with

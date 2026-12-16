@@ -48,12 +48,17 @@ type sysInfo struct {
 	// statfs reports a mount's size; syscall.Statfs by default.
 	statfs func(path string) (total, free uint64, err error)
 
+	// adopt, if set, takes session variables the process lacks from the
+	// session (adoptSessionEnv) before they are read.
+	adopt func()
+
 	once   sync.Once
+	mu     sync.Mutex // guards cached after once
 	cached platform.SystemFacts
 }
 
 func newSysInfo(run runFunc) *sysInfo {
-	return &sysInfo{root: "/", run: run, getenv: os.Getenv, wait: sleepSample, statfs: statfs}
+	return &sysInfo{root: "/", run: run, getenv: os.Getenv, adopt: adoptSessionEnv, wait: sleepSample, statfs: statfs}
 }
 
 // sampleTime is how long Status measures CPU use over.
@@ -82,7 +87,17 @@ func (s *sysInfo) read(p string) string {
 
 func (s *sysInfo) facts(ctx context.Context) platform.SystemFacts {
 	s.once.Do(func() { s.cached = s.collectFacts(ctx) })
+	s.mu.Lock()
+	if s.cached.Desktop == "" || s.cached.Session == "" {
+		// Started before the desktop imported its variables: read them again
+		// until they are there (the rest of the facts do not change).
+		if s.adopt != nil {
+			s.adopt()
+		}
+		s.cached.Desktop, s.cached.Session = s.desktop()
+	}
 	f := s.cached
+	s.mu.Unlock()
 	f.GPUs = slices.Clone(f.GPUs)
 	return f
 }
