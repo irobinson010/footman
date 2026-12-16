@@ -52,6 +52,12 @@ func Describe(man *manifest.Manifest, goos, goarch string) []string {
 			add("      writes files in %s", strings.Join(fs.Write, ", "))
 		}
 	}
+	if risky := riskyGrants(fs); len(risky) > 0 {
+		add("  - Be careful: with these, Footman's sandbox does little to hold the plugin back, so approve them only if you trust it as much as a program you run yourself:")
+		for _, r := range risky {
+			add("      %s.", r)
+		}
+	}
 	if man.Permissions.Desktop {
 		add("  - It can type for you, and read your windows and clipboard.")
 	}

@@ -179,8 +179,6 @@ func (s *Server) settingsSet(w http.ResponseWriter, r *http.Request) {
 	if !s.call(w, r, "config.set", api.ConfigSetParams{Key: req.Key, Value: req.Value}, &res) {
 		return
 	}
-	if res.Reload == string(config.Restart) {
-		s.needsRestart(req.Key + " changed")
-	}
+	s.setPending(res.RestartPending)
 	writeJSON(w, http.StatusOK, map[string]any{"key": res.Key, "value": res.Value, "reload": res.Reload, "restart_needed": s.restartList()})
 }

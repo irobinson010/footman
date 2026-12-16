@@ -19,11 +19,13 @@ import (
 
 // fileStore edits a real config file, like api.ConfigFile.
 type fileStore struct {
-	path string
-	cur  *config.Config
+	path    string
+	cur     *config.Config
+	started *config.Config // the config the daemon started with
 }
 
 func (f *fileStore) Current() *config.Config { return f.cur }
+func (f *fileStore) Started() *config.Config { return f.started }
 func (f *fileStore) Set(k string, v any) (*config.Config, error) {
 	if f.cur != nil {
 		k = f.cur.Target(k) // into the profile in force (ADR-0085)
@@ -97,7 +99,7 @@ func settingsRigFor(t *testing.T, file string) *settingsRigT {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sr := &settingsRigT{st: &fileStore{path, cfg}, conf: &fakeConfirmer{}, told: make(chan string, 8)}
+	sr := &settingsRigT{st: &fileStore{path: path, cur: cfg, started: cfg}, conf: &fakeConfirmer{}, told: make(chan string, 8)}
 	sr.rig = newRig(t, func(d *core.Deps, c *core.Config) {
 		sr.s = &core.Settings{Store: sr.st, Bus: d.Bus, Confirm: sr.conf, Told: func(s string) { sr.told <- s }}
 		c.FastRules = append([]core.FastRule{core.SettingsRule(sr.s), core.ProfileRule(sr.s)}, core.DefaultFastRules(nil)...)

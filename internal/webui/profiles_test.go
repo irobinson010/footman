@@ -137,8 +137,18 @@ func TestProfilesOnTheSettingsPage(t *testing.T) {
 	if _, ok := r.loaded(t).Profile("gaming")["permissions.act"]; ok {
 		t.Error("still in the profile")
 	}
-	if st, body := b.post("/api/profiles/normal/activate", nil); st != http.StatusOK {
+	st, body = b.post("/api/profiles/normal/activate", nil)
+	if st != http.StatusOK {
 		t.Fatalf("back to normal: %d %s", st, body)
+	}
+	// The dictate key is back to the one Footman started with, so the
+	// restart banner goes away.
+	res.Restart, res.RestartNeeded = nil, nil
+	if err := json.Unmarshal([]byte(body), &res); err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Restart) != 0 || len(res.RestartNeeded) != 0 {
+		t.Errorf("back to normal still asks for a restart: %s", body)
 	}
 	if c := r.loaded(t); c.ActiveProfile() != "" {
 		t.Errorf("active = %q", c.ActiveProfile())

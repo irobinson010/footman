@@ -145,6 +145,10 @@ Then say "Alfred, work mode", "switch to gaming mode", "back to normal" or "what
 
 A switch that only changes ordinary settings, or makes Footman stricter, happens at once by voice. One that makes Footman less strict, such as leaving work mode above (its `permissions.act` goes back to your usual one), asks you to click Allow first, like the other security settings. A voice Footman does not know, or a guest, cannot switch profiles. Details: [ADR-0085](../adr/0085-profiles.md).
 
+## Settings that need a click
+
+Some settings affect your security or privacy: where your words go (the AI provider and its address, model and key, the worker), what the AI may see or remember, what is kept on disk and for how long (transcripts, the action log), what may run (commands, plugins), and safety features (the deny lists, the action log, the tray icon, the settings page). The settings page marks them "sensitive". By voice you can make each of these stricter at once, for example "turn off transcript history", "set history retention days to 7", "turn off trusted opens" or "set reading AI max chars to 2000"; making one less strict, such as turning transcripts back on, asks you to click Allow first. A profile switch that would make one less strict asks too, and the settings page asks you to confirm any change to one. The full list, with the reason for each, is in [ADR-0015](../adr/0015-security-confirmations-and-untrusted-content.md).
+
 ## Turning on screen control
 
 Editing the text in an app ("replace brown with red") and, later, clicking things by name need Footman to see what is in other apps. On Linux that goes through the desktop's accessibility service (AT-SPI). It is **off by default**.

@@ -104,6 +104,21 @@ func TestProfileSwitchSaysWhatNeedsARestart(t *testing.T) {
 	}
 }
 
+// A restart-only setting is compared with the value Footman started with,
+// not the file's: going back to it needs no restart, and is not called one.
+func TestProfileSwitchBackNeedsNoRestart(t *testing.T) {
+	sr := profilesRig(t)
+	rep := bus.Subscribe(sr.bus, core.Replied, 8)
+	sr.submit(core.TriggerWake, "switch to gaming mode")
+	if got := lastReply(t, rep); !strings.Contains(got, "Input dictate key takes effect after Footman restarts.") {
+		t.Fatalf("reply %q", got)
+	}
+	sr.submit(core.TriggerWake, "back to normal")
+	if got := lastReply(t, rep); got != "Back to your normal settings." {
+		t.Errorf("reply %q, want no restart note: the dictate key is the one Footman started with", got)
+	}
+}
+
 // Leaving a profile that tightened, or entering one that loosens, loosens a
 // sensitive setting: it needs a click, and nothing changes before it.
 func TestProfileLooseningNeedsClick(t *testing.T) {
@@ -243,7 +258,7 @@ func TestStrangerCannotSwitchProfiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	st := &fileStore{path, cfg}
+	st := &fileStore{path: path, cur: cfg, started: cfg}
 	v := newVoiceRig(t, speaker.ModeLimit, func(d *core.Deps, c *core.Config) {
 		s := &core.Settings{Store: st, Bus: d.Bus}
 		c.FastRules = append([]core.FastRule{core.ProfileRule(s)}, c.FastRules...)

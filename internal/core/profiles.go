@@ -116,7 +116,11 @@ func (s *Settings) switchTo(name, how, reason string, allowed config.Verdict) (s
 	if name == "" {
 		reply = "Back to your normal settings."
 	}
-	return reply + RestartNote(changes), Changed
+	var started *config.Config
+	if st, ok := s.Store.(interface{ Started() *config.Config }); ok {
+		started = st.Started()
+	}
+	return reply + RestartNote(config.RestartChanges(started, changes)), Changed
 }
 
 // RestartNote is the sentence that names the settings a profile switch

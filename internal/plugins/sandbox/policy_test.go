@@ -55,7 +55,7 @@ func TestProbe(t *testing.T) {
 		{name: "works", p: prober(t, true, "", nil), ok: true, ver: "0.9.0"},
 		{name: "not installed", p: prober(t, false, "", nil), problem: "not installed", fix: "sudo apt install bubblewrap"},
 		{name: "Ubuntu AppArmor", p: prober(t, true, "bwrap: setting up uid map: Permission denied\n", map[string]string{"kernel/apparmor_restrict_unprivileged_userns": "1"}),
-			problem: "(bubblewrap said: bwrap: setting up uid map: Permission denied)", fix: "profile bwrap /usr/bin/bwrap flags=(unconfined)"},
+			problem: "(bubblewrap said: bwrap: setting up uid map: Permission denied)", fix: "profile footman-bwrap /usr/bin/bwrap flags=(unconfined)"},
 		{name: "Debian switch", p: prober(t, true, "bwrap: No permissions to create new namespace\n", map[string]string{"kernel/unprivileged_userns_clone": "0"}),
 			problem: "unprivileged_userns_clone is 0", fix: "kernel.unprivileged_userns_clone=1"},
 		{name: "no namespaces", p: prober(t, true, "bwrap: No permissions to create new namespace\n", map[string]string{"user/max_user_namespaces": "0"}),
@@ -77,6 +77,43 @@ func TestProbe(t *testing.T) {
 				t.Errorf("fix = %q, want none", st.Fix)
 			}
 		})
+	}
+}
+
+// The suggested AppArmor profile never takes the name of Ubuntu's own
+// (24.10 and later name theirs "bwrap"), and where Ubuntu's is present it
+// is the one to load.
+func TestAppArmorFixDoesNotClashWithUbuntus(t *testing.T) {
+	knobs := map[string]string{"kernel/apparmor_restrict_unprivileged_userns": "1"}
+	p := prober(t, true, "bwrap: setting up uid map: Permission denied\n", knobs)
+	st := p.Probe(context.Background())
+	for _, bad := range []string{"profile bwrap ", "/etc/apparmor.d/bwrap ", "/etc/apparmor.d/bwrap\n", "<local/bwrap>"} {
+		if strings.Contains(st.Fix+"\n", bad) {
+			t.Errorf("the fix uses Ubuntu's profile name (%q):\n%s", bad, st.Fix)
+		}
+	}
+	if !strings.Contains(st.Fix, "sudo apparmor_parser -r /etc/apparmor.d/footman-bwrap") {
+		t.Errorf("fix = %s", st.Fix)
+	}
+
+	ubuntu := filepath.Join(p.Root, "etc", "apparmor.d", "bwrap-userns-restrict")
+	if err := os.MkdirAll(filepath.Dir(ubuntu), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(ubuntu, []byte("profile bwrap /usr/bin/bwrap {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	st = p.Probe(context.Background())
+	if !strings.Contains(st.Fix, "sudo apparmor_parser -r /etc/apparmor.d/bwrap-userns-restrict") || strings.Contains(st.Fix, "tee") {
+		t.Errorf("with Ubuntu's profile present, fix = %s", st.Fix)
+	}
+
+	// Ubuntu's profile is for /usr/bin/bwrap only: a bwrap elsewhere gets
+	// a profile of its own.
+	p.LookPath = func(string) (string, error) { return "/usr/local/bin/bwrap", nil }
+	st = p.Probe(context.Background())
+	if !strings.Contains(st.Fix, "profile footman-bwrap /usr/local/bin/bwrap ") || strings.Contains(st.Fix, "bwrap-userns-restrict") {
+		t.Errorf("with bwrap in /usr/local/bin, fix = %s", st.Fix)
 	}
 }
 

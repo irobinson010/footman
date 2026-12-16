@@ -103,9 +103,7 @@ func (s *Server) profileActivate(w http.ResponseWriter, r *http.Request) {
 	if !s.call(w, r, "profiles.switch", api.ProfileSwitchParams{Name: name}, &res) {
 		return
 	}
-	if len(res.Restart) > 0 {
-		s.needsRestart("the profile changed")
-	}
+	s.setPending(res.RestartPending)
 	writeJSON(w, http.StatusOK, map[string]any{"active": res.Active, "changes": res.Changes, "restart": res.Restart, "restart_needed": s.restartList()})
 }
 
@@ -137,14 +135,12 @@ func (s *Server) profileRemove(w http.ResponseWriter, r *http.Request) {
 			})
 			return
 		}
-		if len(dry.Restart) > 0 {
-			defer s.needsRestart("the profile changed")
-		}
 	}
 	var res api.ProfilesResult
 	if !s.call(w, r, "profiles.delete", api.ProfileParams{Name: name}, &res) {
 		return
 	}
+	s.setPending(res.RestartPending)
 	writeJSON(w, http.StatusOK, map[string]any{"active": res.Active, "profiles": res.Profiles, "restart_needed": s.restartList()})
 }
 
@@ -182,8 +178,6 @@ func (s *Server) profileUnset(w http.ResponseWriter, r *http.Request) {
 	if !s.call(w, r, "config.unset", api.ConfigUnsetParams{Key: config.ProfilesPrefix + "." + name + "." + req.Key}, &res) {
 		return
 	}
-	if res.Reload == string(config.Restart) {
-		s.needsRestart(req.Key + " changed")
-	}
+	s.setPending(res.RestartPending)
 	writeJSON(w, http.StatusOK, map[string]any{"key": req.Key, "reload": res.Reload, "restart_needed": s.restartList()})
 }
