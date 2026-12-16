@@ -314,7 +314,6 @@ var aliases = map[string]string{
 	"read actions":               "permissions.read",
 	"destructive actions":        "permissions.destructive",
 	"outward actions":            "permissions.outward",
-	"memory":                     "memory.enabled",
 	"language":                   "user.language",
 	"default persona":            "personas.default",
 	"transcript history":         "history.transcripts",

@@ -44,7 +44,10 @@ func sectionOf(pattern string) string {
 // hiddenSettings are schema keys the form does not offer: the config format
 // version is the program's to change, and the profile in force is switched
 // in the Profiles card, which checks what the switch loosens (ADR-0085).
-var hiddenSettings = []string{"version", config.ActiveProfileKey}
+// memory.enabled (long-term memory is not built) and web.listen (the page
+// is served on 127.0.0.1 at ui.web_port, ADR-0072) are accepted in a config
+// file but nothing reads them, so a control for them would do nothing.
+var hiddenSettings = []string{"version", config.ActiveProfileKey, "memory.enabled", "web.listen"}
 
 // settingEntries builds the form's rows from the schema and the values.
 // names (see Options.Names) adds rows for wildcard keys that are not set

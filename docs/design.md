@@ -307,8 +307,8 @@ Diagrams go in `docs/diagrams/`, with PDF exports committed (tool *TBD*).
 - **Context sharing** (window title, clipboard, selection, and `screen`: text and element names read through the accessibility layer, ADR-0046) is off by default and enabled per item. The exception is **`system`**: coarse facts about the machine (OS, desktop, hardware, locale, time zone) and the current time, on by default so answers fit this computer; no names, paths or content ([ADR-0043](adr/0043-system-context-and-status-tool.md)). The AI can also look at what the machine is doing now with the read-only `system_status` tool (process names only, never command lines). There are two separate policies: what the **local** AI may see (can be "everything") and what **cloud** AI providers may see (a specific allow list).
 - **Short-term conversation memory** (the last few exchanges, ten minutes, RAM only, never saved or logged) is on by default and is separate from the opt-in memory below (ADR-0052). "Start over" clears it.
 - **The notification inbox** (ADR-0054) is off by default. Once on, the last 50 notifications other apps posted are held in RAM for 12 hours, never saved or logged (only counts are), and forgotten when it is turned off.
-- **Memory** is opt-in, and can be viewed, edited, and deleted from the web UI **and by voice** ("what do you remember about me?", "forget that"). Not built yet: `memory.enabled` does nothing so far.
-- **Cost guardrails:** a monthly cap per provider. Footman warns as you approach it, then **asks when to remind you next**, so you don't get constant alerts. Not built yet: every provider records its token usage, but nothing reads `ai.budget.*`.
+- **Memory** is opt-in, and can be viewed, edited, and deleted from the web UI **and by voice** ("what do you remember about me?", "forget that"). Not built yet: `memory.enabled` is reserved, nothing reads it and the settings page does not show it.
+- **Cost guardrails:** a monthly cap per provider. Footman warns as you approach it, then **asks when to remind you next**, so you don't get constant alerts. Built (ADR-0088): the cap and the warning (a notification at `warn_at`, once a month) work; at the cap Footman stops using that provider until next month and says so in plain words. Not built yet: asking when to remind you next.
 
 ## 19. Jobs and plugins
 
@@ -753,7 +753,7 @@ model = "llama3.2"
 [ai.providers.lmstudio]           # also openai, openrouter, llamacpp, vllm: OpenAI-compatible servers (ADR-0082)
 model = "qwen3-8b"               # url defaults to http://localhost:1234/v1
 reasoning = "auto"               # "strip" when the chat template opens <think> itself
-[ai.budget.claude]               # cost caps: not enforced yet (§18)
+[ai.budget.claude]               # monthly cost cap, estimated from token usage (ADR-0088)
 monthly_usd = 10
 warn_at = 0.8
 

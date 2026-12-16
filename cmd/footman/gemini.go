@@ -13,7 +13,7 @@ import (
 // newGemini builds the Gemini provider from config. The API key is resolved
 // from the keychain reference at call time and never logged. Usage is
 // tracked for the cost caps.
-func newGemini(cfg *config.Config, plat platform.Platform) llm.Provider {
+func newGemini(cfg *config.Config, plat platform.Platform, usage llm.UsageFunc) llm.Provider {
 	const base = "ai.providers.gemini."
 	model := cfg.String(base + "model")
 	p := gemini.New(gemini.Options{
@@ -30,5 +30,5 @@ func newGemini(cfg *config.Config, plat platform.Platform) llm.Provider {
 	if model == "" {
 		model = gemini.DefaultModel
 	}
-	return llm.Metered(p, llm.NewTracker(nil), model)
+	return llm.Metered(p, llm.NewTracker(usage), model)
 }

@@ -91,3 +91,4 @@ Each significant decision is recorded here, numbered and never deleted. A change
 | [0085](0085-profiles.md) | Profiles: named sets of settings, switched by voice, judged by what they change | Accepted |
 | [0086](0086-speech-coaching.md) | Speech coaching: numbers only, the owner's dictation only, kept for a while | Proposed |
 | [0087](0087-teams-plugin-notifications-and-graph.md) | Teams plugin: notifications and Microsoft Graph, and three small extensions | Proposed |
+| [0088](0088-ai-spend-limits-and-unused-settings.md) | AI spend limits, and settings that nothing reads | Proposed |

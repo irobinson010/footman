@@ -130,8 +130,8 @@ var schema = []Key{
 	{Path: "ai.providers.*.effort", Type: String, Enum: []string{"low", "medium", "high", "xhigh", "max", "default"}, Description: "How hard the model thinks before it answers, for providers and models that have the setting (Claude 4.6 and newer). Empty means low, the fastest, which suits a spoken reply; \"default\" leaves it to the model (Claude Haiku 5.5 uses medium, which adds seconds before the first word).", Reload: Live, Sensitive: true},
 	{Path: "ai.providers.*.reasoning", Type: String, Enum: []string{"auto", "strip", "none"}, Description: "How a local model's reasoning, written in the reply between <think> and </think>, is kept from being spoken (Ollama and OpenAI-compatible servers). Empty or auto strips it when the reply opens with <think>; strip is for models whose chat template opens <think> itself, so the reply starts with reasoning and only </think>: nothing is spoken until </think>; none speaks the reply as it is.", Reload: Restart, Sensitive: true},
 	{Path: "ai.providers.*.url", Type: String, Description: "Base URL for self-hosted providers.", Reload: Live, Sensitive: true},
-	{Path: "ai.budget.*.monthly_usd", Type: Float, Description: "Monthly spend limit in US dollars.", Min: f(0), Reload: Live, Sensitive: true},
-	{Path: "ai.budget.*.warn_at", Type: Float, Description: "Warn when this fraction of the budget is used.", Min: f(0), Max: f(1), Reload: Live, Sensitive: true},
+	{Path: "ai.budget.*.monthly_usd", Type: Float, Description: "Monthly spend limit in US dollars for this cloud provider (ADR-0088). Footman adds up an estimate of what each call costs; at the limit it stops using the provider until next month and says so. 0 or unset means no limit.", Min: f(0), Reload: Live, Sensitive: true},
+	{Path: "ai.budget.*.warn_at", Type: Float, Description: "Show a warning notification, once a month, when this fraction of the budget is used (ADR-0088). 0 or unset means 0.8.", Min: f(0), Max: f(1), Reload: Live, Sensitive: true},
 
 	{Path: "context.local", Type: StringList, Default: []string{"system"}, Enum: contextItems, Description: "What a local AI may see besides your words (system: OS, desktop, hardware, time, ADR-0043; screen: text and element names read from the focused window, ADR-0046).", VoiceSettable: true, Reload: Live, Sensitive: true},
 	{Path: "context.cloud", Type: StringList, Default: []string{"system"}, Enum: contextItems, Description: "What a cloud AI may see besides your words (system: OS, desktop, hardware, time, ADR-0043; screen: text and element names read from the focused window, ADR-0046).", VoiceSettable: true, Reload: Live, Sensitive: true},
@@ -158,7 +158,7 @@ var schema = []Key{
 	{Path: "reading.terminal_lines", Type: Int, Default: int64(15), Min: f(1), Max: f(500), Description: "The most lines \"read the terminal\" speaks: the last ones of the last command's output, or of the screen when no shell prompt is found (ADR-0070).", Reload: Live},
 	{Path: "reading.ai_max_chars", Type: Int, Default: int64(8000), Min: f(200), Max: f(100000), Description: "The most characters of highlighted or copied text the AI is given for \"explain this\" and \"summarize this\". It only sees it when context.local or context.cloud includes selection (or clipboard for copied text). Raising it sends more of your text to the AI (ADR-0070).", VoiceSettable: true, Reload: Live, Sensitive: true},
 
-	{Path: "memory.enabled", Type: Bool, Default: false, Description: "Let the assistant remember things between sessions.", VoiceSettable: true, Reload: Live, Sensitive: true},
+	{Path: "memory.enabled", Type: Bool, Default: false, Description: "Reserved for long-term memory (design section 18), which is not built yet: nothing reads this setting and it is not shown on the settings page.", VoiceSettable: true, Reload: Live, Sensitive: true},
 
 	{Path: "history.transcripts", Type: Bool, Default: true, Description: "Keep transcripts of what you said.", VoiceSettable: true, Reload: Live, Sensitive: true},
 	{Path: "history.retention_days", Type: Int, Default: int64(30), Min: f(0), Description: "Days to keep transcripts; 0 keeps none.", VoiceSettable: true, Reload: Live, Sensitive: true},
@@ -197,7 +197,7 @@ var schema = []Key{
 	{Path: "ui.web", Type: Bool, Default: true, Description: "Serve the settings page on this computer only (127.0.0.1), opened by \"open settings\" or `footman ui` (ADR-0072). Off means no web server at all.", VoiceSettable: true, Reload: Restart, Sensitive: true},
 	{Path: "ui.web_port", Type: Int, Default: int64(7381), Min: f(1024), Max: f(65535), Description: "Port of the settings page. It is only ever served on 127.0.0.1.", Reload: Restart},
 
-	{Path: "web.listen", Type: String, Default: "127.0.0.1:7878", Format: "hostport", Description: "Address of the local web UI and API.", Reload: Restart, Sensitive: true},
+	{Path: "web.listen", Type: String, Default: "127.0.0.1:7878", Format: "hostport", Description: "Reserved and not used: the settings page is always served on 127.0.0.1 at ui.web_port (ADR-0072), so this is not shown on the settings page and no address beyond this computer is ever served.", Reload: Restart, Sensitive: true},
 
 	{Path: "ui.tray", Type: Bool, Default: true, Description: "Show the tray icon (a StatusNotifierItem, as KDE Plasma draws it): whether the microphone is off, listening for the wake word or recording, with a menu to switch listening and quiet mode, stop everything, answer pending confirmations and quit (ADR-0071). Without a system tray the icon does not show.", VoiceSettable: true, Reload: Restart, Sensitive: true},
 

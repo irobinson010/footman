@@ -13,7 +13,7 @@ import (
 // newClaude builds the Claude provider from config. The API key is resolved
 // from the keychain reference at call time and never logged. Usage is
 // tracked for the cost caps.
-func newClaude(cfg *config.Config, plat platform.Platform) llm.Provider {
+func newClaude(cfg *config.Config, plat platform.Platform, usage llm.UsageFunc) llm.Provider {
 	const base = "ai.providers.claude."
 	model := cfg.String(base + "model")
 	p := claude.New(claude.Options{
@@ -31,5 +31,5 @@ func newClaude(cfg *config.Config, plat platform.Platform) llm.Provider {
 	if model == "" {
 		model = claude.DefaultModel
 	}
-	return llm.Metered(p, llm.NewTracker(nil), model)
+	return llm.Metered(p, llm.NewTracker(usage), model)
 }

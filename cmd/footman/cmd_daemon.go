@@ -761,14 +761,18 @@ func wire(cfg *config.Config, o daemonOptions, wakeWords []string, logf func(str
 	if d.LLM, impl["llm"], err = pick(llm.Providers, name(cfg.String("ai.provider")), nil, devFakes); err != nil {
 		return d, nil, rl, nil, err
 	}
+	budget, err := newBudgetWiring(cfg, o, d.Platform, logf)
+	if err != nil {
+		return d, nil, rl, nil, fmt.Errorf("%w (delete that file to start the month's spend again from zero)", err)
+	}
 	if cfg.String("ai.provider") == claude.Name && (!devFakes || impl["llm"] != fakeName) {
-		d.LLM, impl["llm"] = newClaude(cfg, d.Platform), claude.Name
+		d.LLM, impl["llm"] = newClaude(cfg, d.Platform, budget.hook(claude.Name)), claude.Name
 	}
 	if n := cfg.String("ai.provider"); isHTTPProvider(n) && (!devFakes || impl["llm"] != fakeName) {
-		d.LLM, impl["llm"] = newHTTPProvider(n, cfg, o.liveConfig, d.Platform, logf), n
+		d.LLM, impl["llm"] = newHTTPProvider(n, cfg, o.liveConfig, d.Platform, logf, budget.hook(n)), n
 	}
 	if cfg.String("ai.provider") == gemini.Name && (!devFakes || impl["llm"] != fakeName) {
-		d.LLM, impl["llm"] = newGemini(cfg, d.Platform), gemini.Name
+		d.LLM, impl["llm"] = newGemini(cfg, d.Platform, budget.hook(gemini.Name)), gemini.Name
 	}
 	// Every real provider that is not one of the local-capable HTTP ones
 	// sends to the cloud, so ai.mode offline and local-first refuse it
@@ -776,6 +780,8 @@ func wire(cfg *config.Config, o daemonOptions, wakeWords []string, logf func(str
 	if n := impl["llm"]; n != fakeName && !isHTTPProvider(n) {
 		d.LLM = cloudOnly(d.LLM, n, liveMode(cfg, o.liveConfig))
 	}
+	// ai.budget.<provider>.*: a cloud provider stops at its monthly limit.
+	d.LLM = budget.guard(d.LLM, impl["llm"])
 	if d.Worker, impl["worker"], err = pick(jobs.Workers, name(cfg.String("jobs.worker")), nil, devFakes); err != nil {
 		return d, nil, rl, nil, err
 	}

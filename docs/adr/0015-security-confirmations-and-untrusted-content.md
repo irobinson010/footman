@@ -43,7 +43,7 @@ Rule (1) depends on the schema's `Sensitive` flag (`internal/config/schema.go`),
 | `ai.provider` | **yes** | no | | Which service gets the owner's words. `ai.mode` bounds it only when it is not `cloud` (the default), and a preset the owner never set up (`openai`, `openrouter`) still has an address and is sent the request, with no key. No direction without the provider's address. This supersedes ADR-0085, which listed it as ordinary. |
 | `ai.context.*` | no | yes | | Short-term memory, in memory only, of turns already sent to the same provider (ADR-0052). |
 | `ai.providers.*.*` | **yes** | no | | `url` and `model` decide which service gets the owner's words (a gateway routes by model), `api_key` which account, `effort` what it costs. No safe direction. |
-| `ai.budget.*` | **yes** | no | | A spending limit is a safety limit against a runaway or injected task. No direction until budgets are enforced. |
+| `ai.budget.*` | **yes** | no | | A spending limit is a safety limit against a runaway or injected task. Enforced since ADR-0088. Raising a limit spends more, so it needs a click; lowering one is harmless but has no voice path either. |
 | `context.local`, `context.cloud` | yes | **yes** | items only removed | What the AI may see (ADR-0043, ADR-0046). |
 | `handsfree.secret_words`, `.deny_apps` | yes | **yes** | entries only added | What hands-free control never reads or types into. |
 | `handsfree.large_edit_chars` | yes | **yes** | lower | Above it, an edit needs a click (ADR-0060). |
