@@ -1,6 +1,6 @@
 # 0080. The plugin sandbox: bubblewrap on Linux, from the manifest's permissions
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-13
 - Implements: the sandbox part of #131 and design §29 ("Plugins and workers"); builds on 0053 (the host), 0056 (install and approval), 0058 (permissions) and 0075 (background plugins)
 - Related: 0055, 0057

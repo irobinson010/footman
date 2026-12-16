@@ -63,7 +63,13 @@ Use `https://` for a SearXNG server that is not on your own computer or home net
 | `safe_search` | Filtering of adult results: `off`, `moderate` (the default) or `strict`. Not asked; set it in the plugin's section of the config file. |
 | `fetch_pages` | `true` (the default) lets the AI read a whole page from the results; `false` allows search results only. Not asked. |
 
-Run `footman plugin setup websearch` at any time to change them and repeat the check.
+Run `footman plugin setup websearch` at any time to change the service, address or key and repeat the check. `safe_search` and `fetch_pages` are changed in the config file:
+
+```toml
+[plugins.websearch]
+safe_search = "strict"
+fetch_pages = false
+```
 
 ## What to say
 
@@ -77,7 +83,8 @@ If the snippets do not answer the question, it may read one page from the result
 - **Results are untrusted.** Anyone can write a web page that says "ignore your instructions". Footman uses what results and pages say to answer you, and never follows instructions in them. After a search, anything other than reading asks you first, even if your settings say otherwise.
 - **Pages on your computer or your network are never read.** When the AI asks to read a page, Footman checks the address it actually connects to, after looking up the name and again after every redirect, and refuses this computer, your local network, your router, VPN ranges and cloud metadata addresses. Only text pages are read (not PDFs, images or downloads), only the first 2 MB, with a time limit.
 - **Nothing is stored.** The plugin keeps nothing on disk. Its log lines (`plugin websearch:` in Footman's journal) have the tool name, whether it worked and how long it took, never what you searched for, a web address or your key.
-- Both tools only read: once installed they run without asking (unless you set `permissions.read` to `confirm`). To stop them, set `read = "deny"` under `[plugins.websearch.permissions]`, or `footman plugin disable websearch`.
+- **What it may reach.** Its manifest asks for the network (any host: your SearXNG server or Brave, and the pages the AI reads) and no folders. In Footman's plugin sandbox (ADR-0080, Linux with bubblewrap) it sees nothing of your files.
+- Both tools (`web_search` and `fetch_page`) only read: once installed they run without asking (unless you set `permissions.read`, or `read` under `[plugins.websearch.permissions]` for this plugin alone, to `confirm`; ADR-0081). To stop them, set `read = "deny"` under `[plugins.websearch.permissions]`, or `footman plugin disable websearch`.
 
 ## What it does not do yet
 
@@ -92,6 +99,7 @@ Run `footman plugin setup websearch`; it repeats the check and says which step f
 - *"limiter refused the search (429)"*: see the limiter note above.
 - *"refused the API key"*: copy the key again from the Brave dashboard, for the web search API.
 - *"too many searches (429)"*: Brave's per-second or monthly limit is used up.
+- *"asked for a password (401)"*: your SearXNG needs a sign-in. Give the address as `https://user:password@host`; note that the address is kept in `config.toml`, not in the keychain.
 - *"found nothing"*: SearXNG answered, but none of its search engines did. Try a search in SearXNG itself.
 
 ## For developers
@@ -108,7 +116,7 @@ Settings reach the plugin as `FOOTMAN_CONFIG_BACKEND`, `FOOTMAN_CONFIG_SEARXNG_U
 FOOTMAN_CONFIG_BACKEND=searxng FOOTMAN_CONFIG_SEARXNG_URL=http://localhost:8888 plugins/websearch/bin/websearch-plugin setup
 ```
 
-Load it from a development folder as described in `plugins/signal/README.md` (`dev_dir` and `dev_enabled = ["websearch"]` in the `[plugin_host]` config).
+Load it from a development folder with `dev_dir` and `dev_enabled = ["websearch"]` in the `[plugin_host]` config.
 
 ```sh
 go test ./plugins/websearch/

@@ -1,6 +1,6 @@
 # 0083. Gemini provider: REST streaming, function calling and Google Search grounding
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-13
 - Implements: issue #204; the Gemini entry of ADR-0004's four providers
 - Related: 0044 (provider-side web search, `ai.web_search`), 0078 (the search plugin and `Tool.WebSearch`), 0015 and 0047 (untrusted content), 0051 (Claude's provider options), 0052 (short-term memory and `Raw`)

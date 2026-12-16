@@ -1,6 +1,6 @@
 # 0077. Speaker recognition: learn the owner's voice and limit what other voices can do
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-11
 - Amends: design §29 ("Who is speaking", "Guests", "Action log")
 - Related: 0015 and 0047 (untrusted content, confirmation levels), 0017 (break-glass stop), 0033 and 0041 (the wake word and its second stage), 0038 and 0039 (the permission gate, click confirmations, tighten by voice and loosen by click), 0052 (short-term memory), 0072 (the settings page), 0076 (run commands)
