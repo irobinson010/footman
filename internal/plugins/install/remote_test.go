@@ -485,3 +485,31 @@ func TestInstallFromGitFetchesSubmodulesOnlyWhenAsked(t *testing.T) {
 		t.Errorf("record = %+v, %v", rec, err)
 	}
 }
+
+// A submodule's address is held to the same rules as the plugin's own: https
+// only, no credentials in it, and a relative one stays on the parent's host.
+func TestSubmoduleURLHoldsToHTTPS(t *testing.T) {
+	ins := &Installer{}
+	for _, c := range []struct {
+		parent, raw, want string
+		ok                bool
+	}{
+		{"https://example.com/org/repo", "https://example.com/org/lib", "https://example.com/org/lib", true},
+		{"https://example.com/org/repo", "../lib", "https://example.com/org/lib", true},
+		{"https://example.com/org/repo", "./vendor/lib", "https://example.com/org/repo/vendor/lib", true},
+		{"https://example.com/org/repo", "http://example.com/org/lib", "", false},
+		{"https://example.com/org/repo", "git://example.com/org/lib", "", false},
+		{"https://example.com/org/repo", "ssh://git@example.com/org/lib", "", false},
+		{"https://example.com/org/repo", "file:///etc", "", false}, // only tests may allow file://
+		{"https://example.com/org/repo", "https://user:pw@example.com/org/lib", "", false},
+	} {
+		got, err := ins.submoduleURL(c.parent, c.raw)
+		if (err == nil) != c.ok || got != c.want {
+			t.Errorf("submoduleURL(%q, %q) = %q, %v; want %q (ok %v)", c.parent, c.raw, got, err, c.want, c.ok)
+		}
+	}
+	ins.allowFileGit = true
+	if _, err := ins.submoduleURL("file:///repo", "file:///repo/lib"); err != nil {
+		t.Errorf("file:// refused in tests: %v", err)
+	}
+}

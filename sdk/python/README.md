@@ -18,7 +18,9 @@ pip install ./sdk/python            # from a checkout of Footman
 pip install -e './sdk/python[test]' # to work on the helper and run its tests
 ```
 
-Footman starts a plugin with `PATH` from its own environment, so the `python3` named in `[run].command` must be the one the helper is installed for (a virtual environment's `bin/python`, for example, given as a path in the manifest).
+The package is `footman-plugin`; it imports as `footman_plugin`. Footman starts a plugin with `PATH` from its own environment, so the `python3` named in `[run].command` must be the one the helper is installed for (a virtual environment's `bin/python`, for example, given as an absolute path in the manifest).
+
+On Linux the plugin runs in Footman's sandbox (ADR-0080), which shows it the system's folders but not your home folder. A helper installed with `pip install --user`, or in a virtual environment under your home folder, is then out of its reach and the plugin fails to import it. List that environment's folder in the manifest (`[permissions.filesystem] read = ["~/venvs/footman"]`) and start its `python` by absolute path, or install the helper where the system's Python finds it. `footman plugin list` says whether the sandbox is on.
 
 ## A plugin in one file
 
@@ -55,7 +57,7 @@ if __name__ == "__main__":
 
 ## Tools and permission levels
 
-`@plugin.tool(level)` registers a function as an MCP tool; its signature becomes the input schema and its docstring or `description=` the description. The level must be the one in the manifest's `[[tools]]` table: the manifest is what the core uses first. The helper also sends the matching MCP annotation as the fallback the core reads for a tool the manifest does not list (`read` is `readOnlyHint`, `destructive` is `destructiveHint`, `outward` is `openWorldHint`; `act` sends none).
+`@plugin.tool(level, name=None, title=None, description=None)` registers a function as an MCP tool; its signature becomes the input schema, its name the tool's name unless `name=` is given, and its docstring or `description=` the description. A parameter annotated `ctx: Context` is left out of the schema. The level must be the one in the manifest's `[[tools]]` table: the manifest is what the core uses first. The helper also sends the matching MCP annotation as the fallback the core reads for a tool the manifest does not list (`read` is `readOnlyHint`, `destructive` is `destructiveHint`, `outward` is `openWorldHint`; `act` sends none).
 
 Keep them in step with a test:
 
@@ -65,6 +67,8 @@ def test_manifest():
 ```
 
 It lists, in plain sentences, a tool missing from the manifest, a level that differs and a manifest tool the code does not register.
+
+Phrases that run a tool without the AI go in the manifest (`phrases = [...]` in `[[tools]]`, see the plugin guide). `tool()` also takes `phrases=`, but nothing reads it: it is not sent to the core and `check_manifest` does not compare it.
 
 ## Settings
 
@@ -99,7 +103,7 @@ from footman_plugin.testing import FakeHost
 
 @pytest.mark.anyio
 async def test_card():
-    async with FakeHost(plugin, config={"name": "Ann"}, confirm=True) as host:
+    async with FakeHost(plugin, config={"name": "Noah"}, confirm=True) as host:
         result = await host.call_tool("send_card", {"to": "Kate"})
         assert result.text == "Card sent to Kate."
         assert host.confirmations[0].question == "Send a card to Kate?"

@@ -1,6 +1,6 @@
 # 0078. Web search plugin: SearXNG and Brave Search for providers that cannot search
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-13
 - Implements: the follow-up in 0044 ("a search for them belongs in a plugin"); a first-party plugin over 0053, installed by 0056, permissions by 0058; uses 0015 and 0047; copies the shape of 0057 (Email)
 

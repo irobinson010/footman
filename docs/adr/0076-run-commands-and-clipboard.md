@@ -1,6 +1,6 @@
 # 0076. Running commands for the owner, and copying to the clipboard
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-10
 - Amends: 0046 (the base-vs-plugin row for terminal remote control)
 - Related: 0015 and 0047 (untrusted content), 0017 (break-glass stop), 0038 and 0039 (the permission gate and confirmations), 0043 (system status), 0052 (short-term memory), 0072 (the settings page), 0073 (provenance of opens, `permissions.trusted_opens`)
