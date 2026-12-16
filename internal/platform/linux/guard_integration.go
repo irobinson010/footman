@@ -11,3 +11,5 @@ func connectSessionBus(opts ...dbus.ConnOption) (*dbus.Conn, error) {
 }
 
 func realDisplayRefused() bool { return false }
+
+func guarding() bool { return false }
