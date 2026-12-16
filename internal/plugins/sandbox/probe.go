@@ -105,6 +105,17 @@ func (p Prober) diagnose(bin, errText string, err error) (problem, fix string) {
 	return problem + " (bubblewrap said: " + line + ")", fix
 }
 
+const (
+	// ubuntuBwrapProfile is the AppArmor profile for bwrap that Ubuntu
+	// 24.10 and later ship (it names its profile "bwrap").
+	ubuntuBwrapProfile = "/etc/apparmor.d/bwrap-userns-restrict"
+	// ubuntuBwrapBin is the program Ubuntu's profile is for.
+	ubuntuBwrapBin = "/usr/bin/bwrap"
+	// footmanBwrapProfile names the profile Footman suggests otherwise,
+	// both its file and the profile, so it does not clash with Ubuntu's.
+	footmanBwrapProfile = "footman-bwrap"
+)
+
 // diagnoseKnobs names a kernel setting that stops user namespaces, and how
 // to change it.
 func (p Prober) diagnoseKnobs(bin string) (problem, fix string) {
@@ -116,17 +127,26 @@ func (p Prober) diagnoseKnobs(bin string) (problem, fix string) {
 		return strings.TrimSpace(string(b)), true
 	}
 	if v, ok := knob("kernel/apparmor_restrict_unprivileged_userns"); ok && v == "1" {
-		return "AppArmor stops programs from making user namespaces unless a profile allows them (Ubuntu 23.10 and later), so bubblewrap cannot make a sandbox",
+		const problem = "AppArmor stops programs from making user namespaces unless a profile allows them (Ubuntu 23.10 and later), so bubblewrap cannot make a sandbox"
+		// Ubuntu 24.10 and later ship their own profile for bwrap (named
+		// "bwrap"), which is the one to load where it is present. Ours has
+		// a name of its own so it never replaces that one. Ubuntu's covers
+		// /usr/bin/bwrap only, so a bwrap elsewhere gets ours.
+		if _, err := os.Stat(filepath.Join(p.Root, ubuntuBwrapProfile)); err == nil && bin == ubuntuBwrapBin {
+			return problem, "Load the AppArmor profile for bubblewrap that your system already has (run once):\n" +
+				"  sudo apparmor_parser -r " + ubuntuBwrapProfile
+		}
+		return problem,
 			"Give bubblewrap an AppArmor profile that allows it (run once):\n" +
-				"  sudo tee /etc/apparmor.d/bwrap <<'EOF'\n" +
+				"  sudo tee /etc/apparmor.d/" + footmanBwrapProfile + " <<'EOF'\n" +
 				"  abi <abi/4.0>,\n" +
 				"  include <tunables/global>\n" +
-				"  profile bwrap " + bin + " flags=(unconfined) {\n" +
+				"  profile " + footmanBwrapProfile + " " + bin + " flags=(unconfined) {\n" +
 				"    userns,\n" +
-				"    include if exists <local/bwrap>\n" +
+				"    include if exists <local/" + footmanBwrapProfile + ">\n" +
 				"  }\n" +
 				"  EOF\n" +
-				"  sudo apparmor_parser -r /etc/apparmor.d/bwrap"
+				"  sudo apparmor_parser -r /etc/apparmor.d/" + footmanBwrapProfile
 	}
 	if v, ok := knob("kernel/unprivileged_userns_clone"); ok && v == "0" {
 		return "the kernel does not let programs make user namespaces (kernel.unprivileged_userns_clone is 0), so bubblewrap cannot make a sandbox",

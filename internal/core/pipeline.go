@@ -342,6 +342,7 @@ type Pipeline struct {
 	nf         notifyState // the notification inbox and its announcements (notify.go)
 
 	settingsOpen SettingsOpener // opens the settings page (settingsui.go)
+	coach        coachState     // speech coaching (coaching.go)
 
 	// tap, while a voice enrollment runs, takes every segment instead of
 	// the pipeline (TapSegments, ADR-0077).
@@ -571,6 +572,10 @@ type claim struct {
 	// the command with the wake word said before it, when the command
 	// alone (seg) does not hold it.
 	voice speech.Audio
+	// alone, when set, is the command's own segment, when the audio the
+	// speaker is checked on puts a wake word said on its own in front of
+	// it: the command is scored alone too (ADR-0077).
+	alone speech.Audio
 }
 
 // voiceAudio is the audio c's speaker is checked on.
@@ -677,13 +682,14 @@ func (p *Pipeline) claimLocked(seg speech.Segment) (c claim, ok bool) {
 		// (ADR-0077): without the second stage the cut below drops the
 		// wake word, so the voice keeps it, and a wake word said on its
 		// own before the command is put in front, with no gap.
-		var voice speech.Audio
+		var voice, alone speech.Audio
 		if !verify {
 			voice = trimFrom(seg, p.armedAt-wakeLookback).Audio
 			if n := audio.Speech.Samples(limit + wakeLookback); len(voice.Samples) > n {
 				voice.Samples = voice.Samples[:n]
 			}
 			if h := p.voiceHead; needHead && len(h.Samples) > 0 {
+				alone = voice
 				voice.Samples = append(slices.Clone(h.Samples), voice.Samples...)
 			}
 		}
@@ -695,13 +701,14 @@ func (p *Pipeline) claimLocked(seg speech.Segment) (c claim, ok bool) {
 			if h := p.armedRaw; len(h.Audio.Samples) > 0 && seg.Start > h.Start {
 				seg = withRawHead(h, seg)
 			} else if needHead && len(p.armedHead.Samples) > 0 {
+				alone = seg.Audio
 				joined := make([]float32, 0, len(p.armedHead.Samples)+audio.Speech.Samples(wakeGap)+len(seg.Audio.Samples))
 				joined = append(joined, p.armedHead.Samples...)
 				joined = append(joined, make([]float32, audio.Speech.Samples(wakeGap))...)
 				seg.Audio.Samples = append(joined, seg.Audio.Samples...)
 			}
 		}
-		c = claim{trig: p.armed, seg: seg, verify: verify, voice: voice}
+		c = claim{trig: p.armed, seg: seg, verify: verify, voice: voice, alone: alone}
 	} else {
 		c = claim{trig: p.armed, seg: seg}
 	}
@@ -855,7 +862,7 @@ func (p *Pipeline) transcribeAndHandle(ctx context.Context, id uint64, c claim, 
 	p.setState(id, Transcribing)
 	start := time.Now()
 	// Who is speaking is worked out alongside the transcript (ADR-0077).
-	voice := p.startVoiceCheck(ctx, c.trig, c.voiceAudio())
+	voice := p.startVoiceCheck(ctx, c.trig, c.voiceAudio(), c.alone)
 	t, err := p.d.STT.Transcribe(ctx, c.seg.Audio)
 	if err != nil {
 		_ = p.fail(id, fmt.Errorf("transcribe: %w", err))
@@ -917,6 +924,8 @@ func (p *Pipeline) handleTranscript(ctx context.Context, id uint64, c claim, t s
 	// The turn is accepted: only now may the owner's voice in it adapt the
 	// profile (ADR-0077).
 	p.adaptVoice(ctx)
+	// A dictation of it may be measured for coaching (ADR-0086).
+	ctx = withDictSource(ctx, &dictSource{audio: c.seg.Audio, words: t.Words, keyboard: c.trig == TriggerDictate})
 	_ = p.handle(ctx, id, Utterance{Trigger: c.trig, Text: text, Ended: ended})
 }
 
@@ -974,6 +983,7 @@ func (p *Pipeline) dictate(ctx context.Context, id uint64, text string, ended ti
 		code = *p.codeMode
 	}
 	p.mu.Unlock()
+	raw := text // as heard, fillers and all, for coaching
 	scratchPrev := false
 	if !code { // code mode drops fillers itself and keeps repeats ("dash dash")
 		text = p.cfg.Cleaner.Clean(text)
@@ -1003,6 +1013,9 @@ func (p *Pipeline) dictate(ctx context.Context, id uint64, text string, ended ti
 		}
 	}
 	if text == "" {
+		if scratchPrev {
+			p.coachDictation(ctx, id, raw)
+		}
 		return nil
 	}
 	p.setState(id, Inserting)
@@ -1021,6 +1034,7 @@ func (p *Pipeline) dictate(ctx context.Context, id uint64, text string, ended ti
 	p.mu.Unlock()
 	p.noteTyped(ctx, text, terminal)
 	bus.Publish(p.d.Bus, Inserted, ins)
+	p.coachDictation(ctx, id, raw)
 	return nil
 }
 

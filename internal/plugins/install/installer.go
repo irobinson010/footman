@@ -82,6 +82,8 @@ type Installer struct {
 	// limits bound unpacking an archive or a checkout; zero is the
 	// defaults.
 	limits treeLimits
+	// fetchLimit caps what one git fetch writes; zero is DefaultMaxFetch.
+	fetchLimit int64
 }
 
 // Options for Install.

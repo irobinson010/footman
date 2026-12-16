@@ -319,6 +319,10 @@ var aliases = map[string]string{
 	"default persona":            "personas.default",
 	"transcript history":         "history.transcripts",
 	"profile":                    config.ActiveProfileKey,
+	"coaching":                   "coaching.enabled",
+	"speech coaching":            "coaching.enabled",
+	"dictation coaching":         "coaching.enabled",
+	"retention days":             "history.retention_days", // as before coaching.retention_days
 	"active profile":             config.ActiveProfileKey,
 }
 

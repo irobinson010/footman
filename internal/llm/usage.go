@@ -2,8 +2,32 @@ package llm
 
 import (
 	"context"
+	"errors"
 	"sync"
 )
+
+// UsageError is a stream error that comes with the tokens the call used
+// before it failed, such as a reply the provider stopped for safety after
+// generating part of it. Providers return it from Stream.Recv when they know
+// the usage, so the tokens still count towards cost caps.
+type UsageError struct {
+	Err   error
+	Usage Usage
+}
+
+func (e *UsageError) Error() string { return e.Err.Error() }
+
+func (e *UsageError) Unwrap() error { return e.Err }
+
+// ErrorUsage returns the usage carried by err (see UsageError), and whether
+// there was any.
+func ErrorUsage(err error) (Usage, bool) {
+	var ue *UsageError
+	if errors.As(err, &ue) {
+		return ue.Usage, true
+	}
+	return Usage{}, false
+}
 
 // UsageFunc receives the token usage of one finished model call. Cost caps
 // hook in here.
@@ -84,10 +108,17 @@ type meteredStream struct {
 	once  sync.Once
 }
 
+// Recv records the usage of the Done event, or the partial usage of a call
+// that failed with a UsageError. Either is recorded once.
 func (s *meteredStream) Recv() (Event, error) {
 	e, err := s.Stream.Recv()
-	if err == nil && e.Kind == Done {
+	switch {
+	case err == nil && e.Kind == Done:
 		s.once.Do(func() { s.t.Record(s.model, e.Usage) })
+	case err != nil:
+		if u, ok := ErrorUsage(err); ok {
+			s.once.Do(func() { s.t.Record(s.model, u) })
+		}
 	}
 	return e, err
 }

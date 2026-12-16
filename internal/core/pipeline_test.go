@@ -442,6 +442,8 @@ func TestFastRulesDeclareAct(t *testing.T) {
 			want = plugins.Read // it says the computer's IP address (ADR-0076)
 		case "notifications", "notifications_offer", "read_aloud", "read_ask":
 			want = plugins.Read // they read the inbox, highlighted text or the terminal aloud to the owner (ADR-0054, ADR-0070)
+		case "coaching":
+			want = plugins.Read // it reads the owner's dictation numbers and gives an exercise (ADR-0086)
 		}
 		if rule.Permission != want {
 			t.Errorf("rule %s permission = %v, want %v", rule.Name, rule.Permission, want)

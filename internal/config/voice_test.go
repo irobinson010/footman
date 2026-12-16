@@ -82,6 +82,11 @@ func TestVoiceChangeTightenLoosen(t *testing.T) {
 		{"notifications.quiet_hours", "", "22:00-07:00", VoiceAllowed},
 		{"notifications.apps", list(), list("Teams"), VoiceNeedsClick},
 		{"notifications.keep", int64(50), int64(500), VoiceNeedsClick},
+		// ai.provider decides which service gets the owner's words: a
+		// preset such as openai is sent the request even with no key set
+		// (#215).
+		{"ai.provider", "ollama", "openai", VoiceNeedsClick},
+		{"ai.provider", "claude", "ollama", VoiceNeedsClick},
 		// user.location is plain text the user may say.
 		{"user.location", "", "Raleigh", VoiceAllowed},
 		// Context: removing items tightens, adding loosens.

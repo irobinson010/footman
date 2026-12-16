@@ -501,6 +501,18 @@ func TestThinkingIsNotSpoken(t *testing.T) {
 	}
 }
 
+// With reasoning = strip, a reply whose opening <think> came from the chat
+// template is not spoken up to its </think>.
+func TestTemplateOpenedThinkingIsNotSpoken(t *testing.T) {
+	f := newServer(t, reply{body: "data: {\"choices\":[{\"delta\":{\"content\":\"Plan the answer.</think>\\n\\nIt is \"}}]}\n\n" +
+		"data: {\"choices\":[{\"delta\":{\"content\":\"noon.\"},\"finish_reason\":\"stop\"}]}\n\n" +
+		"data: [DONE]\n\n"})
+	r := collect(t, provider(f, openai.Options{Reasoning: llmnet.ReasoningStrip}), ask("Time?"))
+	if r.Message.Text != "It is noon." {
+		t.Errorf("text = %q", r.Message.Text)
+	}
+}
+
 // A failed stream stays failed, and a server's error text never carries the
 // key.
 func TestStreamErrorIsStickyAndKeyless(t *testing.T) {

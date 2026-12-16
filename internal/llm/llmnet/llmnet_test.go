@@ -250,7 +250,7 @@ func TestThinkFilter(t *testing.T) {
 		{[]string{"Say <think> literally"}, "Say <think> literally"},
 		{[]string{"<b>bold</b>"}, "<b>bold</b>"},
 	} {
-		var f ThinkFilter
+		f := NewThinkFilter("")
 		var got strings.Builder
 		for _, p := range tc.pieces {
 			got.WriteString(f.Feed(p))
@@ -259,5 +259,47 @@ func TestThinkFilter(t *testing.T) {
 		if got.String() != tc.want {
 			t.Errorf("%q: got %q, want %q", tc.pieces, got.String(), tc.want)
 		}
+	}
+}
+
+func TestThinkFilterModes(t *testing.T) {
+	for _, tc := range []struct {
+		mode   string
+		pieces []string
+		want   string
+	}{
+		// The chat template supplied <think>: the reply opens with the
+		// reasoning and only closes the tag.
+		{ReasoningStrip, []string{"Let me th", "ink.</th", "ink>\n\nIt is noon."}, "It is noon."},
+		{ReasoningStrip, []string{"<think>a</think>Hi"}, "Hi"},
+		{ReasoningStrip, []string{"cut off before the end"}, ""},
+		{ReasoningStrip, []string{"r</think>Use <think> tags"}, "Use <think> tags"},
+		// Auto cannot tell, so the same reply is spoken whole.
+		{ReasoningAuto, []string{"Let me think.</think>It is noon."}, "Let me think.</think>It is noon."},
+		{"unknown", []string{"<think>a</think>Hi"}, "Hi"},
+		{ReasoningNone, []string{"<think>a</think>Hi"}, "<think>a</think>Hi"},
+	} {
+		f := NewThinkFilter(tc.mode)
+		var got strings.Builder
+		for _, p := range tc.pieces {
+			got.WriteString(f.Feed(p))
+		}
+		got.WriteString(f.Flush())
+		if got.String() != tc.want {
+			t.Errorf("%s %q: got %q, want %q", tc.mode, tc.pieces, got.String(), tc.want)
+		}
+	}
+}
+
+func TestThinkFilterStripSpeaksAsSoonAsReasoningEnds(t *testing.T) {
+	f := NewThinkFilter(ReasoningStrip)
+	if got := f.Feed("reasoning"); got != "" {
+		t.Errorf("reasoning passed: %q", got)
+	}
+	if got := f.Feed("</think>Yes"); got != "Yes" {
+		t.Errorf("after the tag: %q, want %q at once", got, "Yes")
+	}
+	if got := f.Feed(", sir."); got != ", sir." {
+		t.Errorf("then: %q", got)
 	}
 }

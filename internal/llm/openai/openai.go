@@ -90,6 +90,10 @@ type Options struct {
 	// refuse the parameter; empty sends low to OpenAI's reasoning models
 	// and none otherwise.
 	Effort string
+	// Reasoning says how inline reasoning is found (config
+	// ai.providers.<name>.reasoning): llmnet.ReasoningAuto (or empty),
+	// ReasoningStrip or ReasoningNone.
+	Reasoning string
 	// APIKey resolves the API key, normally from the keychain; nil sends
 	// none (most local servers need none).
 	APIKey func(ctx context.Context) (string, error)
@@ -207,7 +211,7 @@ func (p *Provider) Chat(ctx context.Context, req llm.Request) (llm.Stream, error
 			return r, nil
 		}, key, errorMessage)
 		if err == nil {
-			return &stream{body: resp.Body, lines: llmnet.NewLines(resp.Body), cancel: cancel, ctx: ctx, name: p.o.Name,
+			return &stream{body: resp.Body, lines: llmnet.NewLines(resp.Body), cancel: cancel, ctx: ctx, name: p.o.Name, think: llmnet.NewThinkFilter(p.o.Reasoning),
 				key: key, timeout: p.o.Timeout, calls: map[int]*toolBlock{}}, nil
 		}
 		var se *llmnet.StatusError

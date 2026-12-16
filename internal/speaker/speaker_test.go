@@ -13,6 +13,7 @@ import (
 
 	"github.com/irobinson010/footman/internal/plugins"
 	"github.com/irobinson010/footman/internal/speaker"
+	"github.com/irobinson010/footman/internal/speech"
 	"github.com/irobinson010/footman/internal/speech/fake"
 )
 
@@ -588,5 +589,42 @@ func TestProfileFromAnotherModelIsNotUsed(t *testing.T) {
 	}
 	if p, err := speaker.LoadProfile(filepath.Join(t.TempDir(), "none.json")); p != nil || err != nil {
 		t.Errorf("missing file = %v, %v", p, err)
+	}
+}
+
+// A command scored alone as well as behind a wake word said on its own: the
+// less trusted verdict counts when the command is long enough to score, and
+// the whole decides when it is not.
+func TestIdentifyPartsTakesTheLowerVerdict(t *testing.T) {
+	r, e := newRecognizer(t)
+	enroll(t, r)
+	ctx := context.Background()
+	mixed := fake.Voice(kate, 2*time.Second) // scores as Kate
+	for _, c := range []struct {
+		name  string
+		alone speech.Audio
+		want  speaker.Who
+	}{
+		{"none", speech.Audio{}, speaker.Owner},
+		{"the owner", fake.Voice(kate, 1200*time.Millisecond), speaker.Owner},
+		{"a stranger", fake.Voice(noah, 1200*time.Millisecond), speaker.Unknown},
+		{"too short to score", fake.Voice(noah, 600*time.Millisecond), speaker.Owner},
+	} {
+		got := r.IdentifyParts(ctx, mixed, c.alone)
+		if got.Who != c.want {
+			t.Errorf("%s: %+v, want %s", c.name, got, c.want)
+		}
+		if last, _ := r.Last(); last.Who != got.Who {
+			t.Errorf("%s: Last = %s, want the verdict returned (%s)", c.name, last.Who, got.Who)
+		}
+	}
+	// A failed check of the whole fails closed without scoring more.
+	e.Fail(errors.New("no model"))
+	before := e.Calls()
+	if got := r.IdentifyParts(ctx, mixed, fake.Voice(kate, 1200*time.Millisecond)); got.Who != speaker.Failed {
+		t.Errorf("failed: %+v", got)
+	}
+	if n := e.Calls() - before; n != 1 {
+		t.Errorf("embedded %d clips after a failure, want 1", n)
 	}
 }

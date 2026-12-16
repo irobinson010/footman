@@ -100,7 +100,9 @@ func VoiceChange(path string, old, new any) (k Key, v Verdict, reason string) {
 // Tightens reports whether changing path from old to new makes Footman
 // stricter: a permission level towards deny, the action log on, memory off,
 // fewer things the AI may see, or AI requests kept closer to the machine.
-// Keys with no such direction never tighten. Equal values do not tighten.
+// Every Sensitive key that is VoiceSettable has a direction here (ADR-0015,
+// #215). Keys with no such direction never tighten. Equal values do not
+// tighten.
 func Tightens(path string, old, new any) bool {
 	if _, _, ok := PluginPermissionKey(path); ok {
 		// A plugin's own policy (ADR-0081). old is the policy in force,
@@ -140,64 +142,80 @@ func Tightens(path string, old, new any) bool {
 		od, err1 := time.ParseDuration(o)
 		nd, err2 := time.ParseDuration(n)
 		return err1 == nil && err2 == nil && nd > 0 && nd < od
-	case "commands.allow":
-		// Fewer commands allowed, and none added, is stricter.
-		o, ok1 := asList(old)
-		n, ok2 := asList(new)
-		if !ok1 || !ok2 || len(n) >= len(o) {
-			return false
-		}
-		for _, x := range n {
-			if !slices.Contains(o, x) {
-				return false
-			}
-		}
-		return true
-	case "ai.web_search":
-		return old != false && new == false
-	case "permissions.action_log":
-		return old != true && new == true
-	case "memory.enabled":
-		return old != false && new == false
+	case "commands.allow", "files.extra_roots", "handsfree.clipboard_apps":
+		// Fewer commands allowed, folders searched or apps given the
+		// clipboard round trip, and none added, is stricter.
+		return shrinks(old, new, false)
+	case "keys.deny", "files.exclude":
+		// More chords never pressed or folders never searched is stricter.
+		return grows(old, new, false)
 	case "handsfree.secret_words", "handsfree.deny_apps":
 		// More words or apps treated as sensitive is stricter.
-		o, ok1 := asList(old)
-		n, ok2 := asList(new)
-		if !ok1 || !ok2 || len(n) <= len(o) {
-			return false
-		}
-		fold := func(l []string) []string {
-			out := make([]string, len(l))
-			for i, x := range l {
-				out[i] = strings.ToLower(strings.TrimSpace(x))
-			}
-			return out
-		}
-		o, n = fold(o), fold(n)
-		for _, x := range o {
-			if !slices.Contains(n, x) {
-				return false
-			}
-		}
-		return true
+		return grows(old, new, true)
+	case "handsfree.large_edit_chars", "reading.ai_max_chars":
+		// A smaller edit asks for a click; less text goes to the AI.
+		o, ok1 := old.(int64)
+		n, ok2 := new.(int64)
+		return ok1 && ok2 && n < o
+	case "history.retention_days":
+		// Transcripts are kept for fewer days (0 keeps none).
+		o, ok1 := old.(int64)
+		n, ok2 := new.(int64)
+		return ok1 && ok2 && n >= 0 && n < o
+	case "ai.web_search", "memory.enabled", "history.transcripts", "permissions.trusted_opens", "ui.web":
+		// Off is stricter: no web search, no memory, no transcripts on
+		// disk, no opening links from untrusted content without asking,
+		// no settings page.
+		return old != false && new == false
+	case "permissions.action_log", "jobs.code_edits.new_branch", "jobs.code_edits.show_diff", "ui.tray":
+		// On is stricter: actions are recorded, code edits stay off your
+		// branch and are shown, the tray shows when the microphone is on.
+		return old != true && new == true
 	case "context.local", "context.cloud":
 		o, ok1 := asList(old)
 		n, ok2 := asList(new)
 		if !ok1 || !ok2 {
 			return false
 		}
-		o, n = expandContext(o), expandContext(n)
-		if len(n) >= len(o) {
-			return false
-		}
-		for _, x := range n {
-			if !slices.Contains(o, x) {
-				return false
-			}
-		}
-		return true
+		return shrinks(expandContext(o), expandContext(n), false)
 	}
 	return false
+}
+
+// shrinks reports whether the list new drops entries from old and adds none.
+// fold compares entries ignoring case and surrounding space.
+func shrinks(old, new any, fold bool) bool {
+	o, ok1 := asList(old)
+	n, ok2 := asList(new)
+	if !ok1 || !ok2 {
+		return false
+	}
+	o, n = foldList(o, fold), foldList(n, fold)
+	if len(n) >= len(o) {
+		return false
+	}
+	for _, x := range n {
+		if !slices.Contains(o, x) {
+			return false
+		}
+	}
+	return true
+}
+
+// grows reports whether the list new adds entries to old and drops none.
+func grows(old, new any, fold bool) bool {
+	return shrinks(new, old, fold)
+}
+
+func foldList(l []string, fold bool) []string {
+	if !fold {
+		return l
+	}
+	out := make([]string, len(l))
+	for i, x := range l {
+		out[i] = strings.ToLower(strings.TrimSpace(x))
+	}
+	return out
 }
 
 // rankUp reports whether new comes later than old in order (from loosest

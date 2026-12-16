@@ -18,6 +18,7 @@ import (
 	"github.com/irobinson010/footman/internal/api"
 	"github.com/irobinson010/footman/internal/audio"
 	"github.com/irobinson010/footman/internal/bus"
+	"github.com/irobinson010/footman/internal/coaching"
 	shellcmd "github.com/irobinson010/footman/internal/commands"
 	"github.com/irobinson010/footman/internal/config"
 	"github.com/irobinson010/footman/internal/core"
@@ -347,6 +348,10 @@ func runDaemon(ctx context.Context, o daemonOptions, logw io.Writer) (err error)
 		return broker.Answer(id, allow, permissions.HowVoice)
 	})
 	p.SetFollowUp(cfg.Bool("speech.followup.enabled"), followUpTimeout(cfg))
+	// Speech coaching (ADR-0086): numbers only, in footman.db, while
+	// coaching.enabled is on.
+	coach := &coaching.Coach{Store: st, Settings: func() coaching.Settings { return coaching.SettingsFrom(cfgFile.Current()) }}
+	p.SetCoaching(coachingConfig(cfg, coach))
 	// From here on the persona follows the config: the pipeline's voice,
 	// prompt and lines, the wake words, and the clip bank.
 	personas.OnChange(func(c PersonaChange) {
@@ -380,6 +385,19 @@ func runDaemon(ctx context.Context, o daemonOptions, logw io.Writer) (err error)
 	defer actionLog.Watch(b)()
 	// Retention: prune old history and action-log rows now and daily.
 	bg.Go(func() { permissions.Retain(bctx, st, cfgFile.Current, permissions.PruneEvery, logf) })
+
+	// Coaching: keep the numbers of each of the owner's dictations, and
+	// count corrections against the last one; old numbers are pruned daily.
+	samples := bus.Subscribe(b, core.Coached, 64)
+	defer samples.Close()
+	bg.Go(func() {
+		for ev := range samples.C() {
+			if err := recordCoaching(bctx, coach, ev.Data); err != nil && bctx.Err() == nil {
+				logf("coaching: %v", err)
+			}
+		}
+	})
+	bg.Go(func() { coach.Retain(bctx, coaching.PruneEvery, logf) })
 
 	// History: keep transcripts when the config says so.
 	transcripts := bus.Subscribe(b, core.Transcribed, 64)
@@ -509,6 +527,12 @@ func runDaemon(ctx context.Context, o daemonOptions, logw io.Writer) (err error)
 			p.SetCommands(commandsConfig(c))
 			p.SetNet(netConfig(c))
 			p.SetFollowUp(c.Bool("speech.followup.enabled"), followUpTimeout(c))
+			p.SetCoaching(coachingConfig(c, coach))
+			// A shorter coaching.retention_days takes effect now, not at
+			// the next daily prune.
+			if _, err := coach.Prune(bctx); err != nil && bctx.Err() == nil {
+				logf("coaching retention: %v", err)
+			}
 			p.SetContext(contextTurns(c), contextTTL(c))
 			applyNotifications(c)
 			p.SetEarcon(c.Bool("speech.wake.earcon"))
@@ -573,6 +597,7 @@ func runDaemon(ctx context.Context, o daemonOptions, logw io.Writer) (err error)
 	if deps.Speaker != nil {
 		apiDeps.Voice = deps.Speaker
 	}
+	apiDeps.Coach = coach
 	api.Register(srv, apiDeps)
 	l, err := api.Listen(o.socket)
 	if err != nil {

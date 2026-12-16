@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -314,6 +315,13 @@ func TestInstallRefusesToReplaceAPluginFromElsewhere(t *testing.T) {
 // returns its file:// address and the commit.
 func gitRepo(t *testing.T, files map[string]string, links map[string]string) (addr, commit string) {
 	t.Helper()
+	return gitRepoFormat(t, "", files, links)
+}
+
+// gitRepoFormat is gitRepo with the repository's object format ("sha1",
+// "sha256", or "" for git's default).
+func gitRepoFormat(t *testing.T, format string, files map[string]string, links map[string]string) (addr, commit string) {
+	t.Helper()
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git is not installed")
 	}
@@ -331,7 +339,11 @@ func gitRepo(t *testing.T, files map[string]string, links map[string]string) (ad
 		}
 		return strings.TrimSpace(string(out))
 	}
-	run(base, "init", "-q", work)
+	initArgs := []string{"init", "-q"}
+	if format != "" {
+		initArgs = append(initArgs, "--object-format="+format)
+	}
+	run(base, append(initArgs, work)...)
 	for rel, body := range files {
 		p := filepath.Join(work, filepath.FromSlash(rel))
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
@@ -483,6 +495,74 @@ func TestInstallFromGitFetchesSubmodulesOnlyWhenAsked(t *testing.T) {
 	rec, err := LoadRecord(w.state(), "notes")
 	if err != nil || !rec.Submodules {
 		t.Errorf("record = %+v, %v", rec, err)
+	}
+}
+
+func TestInstallFromAGitSHA256Repository(t *testing.T) {
+	addr, commit := gitRepoFormat(t, "sha256", map[string]string{"footman.toml": remoteManifest("notes", "1.0.0")}, nil)
+	if len(commit) != 64 {
+		t.Fatalf("commit %q is not a SHA-256 id", commit)
+	}
+	w := newRemoteWorld(t)
+	w.ins.allowFileGit = true
+	if _, err := w.install("git+"+addr+"@"+commit, "y\n", Options{}); err != nil {
+		t.Fatalf("%v\n%s", err, w.out)
+	}
+	rec, err := LoadRecord(w.state(), "notes")
+	if err != nil || rec.Commit != commit {
+		t.Errorf("record = %+v, %v", rec, err)
+	}
+}
+
+func TestInstallFromGitStopsAFetchOverTheCap(t *testing.T) {
+	// Random bytes do not compress, so the fetched pack is at least this
+	// big.
+	big := make([]byte, 256<<10)
+	if _, err := rand.Read(big); err != nil {
+		t.Fatal(err)
+	}
+	addr, commit := gitRepo(t, map[string]string{"footman.toml": remoteManifest("notes", "1.0.0"), "big.bin": string(big)}, nil)
+	w := newRemoteWorld(t)
+	w.ins.allowFileGit = true
+	w.ins.fetchLimit = 64 << 10
+	_, err := w.install("git+"+addr+"@"+commit, "y\n", Options{})
+	if err == nil || !strings.Contains(err.Error(), "larger than the 65536 bytes a plugin's download may be") {
+		t.Fatalf("err = %v", err)
+	}
+	if got := w.leftovers(); len(got) != 0 {
+		t.Errorf("a refused fetch left %v", got)
+	}
+}
+
+func TestInstallFromGitStopsACheckoutOverTheCap(t *testing.T) {
+	// Zeros compress to almost nothing, so the fetch is small and the
+	// checkout is not.
+	addr, commit := gitRepo(t, map[string]string{"footman.toml": remoteManifest("notes", "1.0.0"), "zeros.bin": strings.Repeat("\x00", 1<<20)}, nil)
+	w := newRemoteWorld(t)
+	w.ins.allowFileGit = true
+	w.ins.fetchLimit = 64 << 10
+	w.ins.limits = treeLimits{Bytes: 64 << 10}
+	_, err := w.install("git+"+addr+"@"+commit, "y\n", Options{})
+	if err == nil || !strings.Contains(err.Error(), "unpacks to more than the 131072 bytes allowed") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestDirSize(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "a", "b"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for p, n := range map[string]int{"x": 10, "a/y": 20, "a/b/z": 30} {
+		if err := os.WriteFile(filepath.Join(dir, filepath.FromSlash(p)), make([]byte, n), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := dirSize(dir); got != 60 {
+		t.Errorf("dirSize = %d, want 60", got)
+	}
+	if got := dirSize(filepath.Join(dir, "missing")); got != 0 {
+		t.Errorf("dirSize of a missing folder = %d", got)
 	}
 }
 

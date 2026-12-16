@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/irobinson010/footman/internal/plugins/manifest"
@@ -232,7 +233,7 @@ func (i *Installer) parseGitURL(raw, flagCommit string) (gitSpec, error) {
 	}
 	if !commitRe.MatchString(ref) {
 		return gitSpec{}, fmt.Errorf("%q is not a full commit id. A branch, a tag or a short id can be moved to other code after you approve it, "+
-			"so give the whole 40-character commit id (`git ls-remote %s` shows it)", ref, u.String())
+			"so give the whole commit id, 40 characters (64 for a SHA-256 repository); `git ls-remote %s` shows it", ref, u.String())
 	}
 	return gitSpec{URL: u.String(), Commit: ref}, nil
 }
@@ -286,6 +287,9 @@ func gitEnv(home string) []string {
 // gitTimeout bounds one git command of an install.
 const gitTimeout = 10 * time.Minute
 
+// gitWaitDelay is how long a stopped git's output is waited for.
+const gitWaitDelay = 2 * time.Second
+
 // git runs one git command in dir and returns its standard output.
 func (i *Installer) git(ctx context.Context, home, dir string, args ...string) (string, error) {
 	bin := findProgram("git", "", i.searchPath())
@@ -305,7 +309,13 @@ func (i *Installer) git(ctx context.Context, home, dir string, args ...string) (
 	cmd.Dir = dir
 	cmd.Env = gitEnv(home)
 	cmd.Stdout, cmd.Stderr = &out, &errOut
-	if err := cmd.Run(); err != nil {
+	// Stopping git stops its helpers too, and a helper left holding git's
+	// output open does not keep Run waiting.
+	ownGroup(cmd)
+	cmd.WaitDelay = gitWaitDelay
+	err := cmd.Run()
+	killGroup(cmd) // nothing git started outlives it
+	if err != nil {
 		msg := strings.TrimSpace(errOut.String())
 		if len(msg) > 800 {
 			msg = msg[:800] + "..."
@@ -315,16 +325,101 @@ func (i *Installer) git(ctx context.Context, home, dir string, args ...string) (
 	return out.String(), nil
 }
 
+// DefaultMaxFetch caps what one git fetch of an install may write to disk
+// (ADR-0084), the same as an archive download: git itself has no limit.
+const DefaultMaxFetch = DefaultMaxArchive
+
+// fetchPoll is how often the size of a fetch in progress is checked.
+const fetchPoll = 100 * time.Millisecond
+
+// errTooBig marks a git command stopped for filling its folder past a cap.
+var errTooBig = errors.New("too big")
+
+// gitCapped runs one git command in dir like git, and stops it once the
+// files under dir add up to more than limit bytes. The size is checked while
+// it runs and again when it ends, so a fast command over the cap is refused
+// too.
+func (i *Installer) gitCapped(ctx context.Context, home, dir string, limit int64, args ...string) (string, error) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var over atomic.Bool
+	stop, watched := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(watched)
+		t := time.NewTicker(fetchPoll)
+		defer t.Stop()
+		for {
+			select {
+			case <-stop:
+				return
+			case <-t.C:
+				if dirSize(dir) > limit {
+					over.Store(true)
+					cancel()
+					return
+				}
+			}
+		}
+	}()
+	out, err := i.git(ctx, home, dir, args...)
+	close(stop)
+	<-watched
+	if over.Load() || dirSize(dir) > limit {
+		return "", errTooBig
+	}
+	return out, err
+}
+
+// dirSize adds up the sizes of the regular files under dir. Files that come
+// and go while git works (its temporary packs) are skipped.
+func dirSize(dir string) int64 {
+	var total int64
+	_ = filepath.WalkDir(dir, func(_ string, d fs.DirEntry, err error) error {
+		if err != nil || !d.Type().IsRegular() {
+			return nil //nolint:nilerr // a file that went away counts nothing
+		}
+		if info, err := d.Info(); err == nil {
+			total += info.Size()
+		}
+		return nil
+	})
+	return total
+}
+
+// maxFetch is the cap on one fetch.
+func (i *Installer) maxFetch() int64 {
+	if i.fetchLimit > 0 {
+		return i.fetchLimit
+	}
+	return DefaultMaxFetch
+}
+
 // gitCheckout fetches one commit, and only it, into a new repository at
-// dir, and checks it out.
+// dir, and checks it out. A 64-character commit is a SHA-256 repository's,
+// which needs a repository made for that object format. The fetch may write
+// at most maxFetch bytes, and the checkout the unpacking limit on top.
 func (i *Installer) gitCheckout(ctx context.Context, home, dir, repoURL, commit string) error {
-	if _, err := i.git(ctx, home, filepath.Dir(dir), "init", "-q", dir); err != nil {
+	initArgs := []string{"init", "-q"}
+	if len(commit) == 64 {
+		initArgs = append(initArgs, "--object-format=sha256")
+	}
+	if _, err := i.git(ctx, home, filepath.Dir(dir), append(initArgs, dir)...); err != nil {
 		return err
 	}
-	if _, err := i.git(ctx, home, dir, "fetch", "-q", "--depth", "1", "--no-tags", "--no-recurse-submodules", repoURL, commit); err != nil {
+	limit := i.maxFetch()
+	_, err := i.gitCapped(ctx, home, dir, limit, "fetch", "-q", "--depth", "1", "--no-tags", "--no-recurse-submodules", repoURL, commit)
+	if errors.Is(err, errTooBig) {
+		return fmt.Errorf("the repository at %s is larger than the %s a plugin's download may be, so the fetch was stopped and nothing was installed", repoURL, sizeText(limit))
+	}
+	if err != nil {
 		return fmt.Errorf("could not fetch commit %s from %s (%w)", commit, repoURL, err)
 	}
-	if _, err := i.git(ctx, home, dir, "checkout", "-q", "--detach", "FETCH_HEAD"); err != nil {
+	limit += i.limits.withDefaults().Bytes
+	_, err = i.gitCapped(ctx, home, dir, limit, "checkout", "-q", "--detach", "FETCH_HEAD")
+	if errors.Is(err, errTooBig) {
+		return fmt.Errorf("commit %s from %s unpacks to more than the %s allowed, so it was stopped and nothing was installed", commit, repoURL, sizeText(limit))
+	}
+	if err != nil {
 		return err
 	}
 	head, err := i.git(ctx, home, dir, "rev-parse", "HEAD")
@@ -521,4 +616,13 @@ func checkTreeSize(dir string, lim treeLimits) error {
 		return nil
 	})
 	return err
+}
+
+// sizeText says a size limit in words: whole MiB when it is at least one,
+// else bytes.
+func sizeText(n int64) string {
+	if n >= 1<<20 {
+		return fmt.Sprintf("%d MiB", n>>20)
+	}
+	return fmt.Sprintf("%d bytes", n)
 }
