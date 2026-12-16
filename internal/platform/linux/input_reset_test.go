@@ -79,6 +79,15 @@ func (f *resetFake) export(t *testing.T, addr string) {
 	}
 }
 
+// snapshot reads the fake's state under its lock: the D-Bus handlers write it
+// from their own goroutines, and the race detector cannot see the ordering the
+// socket round trip gives.
+func (f *resetFake) snapshot() (apps []string, cleaned bool, unreg []string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.perms["kde-authorized/remote-desktop"]), f.cleaned, slices.Clone(f.unreg)
+}
+
 func cut(k string) (string, string, bool) {
 	for i := range k {
 		if k[i] == '/' {
@@ -102,13 +111,13 @@ func TestResetInput(t *testing.T) {
 	if err := in.ResetInput(ctx, platform.ResetPermissions); err != nil {
 		t.Fatal(err)
 	}
-	if got := f.perms["kde-authorized/remote-desktop"]; !slices.Equal(got, []string{"org.other.App"}) {
+	if got, _, _ := f.snapshot(); !slices.Equal(got, []string{"org.other.App"}) {
 		t.Errorf("remote-desktop apps = %v, want only the other app left", got)
 	}
 	if err := in.ResetInput(ctx, platform.ResetShortcuts); err != nil {
 		t.Fatal(err)
 	}
-	if !f.cleaned {
+	if _, cleaned, _ := f.snapshot(); !cleaned {
 		t.Error("KGlobalAccel component was not cleaned up")
 	}
 	if err := in.ResetInput(ctx, "bogus"); err == nil {
@@ -124,8 +133,8 @@ func TestResetInputOlderKGlobalAccelUnregisters(t *testing.T) {
 	if err := p.input.ResetInput(context.Background(), platform.ResetShortcuts); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(f.unreg, []string{"hotkey-f8", "hotkey-shift-f8"}) {
-		t.Errorf("unregistered %v", f.unreg)
+	if _, _, unreg := f.snapshot(); !slices.Equal(unreg, []string{"hotkey-f8", "hotkey-shift-f8"}) {
+		t.Errorf("unregistered %v", unreg)
 	}
 }
 

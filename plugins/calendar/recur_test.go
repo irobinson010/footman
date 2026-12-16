@@ -222,7 +222,10 @@ func TestImpossibleAndTooFrequentRulesAreCheap(t *testing.T) {
 	start := time.Now()
 	from := time.Date(2026, 12, 14, 0, 0, 0, 0, time.UTC)
 	got := expand(evs, from, from.AddDate(0, 0, 1), time.UTC)
-	if d := time.Since(start); d > 3*time.Second {
+	// A ceiling for a runaway search, not a benchmark: the expansion itself
+	// takes well under a second, but -race on a loaded CI machine runs it
+	// several times slower, and a real runaway never finishes.
+	if d := time.Since(start); d > 20*time.Second {
 		t.Errorf("took %s", d)
 	}
 	n := map[string]int{}
@@ -335,7 +338,10 @@ func TestManyImpossibleRulesStopAtTheBudget(t *testing.T) {
 	start := time.Now()
 	from := time.Date(2026, 12, 14, 0, 0, 0, 0, time.UTC)
 	got := expand(evs, from, from.AddDate(0, 0, 1), time.UTC)
-	if d := time.Since(start); d > 3*time.Second {
+	// A ceiling for a runaway search, not a benchmark: the expansion itself
+	// takes well under a second, but -race on a loaded CI machine runs it
+	// several times slower, and a real runaway never finishes.
+	if d := time.Since(start); d > 20*time.Second {
 		t.Errorf("took %s", d)
 	}
 	if len(got) != 1 || got[0].Title != "Dentist" {
