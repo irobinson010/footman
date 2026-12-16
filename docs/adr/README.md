@@ -42,14 +42,14 @@ Each significant decision is recorded here, numbered and never deleted. A change
 | [0036](0036-persona-pack-format.md) | Persona pack format as built | Accepted |
 | [0037](0037-interim-tts-sherpa-kokoro-piper.md) | Interim TTS: sherpa-onnx Kokoro and Piper voices, phonemized in Go | Accepted |
 | [0038](0038-permission-gate-and-action-log.md) | Permission gate and action log | Accepted |
-| [0039](0039-click-confirmations.md) | Click confirmations: broker, channels, expiry; tighten by voice, loosen by click | Accepted |
+| [0039](0039-click-confirmations.md) | Click confirmations: broker, channels, expiry, and tighten by voice / loosen by click | Accepted |
 | [0040](0040-clip-bank-and-acknowledgement-timing.md) | Clip bank and acknowledgement timing | Accepted |
 | [0041](0041-two-stage-wake-word.md) | Two-stage wake word: a sensitive spotter checked by speech-to-text | Accepted |
 | [0042](0042-persona-replies-spoken-and-shown.md) | The persona talks back: wiring, live reload, replies spoken and shown | Accepted |
 | [0043](0043-system-context-and-status-tool.md) | The AI knows the machine: "system" context item on by default, read-only system_status tool | Accepted |
 | [0044](0044-web-answers.md) | Web answers: provider-side web search, `ai.web_search` and `user.location` | Accepted |
 | [0045](0045-voice-started-dictation.md) | Voice-started dictation: sessions, stop phrases, navigation keys, notes and files | Accepted |
-| [0046](0046-hands-free-accessibility-layer.md) | Hands-free control: the accessibility layer (AT-SPI2, clicks, windows, keys, safety) | Accepted |
+| [0046](0046-hands-free-accessibility-layer.md) | Hands-free control: the accessibility layer | Accepted |
 | [0047](0047-followup-listening-and-voice-confirmation.md) | Follow-up listening and voice confirmation | Accepted |
 | [0048](0048-stt-falls-back-to-cpu-when-the-gpu-does-not-open.md) | Speech-to-text falls back to the CPU when the GPU does not open | Accepted |
 | [0049](0049-wake-feedback-and-latency-journal.md) | Wake feedback: earcon, "didn't catch that" cue, tray, latency line, debug aid | Accepted |
@@ -79,14 +79,14 @@ Each significant decision is recorded here, numbered and never deleted. A change
 | [0073](0073-named-opens-and-the-stop-notice.md) | What the owner names is theirs to open, and a stop says the microphone is off | Accepted |
 | [0074](0074-email-multiple-accounts.md) | Email: several accounts, as numbered slots | Accepted |
 | [0075](0075-claude-sessions-plugin.md) | Claude sessions plugin: local Claude Code sessions by voice, and background plugins | Accepted |
-| [0076](0076-run-commands-and-clipboard.md) | Running commands for the owner, and copying to the clipboard | Proposed |
-| [0077](0077-speaker-recognition.md) | Speaker recognition: learn the owner's voice and limit what other voices can do | Proposed |
-| [0078](0078-web-search-plugin.md) | Web search plugin: SearXNG and Brave Search for providers that cannot search | Proposed |
-| [0079](0079-calendar-plugin.md) | Calendar plugin: CalDAV and ICS feeds, read-only | Proposed |
-| [0080](0080-plugin-sandbox.md) | The plugin sandbox: bubblewrap on Linux, from the manifest's permissions | Proposed |
-| [0081](0081-per-plugin-permission-overrides.md) | Per-plugin permission overrides: where they sit among the rules, and how they change | Proposed |
-| [0082](0082-ollama-and-openai-compatible-providers.md) | Ollama and OpenAI-compatible providers, and keeping offline requests local | Proposed |
-| [0083](0083-gemini-provider.md) | Gemini provider: REST streaming, function calling and Google Search grounding | Proposed |
-| [0084](0084-install-from-an-address-git-and-mcp-servers.md) | Installing plugins from an address or git, and running existing MCP servers | Proposed |
-| [0085](0085-profiles.md) | Profiles: named sets of settings, switched by voice, judged by what they change | Proposed |
+| [0076](0076-run-commands-and-clipboard.md) | Running commands for the owner, and copying to the clipboard | Accepted |
+| [0077](0077-speaker-recognition.md) | Speaker recognition: learn the owner's voice and limit what other voices can do | Accepted |
+| [0078](0078-web-search-plugin.md) | Web search plugin: SearXNG and Brave Search for providers that cannot search | Accepted |
+| [0079](0079-calendar-plugin.md) | Calendar plugin: CalDAV and ICS feeds, read-only | Accepted |
+| [0080](0080-plugin-sandbox.md) | The plugin sandbox: bubblewrap on Linux, from the manifest's permissions | Accepted |
+| [0081](0081-per-plugin-permission-overrides.md) | Per-plugin permission overrides: where they sit among the rules, and how they change | Accepted |
+| [0082](0082-ollama-and-openai-compatible-providers.md) | Ollama and OpenAI-compatible providers, and keeping offline requests local | Accepted |
+| [0083](0083-gemini-provider.md) | Gemini provider: REST streaming, function calling and Google Search grounding | Accepted |
+| [0084](0084-install-from-an-address-git-and-mcp-servers.md) | Installing plugins from an address or git, and running existing MCP servers | Accepted |
+| [0085](0085-profiles.md) | Profiles: named sets of settings, switched by voice, judged by what they change | Accepted |
 | [0086](0086-speech-coaching.md) | Speech coaching: numbers only, the owner's dictation only, kept for a while | Proposed |

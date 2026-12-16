@@ -521,3 +521,14 @@ func TestSetFileComment(t *testing.T) {
 		t.Fatalf("not idempotent:\n%s", again)
 	}
 }
+
+func TestErrorsUnwrapToIndividualErrors(t *testing.T) {
+	es := Errors{{Key: "a", Msg: "one"}, {Key: "b", Msg: "two"}}
+	var e *Error
+	if !errors.As(es, &e) || e.Key != "a" {
+		t.Errorf("errors.As found %v", e)
+	}
+	if got := es.Unwrap(); len(got) != 2 {
+		t.Errorf("unwrapped %d errors", len(got))
+	}
+}

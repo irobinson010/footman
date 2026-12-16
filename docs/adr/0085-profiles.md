@@ -1,6 +1,6 @@
 # 0085. Profiles: named sets of settings, switched by voice, judged by what they change
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-13
 - Implements: design §28 ("Profiles (phase 4)"); issue #206
 - Related: 0015 (security confirmations), 0025 (the local API and who a socket client is), 0039 (click confirmations, tighten by voice and loosen by click), 0072 (the settings page), 0076 (running commands: never loosened by voice), 0077 (speaker recognition), 0081 (per-plugin permission overrides)

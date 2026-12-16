@@ -7,7 +7,7 @@ Ask Footman about the [Claude Code](https://code.claude.com) sessions running on
 - "What has the demo session been up to?" → a two or three sentence summary, if you turn summaries on (below).
 - Unasked: "Claude session demo is waiting for you." or "Claude session footman finished, after 14 minutes."
 
-It is a first-party Footman plugin (ADR-0075). It needs nothing changed in Claude Code.
+It is a first-party Footman plugin (ADR-0075), for Linux and macOS. It needs nothing changed in Claude Code.
 
 ## Install
 
@@ -82,7 +82,13 @@ In Footman's plugin sandbox the plugin sees two folders of Claude Code's, `sessi
 
 ## Settings
 
-Set with `footman plugin setup claude-sessions`, on the settings page, or in `[plugins.claude-sessions]` of Footman's config. All are optional.
+All are optional, and neither `footman plugin setup claude-sessions` nor the settings page asks for them: set them in `[plugins.claude-sessions]` of Footman's `config.toml` and restart Footman. For example:
+
+```toml
+[plugins.claude-sessions]
+alerts = "waiting"
+summaries = "claude-cli"
+```
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -95,11 +101,13 @@ Set with `footman plugin setup claude-sessions`, on the settings page, or in `[p
 
 ## Phrases
 
-These run without the AI (fast path) and without a click once the plugin is approved:
+The plugin has three tools, all Read: `list_sessions`, `session_status` and `summarize`. These phrases run them without the AI (fast path) and without a click once the plugin is approved:
 
 - "how are my claude sessions", "how are my claude sessions doing", "what are my claude sessions doing", "check my claude sessions"
 - "what is the {name} session doing", "how is the {name} session doing", "what is the {name} claude session doing"
 - "what has the {name} session been up to", "what has the {name} session been doing", "summarize the {name} session"
+
+To make the tools ask first, or to turn them off, set `read = "confirm"` or `read = "deny"` under `[plugins.claude-sessions.permissions]` (ADR-0081).
 
 A session's name is the name you gave it in Claude Code; a session you did not name is called by its title (the AI-written one, cut to six words), else its project folder. Matching also uses the branch; a close match ("foot" for "footman", "repot" for "report") is enough, and two sessions that fit equally are a question back to you.
 

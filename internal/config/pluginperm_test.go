@@ -229,3 +229,13 @@ func TestUnsetFile(t *testing.T) {
 		t.Error("the plugin's own policy is still set")
 	}
 }
+
+func TestPluginIDsAreSorted(t *testing.T) {
+	c, err := Parse([]byte("version = 1\n[plugins.signal]\nenabled = true\n[plugins.email]\nenabled = true\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(c.PluginIDs(), ","); got != "email,signal" {
+		t.Errorf("PluginIDs = %q", got)
+	}
+}
