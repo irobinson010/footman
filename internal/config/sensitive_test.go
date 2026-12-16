@@ -165,7 +165,9 @@ var decisions = map[string]decision{
 	"plugin_host.sandbox":     clickOnly("always", "never"),
 	"plugin_host.unsandboxed": clickOnly([]string{}, []string{"demo"}),
 
-	"coaching.enabled": byVoice,
+	"coaching.enabled":        byVoice,
+	"coaching.retention_days": byVoice,
+	"coaching.fillers":        byVoice,
 
 	"ui.web":      tighten(true, true, false),
 	"ui.web_port": ordinary,

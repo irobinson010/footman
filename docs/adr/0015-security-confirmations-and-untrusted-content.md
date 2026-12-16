@@ -71,6 +71,8 @@ Rule (1) depends on the schema's `Sensitive` flag (`internal/config/schema.go`),
 | `jobs.code_edits.new_branch`, `.show_diff` | **yes** | **yes** | on | A worker's edits stay off the owner's branch and are shown for review. |
 | `plugin_host.*` | yes | no | | Which plugins load and the sandbox (ADR-0053, ADR-0080). |
 | `coaching.enabled` | no | yes | | Local dictation statistics. |
+| `coaching.retention_days` | no | yes | | Counts only, never text or audio; `footman coaching forget` deletes them. |
+| `coaching.fillers` | no | yes | | Which words are counted. |
 | `ui.web` | **yes** | **yes** | off | The settings page is a local server that can change sensitive settings and answer confirmations (ADR-0072). |
 | `ui.web_port` | no | no | | Always loopback. |
 | `web.listen` | yes | no | | A listening address beyond loopback is remote access. |
