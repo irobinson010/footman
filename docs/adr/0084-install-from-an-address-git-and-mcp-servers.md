@@ -1,6 +1,6 @@
 # 0084. Installing plugins from an address or git, and running existing MCP servers
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-13
 - Implements: #205 (part of #19: an existing MCP server works end to end); design §26 ("Lifecycle": install from a release archive URL with its sha256, a git URL, or a package-runner command for an existing MCP server)
 - Builds on: 0053 (the host), 0056 (install, approval, the record), 0058 (permissions), 0080 (the sandbox), 0081 (per-plugin overrides)

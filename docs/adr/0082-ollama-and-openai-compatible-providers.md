@@ -1,6 +1,6 @@
 # 0082. Ollama and OpenAI-compatible providers, and keeping offline requests local
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-13
 - Implements: two of the four providers of 0004 (#203); honours `ai.mode` (design §18, §29); local models get the web search plugin of 0078 because they report no server-side search (0044); keys as in 0004 and design §29
 
