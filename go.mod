@@ -9,7 +9,7 @@ require (
 	github.com/emersion/go-sasl v0.0.0-20241020182733-b788ff22d5a6
 	github.com/emersion/go-smtp v0.26.0
 	github.com/godbus/dbus/v5 v5.2.4
-	github.com/k2-fsa/sherpa-onnx-go/v2 v2.0.3
+	github.com/k2-fsa/sherpa-onnx-go/v2 v2.0.4
 	github.com/pelletier/go-toml/v2 v2.4.3
 	github.com/skip2/go-qrcode v0.0.0-20200617195104-da1b6568686e
 	github.com/teambition/rrule-go v1.8.2
@@ -26,9 +26,9 @@ require (
 	github.com/go-logr/stdr v1.2.2 // indirect
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/invopop/jsonschema v0.14.0 // indirect
-	github.com/k2-fsa/sherpa-onnx-go-linux/v2 v2.0.3 // indirect
-	github.com/k2-fsa/sherpa-onnx-go-macos/v2 v2.0.3 // indirect
-	github.com/k2-fsa/sherpa-onnx-go-windows/v2 v2.0.3 // indirect
+	github.com/k2-fsa/sherpa-onnx-go-linux/v2 v2.0.4 // indirect
+	github.com/k2-fsa/sherpa-onnx-go-macos/v2 v2.0.4 // indirect
+	github.com/k2-fsa/sherpa-onnx-go-windows/v2 v2.0.4 // indirect
 	github.com/mattn/go-isatty v0.0.24 // indirect
 	github.com/ncruces/go-strftime v1.1.0 // indirect
 	github.com/pb33f/ordered-map/v2 v2.3.1 // indirect
