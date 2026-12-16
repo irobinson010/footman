@@ -1,6 +1,6 @@
 # Plugins
 
-A plugin is a separate program that Footman starts on first use and stops when idle. It adds things Footman cannot do alone, such as reading Signal messages. Plugins speak JSON-RPC 2.0 over stdio using MCP's message shapes, so plain MCP servers work unchanged, and Footman-native plugins can also use the Footman extensions (`footman/confirm`, `footman/notify`, `footman/job` and `footman/events.subscribe`).
+A plugin is a separate program that Footman starts on first use and stops when idle. It adds things Footman cannot do alone, such as reading Signal messages. Plugins speak JSON-RPC 2.0 over stdio using MCP's message shapes, so plain MCP servers work unchanged, and Footman-native plugins can also use the Footman extensions (`footman/confirm`, `footman/notify` and `footman/events.subscribe`; `footman/job` is reserved). Plugins can be written in any language; [sdk/python](../../sdk/python/README.md) is a helper for Python.
 
 ## Using plugins
 
@@ -20,7 +20,9 @@ footman plugin remove signal      # uninstall it
 3. Looks for the programs it needs. If you already have one that is new enough, it uses that. If not, it downloads it into the plugin's own folder, checks it against a fixed checksum, and throws it away if it does not match. It never uses `sudo`, never writes to `~/.local/bin` and never installs system packages.
 4. Asks for the settings it needs. Passwords and keys are typed hidden and kept in your OS keychain, not in the config file.
 5. Runs the plugin's own setup step, such as showing a QR code to link your phone.
-6. Switches it on. Restart Footman (on Linux: `systemctl --user restart footman`) and it is ready.
+6. Switches it on.
+
+A change takes effect when Footman restarts. When Footman runs as the systemd user service, `install`, `setup`, `enable`, `disable` and `remove` restart it for you; otherwise restart it yourself. The settings page (ADR-0072) can do the same for the plugins that come with Footman; a folder or one of the sources below is installed from a terminal.
 
 ### From an address, a git repository, or an existing MCP server
 
@@ -33,7 +35,7 @@ footman plugin install https://example.com/notes-1.0.zip --sha256 <64 hex digits
 
 # A git repository, at one commit (the full id; a branch or tag is refused).
 footman plugin install git+https://example.com/kate/notes.git@<commit>
-footman plugin install git+https://example.com/kate/notes.git@<commit> --submodules
+footman plugin install git+https://example.com/kate/notes.git --commit <commit> --submodules
 
 # An existing MCP server published for npx or uvx; what follows -- is its own arguments.
 footman plugin install mcp:npx:@modelcontextprotocol/server-filesystem -- ~/Documents
@@ -41,19 +43,21 @@ footman plugin install mcp:uvx:mcp-server-time==2026.12.5
 ```
 
 - **An archive** is downloaded only with its SHA-256, which the plugin's author publishes with the release; a file that does not match is thrown away. An archive with a path that leaves its folder, a link that points outside it, a device file, or more than 1 GiB unpacked is refused whole. Links inside it are left out.
-- **A repository** is fetched at exactly the commit you name, with no hooks and none of your own git settings. Submodules are listed, and fetched only with `--submodules`.
+- **A repository** is `git+https://...` or an https address ending in `.git`. The commit goes after `@` or `#`, or in `--commit`. It is fetched at exactly that commit, with no hooks and none of your own git settings. Submodules are listed, and fetched only with `--submodules`.
 - **Neither is built.** It must carry its program built for your computer (or start one on `PATH`, as an MCP server does). To build a plugin's source yourself, clone it and install the folder.
 - **An MCP server** gets a `footman.toml` that Footman makes. First you choose whether it may use the internet and which folders it may see (each folder among its arguments is offered; seeing is yes by default, changing is no by default). Then Footman installs the exact package (the newest, if you give no version, which is then kept) into the plugin's own folder with npm or uv, in the sandbox, with no install scripts and nothing built, and starts it once to list its tools. Each tool starts at `act`, or `destructive` or `outward` when the server says so. A tool that says it only reads stays at `act` unless you say you believe it (one that also says it reaches outside or deletes keeps that level). When it runs, there is no `npx` or `uvx`, no cache and no internet unless you allowed it. Its name is `mcp-` and the package's (`mcp-filesystem`), or what you give with `--id`. Node.js (for npx) or uv (for uvx) must be installed.
 - For scripts: `--yes`, and for an MCP server `--network none|any|<hosts>`, `--read <folder>` and `--write <folder>` (each can be repeated) and `--trust-read-only`. With `--yes` alone an MCP server gets no internet, no folders, and its read-only claims are not believed.
 - A plugin from one of these is updated only from the same kind of source (an MCP server from the same package). To replace a plugin with one from somewhere else, remove it first.
 
-`footman plugin remove` asks whether to keep the plugin's data folder. Removing a plugin also removes its keychain entries. `footman uninstall` removes all plugins with everything else.
+`footman plugin remove` asks whether to keep the plugin's data folder (`--keep-data` or `--delete-data` answers for scripts). Removing a plugin also removes its keychain entries. `footman uninstall` removes all plugins with everything else.
 
-The plugin's folders are in the Footman data folder, under `plugins/<id>/`: `app/` (the plugin), `deps/` (the programs it needs), `data/` (its own files) and `install.json` (what you approved).
+The plugin's folders are in the Footman data folder, under `plugins/<id>/`: `app/` (the plugin), `deps/` (the programs it needs), `data/` (its own files), `install.json` (what you approved) and `tools.json` (its tool list, cached).
 
 ## Writing plugins
 
 A plugin is a folder with a `footman.toml` and the program it runs. For the draft spec, see [docs/design.md](../design.md) §26 (plugins). The plugin handshake is drawn in [docs/diagrams/plugin-handshake.md](../diagrams/plugin-handshake.md). Parsing is strict: an unknown key is an error that names the line.
+
+Only `[plugin] id`, `[plugin] version` and `[run] command` are required. `id` starts with a letter and is at most 32 characters; `name` defaults to the id.
 
 ```toml
 [plugin]
@@ -61,16 +65,21 @@ id = "mail"                         # lowercase letters, digits, hyphens
 name = "Mail"
 version = "0.1.0"
 description = "Read your mail by voice"
-footman = ">=0.1"
+license = "Apache-2.0"
+footman = ">=0.1"                   # core versions: >=, >, <=, <, =, comma-separated; a dev build matches any
 
 [run]
-command = ["./bin/mail-plugin"]     # a path inside the folder, or a program on PATH
-idle_timeout = "5m"
+command = ["./bin/mail-plugin"]     # a path inside the folder, or a program in deps/ or on PATH
+idle_timeout = "5m"                 # the default
+platforms = ["linux", "darwin"]     # linux, darwin, windows; empty means all
 # background = true                 # start with Footman and keep running (approved plugins only, ADR-0075)
 
 [permissions]                       # shown to the user before they approve
-network = ["imap.example.com"]
+network = ["imap.example.com"]      # hosts, host:port or "any"; empty means no network
 filesystem = { read = [], write = [] }
+# desktop = true                    # shown at install as typing and reading windows; no extension uses it yet
+# events = true                     # it may use footman/events.subscribe
+# sandbox = "auto"                  # auto | always | never (ADR-0080)
 # listed_tools_only = true          # offer only the tools listed in [[tools]] (ADR-0084)
 
 [config]                            # asked by `footman plugin setup`
@@ -100,7 +109,9 @@ permission = "read"                 # read | act | destructive | outward
 ```
 
 ### `[config]`
-Each key has a `type` (`string`, `secret`, `bool`, `int`, `float`, `string-list`), and may have `required`, `default`, `description` and `prompt`. `prompt` is the question asked in the terminal; it falls back to `description`, then to the key. A secret cannot have a default. Two names are Footman's own and cannot be declared: `enabled` (whether the plugin is on) and `permissions` (the user's own policy for your tools, `[plugins.<id>.permissions]`, ADR-0081, which your plugin never sees). Only `required` keys are asked. Non-secrets are written to `[plugins.<id>]` in `config.toml`; secrets go to the OS keychain and the config file holds only a `keychain:` reference.
+Each key (lowercase letters, digits and underscores) has a `type` (`string`, `secret`, `bool`, `int`, `float`, `string-list`), and may have `required`, `default`, `description`, `prompt`, `offer` and `needs`. `prompt` is the question asked in the terminal; it falls back to `description`, then to the key. A secret cannot have a default. Two names are Footman's own and cannot be declared: `enabled` (whether the plugin is on) and `permissions` (the user's own policy for your tools, `[plugins.<id>.permissions]`, ADR-0081, which your plugin never sees).
+
+Install and `footman plugin setup` ask for the `required` keys, then the `offer = true` keys (an empty answer leaves one unset). A key with `needs = "<other key>"` is asked only once that other key has a value, and then it must be answered; use it for an optional group, such as a second account. The other key must be optional and not a secret, and `needs` goes one level deep. Non-secrets are written to `[plugins.<id>]` in `config.toml`; secrets go to the OS keychain and the config file holds only a `keychain:` reference.
 
 **How the plugin gets its settings.** When Footman starts the plugin it adds one environment variable for each key of that plugin:
 
@@ -108,7 +119,7 @@ Each key has a `type` (`string`, `secret`, `bool`, `int`, `float`, `string-list`
 - A string is itself. A bool is `true` or `false`. A number is written in decimal. A string-list is a JSON array of strings, such as `["Inbox","Sent"]`.
 - Secrets are included, read from the keychain.
 - A key the user did not set takes its `default`. With neither, the variable is not set; if the key is `required`, the plugin is not started and the journal says to run `footman plugin setup <id>`.
-- Only the plugin's own keys are passed: never another plugin's, and never the rest of the config. The plugin's environment otherwise has only `PATH`, `LANG`, `LC_ALL`, `TZ`, `HOME` (its own data folder) and the `FOOTMAN_PLUGIN_*` and `FOOTMAN_VERSION` variables.
+- Only the plugin's own keys are passed: never another plugin's, and never the rest of the config. The plugin's environment otherwise has only `PATH` (with `deps/` first), `LANG`, `LC_ALL`, `TZ`, `HOME` (its own data folder), `FOOTMAN_PLUGIN_ID`, `FOOTMAN_PLUGIN_DIR` (its folder, also the working folder), `FOOTMAN_PLUGIN_DATA` (its data folder), `FOOTMAN_VERSION`, and `FOOTMAN_SANDBOX=bwrap` when it is sandboxed.
 
 The variables are read when the plugin loads, so a changed setting takes effect at the next restart of Footman. The setup step gets the same variables.
 
@@ -126,6 +137,17 @@ An interactive command the plugin owns, for things Footman cannot know how to do
 
 ### Building
 If the plugin folder has Go source, `install` builds it with `go build` into the path in `[run].command`. Plugins in other languages ship the program (or use a bare command such as `uvx`). See ADR-0056 for how released builds will carry plugins that are already built.
+
+### While you develop it
+Installing copies the folder, so a change means installing again. To run a plugin straight from its folder instead, put it in a folder of plugins and name it in `config.toml`:
+
+```toml
+[plugin_host]
+dev_dir = "/home/kate/src/footman-plugins"   # an absolute path (~ is not expanded); holds mail/footman.toml
+dev_enabled = ["mail"]
+```
+
+The folder's name must be the plugin's id. Footman reads it at the next restart. A development plugin asks before every call (see below) unless it is also installed and its manifest and program still match what you approved. When a development plugin and an installed one have the same id, the development one is used. Its tool list is cached until its version, its manifest or the program named by path in `[run].command` changes. A plugin started through a bare command such as `python3` keeps its cached list when only its script changes: edit the manifest, or delete `plugins/<id>/tools.json` in the Footman data folder, and restart.
 
 ## Writing a plugin in Python
 
@@ -151,7 +173,7 @@ pip install ./sdk/python
 footman plugin install ./sdk/python/examples/hello
 ```
 
-The helper needs Python 3.10 or newer and `mcp` 2.3 or newer. A plain MCP server in Python does not need it. See [sdk/python/README.md](../../sdk/python/README.md) for the whole API and for how to test a plugin offline.
+The helper (package `footman-plugin`) needs Python 3.10 or newer and `mcp` 2.3 or newer. A plain MCP server in Python does not need it. In the Linux sandbox the plugin sees the system's folders but not your home folder, so a helper installed with `pip install --user` or in a virtual environment under your home folder is out of its reach: list that environment's folder in `[permissions.filesystem] read` and start its `python` by absolute path, or install the helper where the system's Python finds it. See [sdk/python/README.md](../../sdk/python/README.md) for the whole API and for how to test a plugin offline.
 
 ## Permissions: what asks and what does not
 
@@ -166,7 +188,7 @@ When you install a plugin you see what each of its tools can do and say yes once
 
 A plugin's results are always treated as untrusted (ADR-0015), so a follow-up action such as sending a reply still asks. A plugin that is not approved, such as one loaded from `plugin_host.dev_dir` while you develop it, asks before every call and is never below `act`, whatever its manifest says. Give a development plugin the same trust by installing it (`footman plugin install ./my-plugin`).
 
-**A level for each tool** comes from, in order: the `[[tools]]` entry in `footman.toml`, your own override, the MCP tool annotations (`readOnlyHint` is `read`, `destructiveHint` is `destructive`, `openWorldHint` is `outward`; only an explicit `true` counts and they are hints only), and otherwise `act`. A plain MCP server with no manifest entries therefore gets `act` for every tool that has no annotations.
+**A level for each tool** comes from, in order: the `[[tools]]` entry in `footman.toml`, the MCP tool annotations (`readOnlyHint` is `read`, `destructiveHint` is `destructive`, `openWorldHint` is `outward`; only an explicit `true` counts and they are hints only), and otherwise `act`. A plain MCP server with no manifest entries therefore gets `act` for every tool that has no annotations.
 
 **Your own policy per plugin** replaces the global one for that plugin's tools (`auto`, `confirm` or `deny`):
 
@@ -176,7 +198,7 @@ read = "auto"
 outward = "deny"      # never let this plugin send
 ```
 
-It cannot lift the untrusted-content rule, and Footman will not change it when you ask by voice.
+Unset, a level follows the global `permissions.<level>`. It can tighten anything but loosens only the policy step: it cannot lift the untrusted-content rule or the not-approved rule (ADR-0081). By voice ("set the email plugin's outward actions to never"), a change that tightens applies at once and one that loosens needs a click. A plugin cannot declare or read this table. A per-tool level of your own is not built yet.
 
 ## Phrases
 
@@ -228,8 +250,12 @@ On Linux, with bubblewrap installed and working, every plugin runs in a sandbox 
 
 The owner chooses with `plugin_host.sandbox` (`auto`, `always`, `never`) and `plugin_host.unsandboxed`; `footman plugin list` says whether the sandbox works and, if not, how to fix it.
 
+## Lifecycle
+
+When Footman loads a plugin with no valid tool cache, it starts it once to list its tools and stops it. Otherwise a plugin starts on its first call and is stopped after `idle_timeout` with no calls: its stdin is closed, then it gets SIGTERM, then SIGKILL. A start (handshake and tool list) may take 15 seconds and a call 60; at most 64 KiB of a result's text is kept. A plugin that crashes is started again on the next call after a wait that doubles from 1 second up to 1 minute; after 3 crashes in a row it is switched off and you are told. A `background = true` plugin that you approved starts when Footman does, is never stopped for being idle, and is started again after a crash.
+
 ## Coming soon
 
-- Lifecycle: lazy start, idle shutdown, and crash restart
 - Per-host network filtering for sandboxed plugins
-- The Go SDK (`sdk/go`) and more examples
+- The Go SDK (`sdk/go`): it has no API yet. The plugins in `plugins/` speak the protocol themselves.
+- `footman/job`

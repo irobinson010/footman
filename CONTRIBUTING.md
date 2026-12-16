@@ -8,11 +8,11 @@
 
 ## Decisions
 
-Every decision change gets an ADR in `docs/adr/` (new, or one that supersedes an older ADR) and a matching update to `docs/design.md`, in the same PR.
+Every decision change gets an ADR in `docs/adr/` (new, or one that supersedes an older ADR), a row in `docs/adr/README.md`, and a matching update to `docs/design.md`, in the same PR.
 
 ## Tests
 
-`go test ./...` must stay fast and self-contained: no GPU, network, desktop or API keys. Use fakes at interfaces. Slow or environment-dependent tests go behind build tags: `integration`, `gpu` or `live`, and run only when asked for (for example `go test -tags integration ./...`).
+`go test ./...` must stay fast and self-contained: no GPU, network, desktop or API keys. Use fakes at interfaces. Slow or environment-dependent tests go behind build tags and run only when asked for: `native` (the real speech engines, below), `integration` (a real desktop session or service, for example `go test -tags integration ./...`), `live` (a real AI provider and its key) and `atspi_live` (the real accessibility bus).
 
 ## Spikes
 
@@ -20,7 +20,11 @@ Spike code lives in `spikes/` and is never imported by the rest of the repo.
 
 ## Local tooling
 
-`make build`, `make test`, `make lint` (needs [golangci-lint](https://golangci-lint.run/) v2) and `make cross`.
+`make build`, `make test`, `make lint` (needs [golangci-lint](https://golangci-lint.run/) v2) and `make cross`. `make build` has no speech engines; for a binary that listens, use `make native` (below).
+
+`python3 scripts/check-links.py` checks the relative links and anchors in every Markdown file; CI runs it.
+
+The Python plugin helper has its own tests: `pip install './sdk/python[test]'` in a virtualenv, then `python -m pytest sdk/python`, and `go test -run PythonSDK ./internal/plugins/` with that virtualenv on `PATH` starts its example plugin through the real host.
 
 ### Native speech engines
 

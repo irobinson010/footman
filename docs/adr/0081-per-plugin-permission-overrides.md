@@ -1,6 +1,6 @@
 # 0081. Per-plugin permission overrides: where they sit among the rules, and how they change
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-13
 - Implements: design §14 ("Confirmation policy per permission level, with a per-plugin override"); issue #89
 - Amends: 0058 section 4 (what was not done: changing an override other than by hand, removing one)

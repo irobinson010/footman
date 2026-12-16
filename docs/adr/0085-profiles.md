@@ -1,6 +1,6 @@
 # 0085. Profiles: named sets of settings, switched by voice, judged by what they change
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-13
 - Implements: design §28 ("Profiles (phase 4)"); issue #206
 - Related: 0015 (security confirmations), 0025 (the local API and who a socket client is), 0039 (click confirmations, tighten by voice and loosen by click), 0072 (the settings page), 0076 (running commands: never loosened by voice), 0077 (speaker recognition), 0081 (per-plugin permission overrides)
@@ -46,8 +46,8 @@ Each change is judged as a voice change of that key (`config.VoiceChange`), with
 
 | What the switch changes | By voice | On the settings page |
 |---|---|---|
-| Only ordinary settings (replies, persona, wake word, notifications, the microphone, `ai.provider`), or security settings only in the stricter direction | At once | At once |
-| A security-sensitive setting in the looser direction (`permissions.*`, `speaker.*`, `context.*`, `memory.*`, `ai.mode`, `ai.providers.*`, `plugin_host.*`, `web.*`, …) | A click-only confirmation, then the switch is made as asked (ADR-0039) | The page's extra confirm, listing every change and marking the loosening ones (ADR-0072) |
+| Only ordinary settings (replies, persona, wake word, notifications, the microphone), or security settings only in the stricter direction | At once | At once |
+| A security-sensitive setting in the looser direction (`permissions.*`, `speaker.*`, `context.*`, `memory.*`, `ai.mode`, `ai.provider`, `ai.providers.*`, `plugin_host.*`, `web.*`, …) | A click-only confirmation, then the switch is made as asked (ADR-0039) | The page's extra confirm, listing every change and marking the loosening ones (ADR-0072) |
 | Something voice may never change, even with a click: loosening `commands.*` (ADR-0076), `net.public_ip_url` | Refused: "Switch on the Settings page instead" | The page's extra confirm |
 
 The decision names the first change that decided it, so the reply and the confirmation say why: "I won't switch to relaxed mode by voice because it would loosen permissions act. Click Allow on the notification, or run footman confirm allow 3, to go ahead." The confirmation's reason carries the setting and both values. Going back to the normal settings ("back to normal") is a switch like any other: if work mode set `permissions.act = "deny"`, leaving it loosens, and needs a click.
