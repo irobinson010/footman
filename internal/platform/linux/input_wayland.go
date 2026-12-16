@@ -49,6 +49,7 @@ var errWaylandGone = errors.New("wayland connection closed")
 // waylandSocket returns the compositor socket path from WAYLAND_DISPLAY and
 // XDG_RUNTIME_DIR, or "" if there is none.
 func waylandSocket() string {
+	adoptLateDisplay()
 	d := os.Getenv("WAYLAND_DISPLAY")
 	if d == "" || realDisplayRefused() {
 		return ""
