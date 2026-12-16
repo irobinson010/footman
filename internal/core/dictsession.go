@@ -6,12 +6,14 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/irobinson010/footman/internal/audio"
 	"github.com/irobinson010/footman/internal/bus"
+	"github.com/irobinson010/footman/internal/coaching"
 	"github.com/irobinson010/footman/internal/dictation"
 	"github.com/irobinson010/footman/internal/platform"
 	"github.com/irobinson010/footman/internal/plugins"
@@ -154,6 +156,11 @@ type dictSession struct {
 	phase   string
 	target  string
 	choices []string
+
+	// Only handle's goroutine uses these: whether an utterance was heard
+	// yet, and where in the stream the last one ended (for coaching).
+	heard   bool
+	lastEnd time.Duration
 }
 
 // stopPhraseText is the stop phrase the status tells the user to say. It
@@ -435,6 +442,16 @@ func (s *dictSession) handle(seg speech.Segment) bool {
 	if len(dictation.NormWords(t.Text)) == 0 {
 		return false
 	}
+	// For coaching (ADR-0086): the silence since the last utterance of the
+	// session is a long pause when it lasted coaching.LongPause to
+	// coaching.MaxPause.
+	src := &dictSource{audio: seg.Audio, words: t.Words}
+	if gap := seg.Start - s.lastEnd; s.heard && gap >= 0 {
+		src.gapKnown = true
+		src.longGap = gap >= coaching.LongPause && gap <= coaching.MaxPause
+	}
+	s.heard, s.lastEnd = true, seg.End
+	tctx = withDictSource(tctx, src)
 	s.mu.Lock()
 	phase := s.phase
 	s.mu.Unlock()
@@ -514,6 +531,9 @@ func (s *dictSession) edit(ctx context.Context, id uint64, c editCmd, out *Outco
 	p.scratchLen = 0
 	p.mu.Unlock()
 	p.fb.Invalidate() // and the typed record no longer matches the screen
+	if slices.Contains(c.keys, "Ctrl+Z") {
+		p.coachCorrection(ctx, id, "undo")
+	}
 	return "dictation_edit"
 }
 

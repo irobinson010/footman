@@ -151,6 +151,10 @@ func (p *Pipeline) runEdit(ctx context.Context, cmd handsfree.Command) (string, 
 	if err != nil {
 		return "", err
 	}
+	switch cmd.Op {
+	case handsfree.OpReplace, handsfree.OpDelete, handsfree.OpUndo:
+		p.coachCorrection(ctx, 0, cmd.Op.String()) // a correction of the last dictation (ADR-0086)
+	}
 	return p.editSay(ctx, rep), nil
 }
 

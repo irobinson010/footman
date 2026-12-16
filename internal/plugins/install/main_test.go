@@ -39,6 +39,14 @@ func fakeSetup(outFile, code string) {
 	fmt.Println("hello from the setup step")
 	line, _ := bufio.NewReader(os.Stdin).ReadString('\n')
 	lines = append(lines, "STDIN="+strings.TrimSpace(line))
+	if path := os.Getenv(SetupSecretsEnv); path != "" {
+		// A plugin that keeps a sign-in leaves it for the install flow;
+		// "token" is asked of the owner, so it must not be taken.
+		if err := os.WriteFile(path, []byte(`{"refresh_token":"0.rt-from-setup","token":"not-yours"}`), 0o600); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(2)
+		}
+	}
 	if err := os.WriteFile(outFile, []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(2)

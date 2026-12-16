@@ -258,6 +258,7 @@ func (a *app) allCalendarNames(ctx context.Context) string {
 func (a *app) collect(ctx context.Context, targets []target, from, to time.Time) (evs []event, problems []string, err error) {
 	type res struct {
 		evs []event
+		cut int // recurring events not worked out in full
 		err error
 	}
 	results := make([]res, len(targets))
@@ -275,7 +276,7 @@ func (a *app) collect(ctx context.Context, targets []target, from, to time.Time)
 				results[i] = res{err: err}
 				return
 			}
-			occ := expand(raw, from, to, a.loc)
+			occ, cut := expandAll(raw, from, to, a.loc)
 			var keep []event
 			for _, e := range occ {
 				if t.calendar != "" && !strings.EqualFold(e.Calendar, t.calendar) && t.acct.kind != kindICS {
@@ -284,7 +285,7 @@ func (a *app) collect(ctx context.Context, targets []target, from, to time.Time)
 				e.Account = t.acct.name
 				keep = append(keep, e)
 			}
-			results[i] = res{evs: keep}
+			results[i] = res{evs: keep, cut: cut}
 		}()
 	}
 	wg.Wait()
@@ -303,6 +304,9 @@ func (a *app) collect(ctx context.Context, targets []target, from, to time.Time)
 			continue
 		}
 		evs = append(evs, r.evs...)
+		if r.cut > 0 {
+			problems = append(problems, fmt.Sprintf("%d repeating event(s) on the %s calendar repeat too often for too long to be worked out in full, so some of their times may be missing", r.cut, targets[i].acct.name))
+		}
 	}
 	if failed == len(results) && firstErr != nil {
 		if len(results) == 1 {

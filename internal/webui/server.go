@@ -70,6 +70,9 @@ type Server struct {
 
 	mu             sync.Mutex
 	restartReasons []string
+	// pending are the restart-only settings that differ from the ones the
+	// daemon started with, as the daemon last said (restart_pending).
+	pending []string
 }
 
 // New makes a Server, creating the install token when there is none.
@@ -178,10 +181,22 @@ func (s *Server) needsRestart(reason string) {
 	}
 }
 
+// setPending records the daemon's list of settings waiting for a restart,
+// which replaces the last one: a setting changed back drops out of it.
+func (s *Server) setPending(keys []string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.pending = slices.Clone(keys)
+}
+
 func (s *Server) restartList() []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return slices.Clone(s.restartReasons)
+	out := slices.Clone(s.restartReasons)
+	for _, k := range s.pending {
+		out = append(out, k+" changed")
+	}
+	return out
 }
 
 // sessionCookie is the cookie's name.
@@ -210,6 +225,8 @@ func (s *Server) routes() http.Handler {
 	authed("POST /api/profiles/{name}/activate", s.profileActivate)
 	authed("POST /api/profiles/{name}/remove", s.profileRemove)
 	authed("POST /api/profiles/{name}/unset", s.profileUnset)
+	authed("GET /api/coaching", s.coachingGet)
+	authed("POST /api/coaching/forget", s.coachingForget)
 	authed("GET /api/plugins", s.pluginsList)
 	authed("GET /api/plugins/{id}/preview", s.pluginPreview)
 	authed("POST /api/plugins/{id}/install", s.pluginInstall)

@@ -82,6 +82,8 @@ type Installer struct {
 	// limits bound unpacking an archive or a checkout; zero is the
 	// defaults.
 	limits treeLimits
+	// fetchLimit caps what one git fetch writes; zero is DefaultMaxFetch.
+	fetchLimit int64
 }
 
 // Options for Install.
@@ -438,7 +440,19 @@ func (i *Installer) finish(ctx context.Context, man *manifest.Manifest, rec *Rec
 	if err != nil {
 		return fmt.Errorf("the settings were not saved: %w", err)
 	}
-	if err := i.runSetup(ctx, man); err != nil {
+	kept, err := i.runSetup(ctx, man)
+	if len(kept) > 0 {
+		// The setup step's own secrets (a sign-in's refresh token,
+		// ADR-0087) are the plugin's like the ones asked for.
+		rec.Secrets = mergeStrings(rec.Secrets, kept)
+		if serr := rec.Save(i.stateDir()); serr != nil && err == nil {
+			err = serr
+		}
+		if rerr := i.writeReceipt(rec); rerr != nil && err == nil {
+			err = rerr
+		}
+	}
+	if err != nil {
 		return fmt.Errorf("%w\nFix that, then run: footman plugin setup %s", err, id)
 	}
 	rec.SetupDone = true
@@ -791,25 +805,35 @@ func humanBytes(n int64) string {
 }
 
 // runSetup runs the plugin's [setup] command in the user's terminal with the
-// environment the host gives the plugin, plus the deps on PATH.
-func (i *Installer) runSetup(ctx context.Context, man *manifest.Manifest) error {
+// environment the host gives the plugin, plus the deps on PATH. A plugin
+// that keeps secrets of its own (ADR-0087) may leave them in the file
+// SetupSecretsEnv names; they are stored once the step succeeds, and their
+// keychain names returned.
+func (i *Installer) runSetup(ctx context.Context, man *manifest.Manifest) ([]string, error) {
 	if len(man.Setup.Command) == 0 {
-		return nil
+		return nil, nil
 	}
 	id := man.Plugin.ID
 	cfg, err := i.store().Config()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	extra, err := ConfigEnv(ctx, man, cfg.Plugin(id), i.Secrets)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	app := host.AppDir(i.stateDir(), id)
 	data := host.DataDir(i.stateDir(), id)
 	deps := host.DepsDir(i.stateDir(), id)
 	if err := os.MkdirAll(data, 0o700); err != nil {
-		return err
+		return nil, err
+	}
+	keptPath := ""
+	if len(man.PluginKeptKeys()) > 0 {
+		keptPath = setupSecretsPath(data)
+		_ = os.Remove(keptPath) // never one left from an earlier run
+		defer func() { _ = os.Remove(keptPath) }()
+		extra = append(extra, SetupSecretsEnv+"="+keptPath)
 	}
 	env := host.Environment(host.EnvInput{ID: id, Dir: app, DataDir: data, DepsDir: deps, CoreVersion: i.CoreVersion, Extra: extra})
 	argv := append([]string(nil), man.Setup.Command...)
@@ -824,17 +848,17 @@ func (i *Installer) runSetup(ctx context.Context, man *manifest.Manifest) error 
 		} else if p, err := exec.LookPath(c); err == nil {
 			argv[0] = p
 		} else {
-			return fmt.Errorf("the setup step needs %q, which was not found", c)
+			return nil, fmt.Errorf("the setup step needs %q, which was not found", c)
 		}
 	}
 	d, err := i.Sandbox.Decide(ctx, man)
 	if err != nil {
-		return fmt.Errorf("the setup step cannot run: %w", err)
+		return nil, fmt.Errorf("the setup step cannot run: %w", err)
 	}
 	if d.Sandboxed {
 		argv, err = i.Sandbox.Command(ctx, sandbox.Target{Manifest: man, Command: argv, AppDir: app, DataDir: data, DepsDir: deps})
 		if err != nil {
-			return fmt.Errorf("the setup step cannot run: %w", err)
+			return nil, fmt.Errorf("the setup step cannot run: %w", err)
 		}
 		env = append(env, sandbox.EnvVar+"=bwrap")
 	}
@@ -851,11 +875,18 @@ func (i *Installer) runSetup(ctx context.Context, man *manifest.Manifest) error 
 	if err := cmd.Run(); err != nil {
 		var ee *exec.ExitError
 		if errors.As(err, &ee) {
-			return fmt.Errorf("the setup step stopped with an error (exit %d)", ee.ExitCode())
+			return nil, fmt.Errorf("the setup step stopped with an error (exit %d)", ee.ExitCode())
 		}
-		return fmt.Errorf("the setup step could not run: %w", err)
+		return nil, fmt.Errorf("the setup step could not run: %w", err)
 	}
-	return nil
+	if keptPath == "" {
+		return nil, nil
+	}
+	names, err := keepSetupSecrets(ctx, i.store(), i.stateDir(), i.DataDir, man, keptPath, i.Out)
+	if err != nil {
+		return names, fmt.Errorf("the sign-in from the setup step was not stored: %w", err)
+	}
+	return names, nil
 }
 
 // fillCache starts the plugin once so its tool list is cached (ADR-0053),

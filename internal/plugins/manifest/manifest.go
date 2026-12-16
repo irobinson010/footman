@@ -104,6 +104,15 @@ type Permissions struct {
 	// nobody approved. Footman sets it in the manifests it makes for
 	// existing MCP servers (ADR-0084).
 	ListedToolsOnly bool `toml:"listed_tools_only"`
+	// Notifications names the sources of the notification inbox (ADR-0054)
+	// the plugin may read with footman/notifications.list, such as "Teams".
+	// Empty means none (ADR-0087).
+	Notifications []string `toml:"notifications"`
+	// OpenURLs names the hosts whose https addresses the plugin may ask the
+	// core to open in the browser with footman/open_url, during one of its
+	// own tool calls at Act or above. A host covers its subdomains. Empty
+	// means none (ADR-0087).
+	OpenURLs []string `toml:"open_urls"`
 }
 
 // Filesystem lists the folders the plugin may read and write, besides its
@@ -140,6 +149,23 @@ type ConfigKey struct {
 // Asked reports whether the install flow and the settings page ask for the
 // key.
 func (k ConfigKey) Asked() bool { return k.Required || k.Offer || k.Needs != "" }
+
+// PluginKept reports whether the key is a secret the plugin keeps itself,
+// such as a sign-in's refresh token: a secret nobody is asked for. Only such
+// a key may be written with footman/secrets.set (ADR-0087).
+func (k ConfigKey) PluginKept() bool { return k.Type == "secret" && !k.Asked() }
+
+// PluginKeptKeys lists the keys PluginKept accepts, sorted.
+func (m *Manifest) PluginKeptKeys() []string {
+	var out []string
+	for name, k := range m.Config {
+		if k.PluginKept() {
+			out = append(out, name)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
 
 // AskedKeys lists the keys the install flow asks for, in the order it asks:
 // the required ones first, then the offered ones, each key followed by the
@@ -248,6 +274,10 @@ var (
 	idRe       = regexp.MustCompile(`^[a-z][a-z0-9]*(-[a-z0-9]+)*$`)
 	toolNameRe = regexp.MustCompile(`^[A-Za-z0-9_-]{1,48}$`)
 	configRe   = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
+	// sourceRe is a notification source name, such as "Teams" (ADR-0054).
+	sourceRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9 .-]{0,39}$`)
+	// openHostRe is a lowercase host name for [permissions].open_urls.
+	openHostRe = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$`)
 	platformOK = []string{"linux", "darwin", "windows"}
 	configType = []string{"string", "secret", "bool", "int", "float", "string-list"}
 	sandboxOK  = []string{"auto", "always", "never"}
@@ -359,6 +389,16 @@ func (m *Manifest) validate(src []byte) error {
 	for _, h := range m.Permissions.Network {
 		if strings.TrimSpace(h) == "" || strings.ContainsAny(h, " \t/") {
 			return fail("network", "[permissions].network: %q is not a host, host:port or \"any\"", h)
+		}
+	}
+	for _, src := range m.Permissions.Notifications {
+		if !sourceRe.MatchString(src) {
+			return fail("notifications", "[permissions].notifications: %q is not a source name such as \"Teams\" (letters, digits, spaces, dots and hyphens, at most 40)", src)
+		}
+	}
+	for _, h := range m.Permissions.OpenURLs {
+		if !openHostRe.MatchString(h) || !strings.Contains(h, ".") {
+			return fail("open_urls", "[permissions].open_urls: %q is not a host name such as \"teams.microsoft.com\"", h)
 		}
 	}
 	for _, list := range []struct {

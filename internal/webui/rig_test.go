@@ -96,6 +96,7 @@ type rigOpts struct {
 	restart  func(context.Context) error
 	rpc      func(RPC) RPC
 	noActLog bool
+	coach    api.Coach
 }
 
 func newRig(t *testing.T, edit ...func(*rigOpts)) *rig {
@@ -140,6 +141,7 @@ func newRig(t *testing.T, edit ...func(*rigOpts)) *rig {
 			{ID: 1, Time: r.now, Actor: "owner", Action: "tool", Tool: "weather", Confirmation: "auto"},
 		}}
 	}
+	deps.Coach = ro.coach
 	as := api.NewServer()
 	api.Register(as, deps)
 	a, c := net.Pipe()

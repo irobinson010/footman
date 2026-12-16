@@ -188,7 +188,7 @@ personas/ashford/
 - Filler and false-start removal runs locally as a fast cleanup pass, with an optional AI polish.
 - **Inserting text** (`dictation.insert`, ADR-0022): `auto` types short single-line text whose characters are all on the current keyboard layout and pastes everything else. On Linux the layout check reads the compositor's keymap, and typing sends the layout's own keysyms at most 1,000 characters/s through one RemoteDesktop portal session. A restore token in the data folder means the permission dialog appears only once. Paste offers the text on the clipboard, marked so clipboard history skips it, and presses the focused app's paste keys through the same session. It puts the previous clipboard back once the app has read it (ADR-0029).
 - **Hotkeys** are bound with the desktop. Setup binds the key the user chose, and running setup again rebinds it. If the user later moves the shortcut in the desktop's settings, events still report the configured combination (ADR-0029). On KDE the daemon registers through KGlobalAccel with the stored key, so no dialog appears at login. A key another app holds is reported in `footman status` without stopping the other keys (ADR-0030).
-- Opt-in **speech coaching** (not built yet; `coaching.enabled` does nothing so far), off by default: fillers per minute, speaking pace, and hedge words, tracked over time in SQLite, plus suggested exercises.
+- Opt-in **speech coaching** (`coaching.enabled`, off by default; ADR-0086): for each of the owner's spoken dictations, only numbers are kept in `footman.db`: words, speaking time and pace, filler words (`coaching.fillers`; ordinary words such as "like" only where set off as fillers), corrections right after it (scratch that, undo, replace), long pauses and sentence length. Never the text or the audio. With a voice profile only the owner's dictation counts (push-to-talk always does). Kept `coaching.retention_days` (90); `footman coaching forget` or the settings page deletes them. "Alfred, how was my dictation this week" gives a short spoken summary with one tip, as does the Speech coaching card on the settings page; "give me a dictation exercise" gives a sentence to read, scored on pace, fillers and words heard ("how did I do").
 
 ## 10. State and files
 
@@ -439,7 +439,7 @@ Each phase has **exit criteria**, so it's clear when it's done.
 **Phase 4: Providers and smarts**
 - OpenAI, Gemini, and Ollama providers; offline and local-first modes; the context-sharing policies.
 - Speech coaching, and the smart tier (AI-based intent routing and mid-dictation commands).
-- *Status:* built: the Gemini, Ollama and OpenAI-compatible providers (ADR-0082, ADR-0083), offline mode enforced where the bytes leave, and the `context.local` / `context.cloud` policies. Not built: "ask the cloud model…" for local-first, speech coaching and the smart tier.
+- *Status:* built: the Gemini, Ollama and OpenAI-compatible providers (ADR-0082, ADR-0083), offline mode enforced where the bytes leave, and the `context.local` / `context.cloud` policies, and speech coaching (ADR-0086). Not built: "ask the cloud model…" for local-first and the smart tier.
 
 **Phase 5: Reach**
 - The phone web app, remote access via a tunnel, the voice kit, and the wake-word training kit.
@@ -524,7 +524,7 @@ Annotations are hints from the plugin, so they can only be trusted as far as the
 - **Lifecycle:** lazy start; idle stop after `idle_timeout`; stop is stdin close, SIGTERM, SIGKILL; a crash backs off 1 s, doubling to 1 minute; three consecutive crashes switch the plugin off with a notification; 15 s handshake and 60 s call timeouts, with MCP cancellation; stderr goes to the journal as `plugin <id>: ...`.
 - **Environment:** a plugin inherits only `PATH`, `LANG`, `LC_ALL` and `TZ`; `HOME` is its own data folder (`<data>/plugins/<id>/data`).
 - **Tools the AI sees:** `<plugin>__<tool>`, results always untrusted. A plugin without a matching approval is never below Act and gets `AlwaysConfirm`, which makes the gate ask even when the policy is `auto` (ADR-0058, below).
-- **Where Teams would plug in (not built):** core-mediated `footman/` extensions announced in the handshake, namely window and app detection for desktop app versus Brave web app, the accessibility layer for acting on the screen, notifications and confirmation for the device-code prompt, and a secrets method limited to the plugin's own keys; Microsoft Graph itself is plain HTTP in the plugin under its `network` permission. See ADR-0053 section 8.
+- **Where Teams would plug in (routes 1 and 2 built by ADR-0087; the screen route not built):** core-mediated `footman/` extensions announced in the handshake, namely window and app detection for desktop app versus Brave web app, the accessibility layer for acting on the screen, notifications and confirmation for the device-code prompt, and a secrets method limited to the plugin's own keys; Microsoft Graph itself is plain HTTP in the plugin under its `network` permission. See ADR-0053 section 8.
 
 ### Built: permissions and the extensions (ADR-0058)
 - **Approved plugins are trusted to their declared levels.** A plugin installed with `footman plugin install` whose manifest and program still match its approval record runs Read tools without asking, follows `permissions.act` for Act, still reads back and asks for Outward ("Send to Kate: ...?"), and keeps Destructive click-only. A development plugin keeps `AlwaysConfirm` and the Act floor unless it also has a matching record. Results stay untrusted (ADR-0015).
@@ -541,7 +541,7 @@ Annotations are hints from the plugin, so they can only be trusted as far as the
 
 ### Built: install from an address, git or an existing MCP server (ADR-0084)
 - **An archive at an https address** needs its SHA-256 (`#sha256=<hex>` or `--sha256`); without one nothing is downloaded, and a mismatch keeps nothing. Unpacking refuses the whole archive for an absolute path, a `..` part, a link or hard link that leads out, a device or pipe, a duplicate, or more than 1 GiB or 20,000 entries; links inside are left out, never made.
-- **A git repository at a full commit id** (`git+https://.../x.git@<commit>`); a branch or tag is refused. Git runs with no hooks, none of the owner's git settings, links checked out as files, https only, depth 1 at the commit. Submodules are listed in the approval and fetched only with `--submodules`.
+- **A git repository at a full commit id** (`git+https://.../x.git@<commit>`); a branch or tag is refused. Git runs with no hooks, none of the owner's git settings, links checked out as files, https only, depth 1 at the commit, stopped past 256 MiB fetched; a 64-character commit gets a SHA-256 repository. Submodules are listed in the approval and fetched only with `--submodules`.
 - **Nothing fetched is built**; an update must come from the same kind of source, so a plugin from elsewhere never inherits an installed one's settings and secrets.
 - **Existing MCP servers:** `footman plugin install mcp:npx:<package> -- <args>` (or `mcp:uvx:`). The owner chooses the network and folders first; npm (`--ignore-scripts`) or uv (`--no-build`) installs the exact version into the plugin's own `deps/`, in the sandbox with the network and nothing else of the owner's; the server is started once as it will run to list its tools; Footman makes its manifest. At run time there is no package runner, cache or network unless the owner gave it.
 - **Levels for a made manifest:** Act, or Destructive or Outward from `destructiveHint` or `openWorldHint`; a `readOnlyHint` is believed only when the owner says so. `[permissions] listed_tools_only = true` keeps any tool the server adds later away from the AI.
@@ -570,13 +570,17 @@ Annotations are hints from the plugin, so they can only be trusted as far as the
 
 ### Built: the Calendar plugin (ADR-0079)
 - `plugins/calendar/`: a first-party, read-only plugin for calendar feeds (ICS: Google's secret address, exported Nextcloud, Fastmail or Outlook calendars) and CalDAV servers (Nextcloud, Fastmail, iCloud with an app password). Up to four calendars as numbered slots, like email; every address is a keychain secret. Tools `calendar_events`, `next_event` and `calendar_free` (all Read), with short answers ready to speak.
-- Its own iCalendar parser plus `rrule-go` for RRULE; recurrence is expanded on wall times, with EXDATE, RDATE, RECURRENCE-ID overrides and cancellations, all-day events, and TZIDs resolved through IANA names, Windows names and the file's VTIMEZONE. Floating times and all-day dates are in the owner's zone.
+- Its own iCalendar parser plus `rrule-go` for RRULE; recurrence is expanded on wall times (an hourly rule from long ago starts just before the asked range), with EXDATE, RDATE, RECURRENCE-ID overrides and cancellations, all-day events, and TZIDs resolved through IANA names, Windows names and the file's VTIMEZONE. Floating times and all-day dates are in the owner's zone.
 - Optional reminders ("Team sync in 10 minutes", `reminders = "10m"`, off by default) through `footman/notify` from a background plugin. Setup and the privacy model are in `plugins/calendar/README.md`.
+
+### Built: the Teams plugin, notifications and Microsoft Graph (ADR-0087)
+- `plugins/teams/`: two optional routes. **Notifications**: `summarize_notifications` sums up the Teams notifications the inbox kept (messages by person, mentions, channel posts, meetings, calls), with no account or network. **Microsoft Graph**, after a device code sign-in (in setup or by voice, "sign in to Teams") with the owner's app registration: `list_chats`, `read_chat`, `channel_messages` (followed teams only), `meetings` and `next_meeting` (Read), `join_meeting` (Act, "open my next meeting"), `send_message` (Outward, off unless allowed, read back, and asked again with the real chat name when it differs). Scopes are as few as each part needs; 429 waits for Retry-After; a tenant that blocks Graph or device code is told so and pointed to the notifications route. The screen route is later.
+- Three extensions, each behind a manifest key the owner approves: `footman/notifications.list` (`[permissions] notifications`, the sources), `footman/open_url` (`[permissions] open_urls`, the hosts, only during the plugin's own Act call) and `footman/secrets.set` (a secret nobody is asked for, such as a refresh token; a setup step hands one over through `FOOTMAN_SETUP_SECRETS`).
 
 ### Built: the sandbox (ADR-0080)
 - **Linux, bubblewrap:** `internal/plugins/sandbox` turns the manifest into bwrap's arguments: every namespace unshared, the network shared only when `network` is not empty, `--die-with-parent`, `--new-session`, the system read-only, only the `/etc` files for names, TLS, libraries, time and Java, a generated `/etc/passwd` with the owner alone, a private `/tmp`, the plugin's folder and `deps/` read-only, its data folder read-write, and the manifest's `filesystem` paths with their mode. Footman's own folders are hidden inside a granted one. No D-Bus, keychain or display; the environment stays off the command line.
 - **Settings:** `plugin_host.sandbox = auto | always | never` and `plugin_host.unsandboxed` (ids allowed outside), both sensitive and restart-only. The manifest's `sandbox = "always"` refuses to run unsandboxed; `"never"` needs the owner's listing.
-- **Paths:** `~/...` or absolute, no `..`, not `~` or `/` themselves, not `/proc`, `/sys`, `/dev`; links are followed and may not lead above the home folder or into Footman's folders.
+- **Paths:** `~/...` or absolute, no `..`, not `~` or `/` themselves, not `/proc`, `/sys`, `/dev`; links are followed and may not lead above the home folder or into Footman's folders. The install summary warns of a grant that amounts to no sandbox (a whole home folder, `~/.ssh`, `~/.gnupg`, the keyring folders, `/run/user/<uid>`, `/tmp`).
 - **When it does not work** (bwrap missing, Ubuntu's AppArmor user-namespace restriction, user namespaces switched off) `footman plugin list` and the journal say why and give the fix; `auto` runs plugins without it.
 - **Not built:** per-host network filtering (a local proxy), seccomp, resource limits, macOS and Windows.
 
@@ -748,6 +752,7 @@ url = "http://localhost:11434"
 model = "llama3.2"
 [ai.providers.lmstudio]           # also openai, openrouter, llamacpp, vllm: OpenAI-compatible servers (ADR-0082)
 model = "qwen3-8b"               # url defaults to http://localhost:1234/v1
+reasoning = "auto"               # "strip" when the chat template opens <think> itself
 [ai.budget.claude]               # cost caps: not enforced yet (§18)
 monthly_usd = 10
 warn_at = 0.8
@@ -800,8 +805,10 @@ max_concurrent = 2
 worker = "claude-code"           # builtin | claude-code | codex
 code_edits = { new_branch = true, show_diff = true }
 
-[coaching]                       # not built yet
+[coaching]                       # speech coaching (ADR-0086): numbers only, never text or audio
 enabled = false
+retention_days = 90
+fillers = ["um", "uh", "like", "you know", "sort of"]
 
 [ui]
 web = true                       # the settings page, on 127.0.0.1 only (ADR-0072); restart required
@@ -822,7 +829,7 @@ token = "keychain:plugin.troupe.token"
 outward = "deny"                 # tighten by voice, loosen by click; untrusted content, unapproved plugins and speaker limits still apply
 ```
 
-**Profiles (ADR-0085):** named sets of settings you can switch between by voice ("Alfred, work mode", "back to normal"), for example work, home, and gaming. A profile is a `[profiles.<name>]` table of schema keys laid over the rest of the file; `profiles.active` names the one in force. A switch is judged by what it changes, setting by setting: one that only changes ordinary settings or tightens security works by voice at once; one that loosens a security-sensitive setting (leaving a stricter profile included) needs a click. Live settings apply at once and the reply names those that need a restart. Profiles can also be switched and edited on the settings page and through the local API (`profiles.*`). Switching automatically (by time, app or network) is later.
+**Profiles (ADR-0085):** named sets of settings you can switch between by voice ("Alfred, work mode", "back to normal"), for example work, home, and gaming. A profile is a `[profiles.<name>]` table of schema keys laid over the rest of the file; `profiles.active` names the one in force. A switch is judged by what it changes, setting by setting: one that only changes ordinary settings or tightens security works by voice at once; one that loosens a security-sensitive setting (leaving a stricter profile included) needs a click. Live settings apply at once and the reply names those that need a restart, judged against the values Footman started with. Profiles can also be switched and edited on the settings page and through the local API (`profiles.*`). Switching automatically (by time, app or network) is later.
 
 ## 29. Security model (draft)
 
@@ -838,7 +845,7 @@ outward = "deny"                 # tighten by voice, loosen by click; untrusted 
 
 ### Who is speaking (speaker recognition, ADR-0077)
 - **The owner enrolls by reading six short sentences** (`footman voice enroll`, the settings page's Your voice card, or setup right after the microphone check). An on-device sherpa-onnx speaker-embedding model (NeMo TitaNet-small, `titanet-small-en`) turns each reading into an embedding; only their normalized average and the count are stored (`<data>/voice/owner.json`, 0600), never audio. Enrolling again replaces it; `footman voice forget` deletes it.
-- **Each wake-word or follow-up command is scored** by cosine similarity against the owner's embedding, from the audio already cut for speech-to-text and alongside the transcription, so it adds no latency (about 16 ms of CPU per second of speech). The scored audio includes the wake word, even when it was said on its own before a pause. At or above `speaker.threshold` (0.6) it is the owner; below it, an allowed guest or unknown. Under a second of audio is **unverified** and gets a guest's rights at most (no outward, destructive or security-sensitive requests), and is never adapted from. Speech that could not be checked (the model missing or failing, an unusable profile, a check over 2 s) is **failed** and treated as unknown: recognition fails closed, and the status and settings page say why. Push-to-talk and local API text are the owner at the keyboard and are not checked.
+- **Each wake-word or follow-up command is scored** by cosine similarity against the owner's embedding, from the audio already cut for speech-to-text and alongside the transcription, so it adds no latency (about 16 ms of CPU per second of speech). The scored audio includes the wake word, even when it was said on its own before a pause; then the command of a second or more is scored alone as well and the less trusted verdict counts. At or above `speaker.threshold` (0.6) it is the owner; below it, an allowed guest or unknown. Under a second of audio is **unverified** and gets a guest's rights at most (no outward, destructive or security-sensitive requests), and is never adapted from. Speech that could not be checked (the model missing or failing, an unusable profile, a check over 2 s) is **failed** and treated as unknown: recognition fails closed, and the status and settings page say why. Push-to-talk and local API text are the owner at the keyboard and are not checked.
 - **`speaker.mode`**: `off` (default until enrolled; enrolling sets `limit`), `limit` (an unknown voice may only read: questions, time, weather, reading aloud; act, outward, destructive and security-sensitive requests, including settings changes, `run_command` and worker tasks, are refused with a short spoken line), `owner-only` (an unknown voice is ignored, without a reply). Stop, cancel, quiet and the break-glass stop work for any voice, through the rules that handle them; such a phrase that reaches the AI keeps the voice's limits. The policy is applied before the permission gate, so it covers fast-path rules and AI tools alike. Any voice not recognized as the owner's gets a fresh AI conversation, so the owner's short-term memory is not read to it, and may not clear it. A spoken answer to a pending confirmation does not count from a guest, unknown or failed voice; an unverified (short) yes counts only for read and act confirmations.
 - **An unknown voice gets asked about:** when one is refused, the owner is asked "Allow this voice as a guest?" by a click-only confirmation (notification, settings page, `footman confirm`); a voice "yes" doesn't count. See Guests.
 - **Slow adaptation** (`speaker.adapt`, on): accepted owner commands of at least 2 s scoring 0.15 above the threshold, against both the adapted profile and the enrolled centroid, update an adaptation vector, which never weighs more than 30% against the enrolled centroid (the profile stays within cosine 0.9 of what was enrolled). An adaptation never overwrites a newer enrollment or a forget.
@@ -912,6 +919,7 @@ Method groups (built, ADR-0025 and later ADRs):
 | `system.*` | `system.stop_everything`, `system.set_listening` |
 | `ui.*` | `ui.link` (ADR-0072) |
 | `voice.*` | `voice.status`, `voice.enroll.start`/`next`/`finish`/`cancel`, `voice.forget`, `voice.guests.end` (ADR-0077) |
+| `coaching.*` | `coaching.summary`, `coaching.forget` (ADR-0086) |
 
 Later: client audio (`say.audio.*`), `jobs.get`, `plugins.*` and `personas.*` (today the CLI and the settings page run the installer directly), `history.*`, `memory.*`, `system.update`.
 

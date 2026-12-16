@@ -1,0 +1,161 @@
+# The Teams plugin (ADR-0087): Teams by voice, for Teams as a desktop app or
+# in a browser. Two routes, each optional:
+#   1. Notifications: sums up the Teams notifications Footman's notification
+#      inbox kept from the desktop (ADR-0054). No account and no network;
+#      needs message announcements on (notifications.enabled).
+#   2. Microsoft Graph: chats, followed channels and Teams meetings, after a
+#      device code sign-in. Needs an app registration (client_id) and a
+#      tenant that allows it. See README.md.
+# Reading Teams from the screen (route 3) is for later.
+# Build it first:
+#   go build -o plugins/teams/bin/teams-plugin ./plugins/teams
+# Then read README.md.
+
+[plugin]
+id = "teams"
+name = "Teams"
+version = "0.1.0"
+description = "Hear your Teams notifications, chats and meetings, and open your next meeting (notifications, and Microsoft Graph if your organization allows it)"
+license = "Apache-2.0"
+footman = ">=0.1"
+
+[run]
+command = ["./bin/teams-plugin"]
+# A sign-in waits up to 15 minutes for its code to be entered; the plugin
+# must not be stopped for being idle meanwhile.
+idle_timeout = "20m"
+platforms = ["linux", "darwin", "windows"]
+
+[permissions]
+# Only Microsoft's sign-in service and Microsoft Graph. The notifications
+# route uses no network.
+network = ["graph.microsoft.com", "login.microsoftonline.com"]
+sandbox = "auto"
+# No folders: nothing is read from or written to disk outside the plugin's
+# own data folder, and nothing is written there either.
+# The Teams notifications Footman keeps (footman/notifications.list,
+# ADR-0087). Their text is untrusted.
+notifications = ["Teams"]
+# "Open my next meeting" asks the core to open the meeting's join link, only
+# on these hosts and only while join_meeting runs (footman/open_url).
+open_urls = ["teams.microsoft.com", "teams.live.com", "teams.cloud.microsoft"]
+
+# The install flow asks for these and passes each to the plugin as
+# FOOTMAN_CONFIG_<KEY> (ADR-0056). Every one is optional: with none, only the
+# notifications route is on.
+[config.client_id]
+type = "string"
+offer = true
+prompt = "For chats and meetings through Microsoft Graph: your app registration's Application (client) ID (see the README; press Enter to use only the notifications)"
+description = "The Application (client) ID of your Microsoft Entra app registration, a public client with device code sign-in. Leave it empty for the notifications route only"
+
+[config.tenant]
+type = "string"
+needs = "client_id"
+default = "organizations"
+prompt = "Your tenant: organizations for a work or school account, or your organization's domain or tenant ID"
+description = "Where to sign in: organizations (default), common, consumers, a tenant ID or a domain such as contoso.onmicrosoft.com"
+
+[config.follow]
+type = "string-list"
+needs = "client_id"
+prompt = "Teams whose channels you want to hear, as Team or Team/Channel (needs an administrator's consent; type none for none)"
+description = "Teams (or Team/Channel) whose channel messages to read. Asking for them needs ChannelMessage.Read.All, which an administrator must allow"
+
+[config.allow_sending]
+type = "bool"
+needs = "client_id"
+default = false
+prompt = "Let Footman send Teams chat messages for you? Each one is read back first (yes or no)"
+description = "Allow sending chat messages (asks for ChatMessage.Send at sign-in). Every message is read back and confirmed"
+
+# The sign-in, kept by the plugin itself: the setup step's sign-in and every
+# renewal are stored in the keychain through the core (footman/secrets.set,
+# ADR-0087). Nobody is asked for it.
+[config.refresh_token]
+type = "secret"
+description = "Kept by the plugin after you sign in to Microsoft"
+
+# The install flow runs this in the user's terminal. It explains the routes,
+# signs in with a code when client_id is set, and checks what the
+# organization allows. A tenant that blocks Microsoft Graph is not a failure:
+# the notifications route still works.
+[setup]
+command = ["./bin/teams-plugin", "setup"]
+description = "explains the routes, signs you in to Microsoft with a code if you set up Graph, and checks what your organization allows"
+
+[[tools]]
+name = "summarize_notifications"
+permission = "read"
+phrases = [
+  "summarize my teams notifications",
+  "summarise my teams notifications",
+  "summarize my teams messages",
+  "what's new on teams",
+  "what is new on teams",
+  "anything new on teams",
+]
+
+[[tools]]
+name = "list_chats"
+permission = "read"
+phrases = [
+  "any unread teams chats",
+  "do i have unread teams chats",
+  "check my teams chats",
+  "list my teams chats",
+]
+
+[[tools]]
+name = "read_chat"
+permission = "read"
+
+[[tools]]
+name = "channel_messages"
+permission = "read"
+
+[[tools]]
+name = "meetings"
+permission = "read"
+# {range} is today or tomorrow.
+phrases = [
+  "what teams meetings do i have",
+  "what teams meetings do i have {range}",
+  "what's on my teams calendar",
+  "what's on my teams calendar {range}",
+  "what is on my teams calendar {range}",
+]
+
+[[tools]]
+name = "next_meeting"
+permission = "read"
+phrases = [
+  "what's my next teams meeting",
+  "what is my next teams meeting",
+  "when is my next teams meeting",
+]
+
+# Opens a Teams link only (open_urls above); Act follows permissions.act.
+[[tools]]
+name = "join_meeting"
+permission = "act"
+phrases = [
+  "open my next meeting",
+  "open my next teams meeting",
+  "join my next meeting",
+  "join my next teams meeting",
+  "join my teams meeting",
+]
+
+# Outward: the message is read back and confirmed before it goes.
+[[tools]]
+name = "send_message"
+permission = "outward"
+
+[[tools]]
+name = "sign_in"
+permission = "act"
+phrases = [
+  "sign in to teams",
+  "sign into teams",
+]

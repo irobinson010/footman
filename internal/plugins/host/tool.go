@@ -37,6 +37,11 @@ func (t *pluginTool) Spec() plugins.ToolSpec { return t.spec }
 // Run calls the plugin, starting it if needed. Its output is always marked
 // untrusted, errors included (ADR-0015).
 func (t *pluginTool) Run(ctx context.Context, args json.RawMessage) (plugins.Result, error) {
+	// A call the gate let through at Act or above may ask the core to open
+	// a page while it runs (footman/open_url, ADR-0087).
+	if t.spec.Permission >= plugins.Act {
+		defer t.p.actCall()()
+	}
 	return t.p.callTool(ctx, t.remote, args)
 }
 

@@ -70,6 +70,8 @@ The install record notes for each program whether it was found (`path`) or downl
 
 The host side is `host.Config.EnvFor`; the daemon fills it from the config file and the keychain.
 
+*(ADR-0087: a secret nobody is asked for is one the plugin keeps itself, written with `footman/secrets.set` or handed over by the setup step through `FOOTMAN_SETUP_SECRETS`.)*
+
 ### 5. The setup step
 `[setup].command` runs in the user's terminal with stdin, stdout and stderr attached, in the plugin's folder, with the environment the host would give the plugin (`host.Environment`: `HOME` is the plugin's data folder, `FOOTMAN_PLUGIN_*`, `FOOTMAN_CONFIG_*`, and `deps/` first on `PATH`). Exit 0 is done. Any other exit stops the install with the exit code and "then run `footman plugin setup <id>`". The step should be safe to run again: setup is re-run on purpose (to link again, to change a password).
 

@@ -191,8 +191,10 @@ var rruleKeys = map[string]bool{
 
 // buildRule turns an RRULE value into a rule over wall times starting at
 // start. untilWall turns the UNTIL value (a wall time, and whether it was
-// written in UTC) into a wall time of DTSTART's zone.
-func buildRule(value string, start time.Time, untilWall func(time.Time, bool) time.Time) (*rrule.RRule, error) {
+// written in UTC) into a wall time of DTSTART's zone. When wFrom is not
+// zero, only occurrences from wFrom on are wanted, and a rule that allows it
+// is started later (see skipAhead).
+func buildRule(value string, start, wFrom time.Time, untilWall func(time.Time, bool) time.Time) (*rrule.RRule, error) {
 	value = strings.TrimPrefix(strings.TrimSpace(value), "RRULE:")
 	var parts []string
 	var until time.Time
@@ -232,11 +234,32 @@ func buildRule(value string, start time.Time, untilWall func(time.Time, bool) ti
 	if start.Year() < 1904 && opt.Freq == rrule.YEARLY && opt.Count == 0 && opt.Interval <= 1 {
 		start = time.Date(1904, start.Month(), start.Day(), start.Hour(), start.Minute(), start.Second(), 0, time.UTC)
 	}
-	opt.Dtstart = start
+	opt.Dtstart = skipAhead(opt, start, wFrom)
 	if !until.IsZero() {
 		opt.Until = until
 	}
 	return rrule.NewRRule(*opt)
+}
+
+// skipAhead moves an hourly rule's start forward by whole intervals to just
+// before wFrom, so a rule that started years ago is not stepped through
+// hour by hour to reach the asked range (it would hit maxIterations first
+// and show nothing). That gives the same occurrences from wFrom on: every
+// part of an hourly rule repeats with the interval (its BY parts are either
+// filters on the date and hour, or minutes and seconds within the hour), so
+// only COUNT, which counts from the real start, and BYSETPOS, kept out to be
+// safe, stop it. Other frequencies are left alone: a daily rule from even
+// a thousand years back is within the cap.
+func skipAhead(opt *rrule.ROption, start, wFrom time.Time) time.Time {
+	if wFrom.IsZero() || opt.Freq != rrule.HOURLY || opt.Count != 0 || len(opt.Bysetpos) != 0 {
+		return start
+	}
+	step := int64(max(opt.Interval, 1)) * 3600
+	k := (wFrom.Unix()-start.Unix())/step - 1 // stay a whole step early
+	if k <= 0 {
+		return start
+	}
+	return time.Unix(start.Unix()+k*step, int64(start.Nanosecond())).In(start.Location())
 }
 
 const (
@@ -273,6 +296,14 @@ func (d dt) key(local *time.Location) string {
 // expand returns every occurrence of evs that overlaps [from, to), sorted.
 // local is the owner's zone: all-day events and floating times are in it.
 func expand(evs []vevent, from, to time.Time, local *time.Location) []event {
+	out, _ := expandAll(evs, from, to, local)
+	return out
+}
+
+// expandAll is expand, and also counts the recurring events whose rules
+// could not be worked out in full (the step cap or the time budget), so
+// some of their occurrences may be missing.
+func expandAll(evs []vevent, from, to time.Time, local *time.Location) ([]event, int) {
 	type group struct {
 		masters   []*vevent
 		overrides []*vevent
@@ -298,6 +329,7 @@ func expand(evs []vevent, from, to time.Time, local *time.Location) []event {
 		}
 	}
 	var out []event
+	cut := 0
 	deadline := time.Now().Add(expandBudget)
 	for _, key := range order {
 		g := groups[key]
@@ -306,7 +338,11 @@ func expand(evs []vevent, from, to time.Time, local *time.Location) []event {
 			replaced[o.recurID.key(local)] = true
 		}
 		for _, m := range g.masters {
-			out = append(out, occurrences(m, replaced, from, to, local, deadline)...)
+			occ, whole := occurrences(m, replaced, from, to, local, deadline)
+			out = append(out, occ...)
+			if !whole {
+				cut++
+			}
 		}
 		for _, o := range g.overrides {
 			if o.cancelled {
@@ -322,20 +358,22 @@ func expand(evs []vevent, from, to time.Time, local *time.Location) []event {
 		out[i].Start, out[i].End = out[i].Start.In(local), out[i].End.In(local)
 	}
 	sortEvents(out)
-	return dedupe(out)
+	return dedupe(out), cut
 }
 
-// occurrences expands one master.
-func occurrences(m *vevent, replaced map[string]bool, from, to time.Time, local *time.Location, deadline time.Time) []event {
+// occurrences expands one master. whole is false when one of its rules was
+// cut short by the step cap or the time budget.
+func occurrences(m *vevent, replaced map[string]bool, from, to time.Time, local *time.Location, deadline time.Time) (_ []event, whole bool) {
+	whole = true
 	if m.cancelled {
-		return nil
+		return nil, whole
 	}
 	if len(m.rrules) == 0 && len(m.rdates) == 0 {
 		s, e := span(m, m.start, local)
 		if overlaps(s, e, from, to) && !replaced[m.start.key(local)] {
-			return []event{makeEvent(m, s, e)}
+			return []event{makeEvent(m, s, e)}, whole
 		}
-		return nil
+		return nil, whole
 	}
 	z := m.start.zone
 	if m.start.date || z == nil {
@@ -352,9 +390,10 @@ func occurrences(m *vevent, replaced map[string]bool, from, to time.Time, local 
 	walls := map[time.Time]bool{m.start.wall: true} // DTSTART is always the first
 	for _, rv := range m.rrules {
 		if time.Now().After(deadline) {
+			whole = false
 			break // out of time: DTSTART and the RDATEs still count
 		}
-		r, err := buildRule(rv, m.start.wall, func(u time.Time, utc bool) time.Time {
+		r, err := buildRule(rv, m.start.wall, wFrom, func(u time.Time, utc bool) time.Time {
 			if utc && !m.start.date {
 				return z.wall(u)
 			}
@@ -373,9 +412,10 @@ func occurrences(m *vevent, replaced map[string]bool, from, to time.Time, local 
 		}
 		next := r.Iterator()
 		n := 0
-		for w, ok := next(); ok && n < maxIterations; w, ok = next() {
+		for w, ok := next(); ok; w, ok = next() {
 			n++
-			if n%4096 == 0 && time.Now().After(deadline) {
+			if n > maxIterations || (n%4096 == 0 && time.Now().After(deadline)) {
+				whole = false
 				break
 			}
 			if w.Before(wFrom) {
@@ -419,7 +459,7 @@ func occurrences(m *vevent, replaced map[string]bool, from, to time.Time, local 
 			out = append(out, makeEvent(m, s, e))
 		}
 	}
-	return out
+	return out, whole
 }
 
 // span is the start and end instants of an occurrence of v that starts at

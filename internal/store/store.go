@@ -38,6 +38,7 @@ func Open(ctx context.Context, path string) (*Store, error) {
 		"busy_timeout(5000)",
 		"journal_mode(WAL)",
 		"synchronous(NORMAL)",
+		"secure_delete(ON)", // deleted rows (coaching forget, retention) are zeroed, not left in free pages
 		"foreign_keys(ON)",
 	} {
 		q.Add("_pragma", p)

@@ -171,7 +171,7 @@ func parseVTimezone(c *component) *vtzZone {
 			}
 			// An observance's UNTIL is in UTC; as a wall time it is close
 			// enough (within a day) for a zone that ended years ago.
-			if r, err := buildRule(rp.Value, start, func(u time.Time, _ bool) time.Time { return u }); err == nil {
+			if r, err := buildRule(rp.Value, start, time.Time{}, func(u time.Time, _ bool) time.Time { return u }); err == nil {
 				o.rule = r
 				break
 			}

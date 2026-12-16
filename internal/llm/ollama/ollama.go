@@ -59,6 +59,10 @@ type Options struct {
 	URL string
 	// Model is the default model (config ai.providers.ollama.model).
 	Model string
+	// Reasoning says how reasoning written inline in the reply is found
+	// (config ai.providers.ollama.reasoning): llmnet.ReasoningAuto (or
+	// empty), ReasoningStrip or ReasoningNone.
+	Reasoning string
 	// APIKey resolves an API key, for an Ollama behind a proxy that asks
 	// for one; nil sends none.
 	APIKey func(ctx context.Context) (string, error)
@@ -183,7 +187,7 @@ func (p *Provider) Chat(ctx context.Context, req llm.Request) (llm.Stream, error
 		}
 		resp, err := p.post(ctx, "/api/chat", body, key) //nolint:bodyclose // the stream closes it
 		if err == nil {
-			return &stream{body: resp.Body, lines: llmnet.NewLines(resp.Body), cancel: cancel, ctx: ctx, key: key, timeout: p.o.Timeout}, nil
+			return &stream{body: resp.Body, lines: llmnet.NewLines(resp.Body), cancel: cancel, ctx: ctx, key: key, timeout: p.o.Timeout, think: llmnet.NewThinkFilter(p.o.Reasoning)}, nil
 		}
 		var se *llmnet.StatusError
 		if errors.As(err, &se) {

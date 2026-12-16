@@ -432,6 +432,57 @@ func TestShortCommandAfterAWakeWordPause(t *testing.T) {
 	}
 }
 
+// The owner says "Alfred." alone, and a stranger speaks the command right
+// after it. The wake word and the command together can score as the owner
+// (here the stranger is quieter, and the fake embedder goes by the loudest
+// voice), so the command is scored alone too and the lower verdict counts.
+func TestStrangerAfterTheOwnersLoneWakeWord(t *testing.T) {
+	const quietVoice = 0.2 // someone else, quieter than Kate
+	for _, c := range []struct {
+		name    string
+		verify  bool
+		command float32
+		who     string
+		runs    bool
+	}{
+		{"stranger", false, quietVoice, "unknown", false},
+		{"stranger, second stage", true, quietVoice, "unknown", false},
+		{"owner", false, kateVoice, "owner", true},
+		{"owner, second stage", true, kateVoice, "owner", true},
+	} {
+		var tool *tfake.Tool
+		v := newVoiceRig(t, speaker.ModeLimit, func(d *core.Deps, cfg *core.Config) {
+			cfg.MinCommand = 100 * time.Millisecond
+			cfg.VerifyWake = c.verify
+			cfg.WakeWords = []string{"alfred"}
+			tool = must(tfake.New(registry.Map{"name": "send_it", "permission": "outward"}))
+			d.Tools = append(d.Tools, tool)
+		})
+		v.ai.Queue(lfake.Reply{ToolCalls: []llm.ToolCall{{ID: "c1", Name: "send_it", Args: json.RawMessage(`{}`)}}}, lfake.Reply{Text: "Sent."})
+		tool.Queue(plugins.Result{Text: "sent"})
+		// Kate's "Alfred" (600 ms), a 200 ms pause, then 1.2 s of command:
+		// long enough to be scored on its own.
+		v.speakAs(kateVoice, repeat("x", 30)+repeat(".", 10))
+		v.speakAs(c.command, repeat("x", 60)+".")
+		v.wake.Schedule(29)
+		if c.verify {
+			// The second stage first probes the wake word said alone.
+			v.stt.Answer(30*320, speech.Transcript{Text: "Alfred."})
+			v.transcript("Alfred, send it")
+		} else {
+			v.transcript("send it")
+		}
+		v.run()
+		chk, _ := v.lastCheck()
+		if chk.Speaker != c.who {
+			t.Errorf("%s: check = %+v, want %s", c.name, chk, c.who)
+		}
+		if ran := len(tool.Calls()) == 1; ran != c.runs {
+			t.Errorf("%s: ran %v, want %v", c.name, ran, c.runs)
+		}
+	}
+}
+
 // blockingEmbedder never finishes an embedding before release is closed.
 type blockingEmbedder struct{ release chan struct{} }
 

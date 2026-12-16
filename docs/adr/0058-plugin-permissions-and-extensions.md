@@ -4,7 +4,7 @@
 - Date: 2026-11-30
 - Implements: design §26 ("Protocol", "Permission mapping"); issue #132 (P-03); the per-plugin policy override of #89
 - Amends: 0053 section 6 (the Act floor and `AlwaysConfirm` for every plugin tool)
-- Amended by: 0081 (changing and removing an override, voice, the reserved `[config]` names)
+- Amended by: 0081 (changing and removing an override, voice, the reserved `[config]` names), 0087 (three more extensions)
 
 ## Context
 ADR-0053 floored every plugin tool at Act and made the gate ask on every call, because nothing vouched for a plugin's claim that a tool only reads. That made "do I have new email?" and "read my Signal messages" ask for a click each time. Since then `footman plugin install` (ADR-0056) shows the user what a plugin and each tool can do, asks y/N, and records the approval with the SHA-256 of the manifest and the program in `<data>/plugins/<id>/install.json`; the host already refuses to load an installed plugin whose files changed. That approval is the thing 0053 was waiting for.
@@ -52,6 +52,8 @@ The untrusted-content rule and the not-approved rule still apply on top, so a pe
 | `footman/job` | **not offered** | The job manager runs AI worker tasks (`start_task`), not calls to a plugin's tool, so there is nothing to promote a call into. It answers -32601 like any unknown method, and is not announced. A future decision can add it when the job manager can supervise a plugin call. |
 
 A plugin must call only what it was told: everything else gets -32601.
+
+*(ADR-0087 adds `footman/notifications.list`, `footman/open_url` and `footman/secrets.set`, each offered only to a plugin whose manifest asks for it.)*
 
 ### 6. Fast-path phrases
 `[[tools]].phrases` are registered with the router as fast-path rules (`core.ToolPhraseRules`), placed after the built-in rules. A phrase is words and `{name}` placeholders; each placeholder names an argument of the tool's schema and captures one to six words (`"tell {contact} {text}"`). The rule runs the tool with the tool's own spec and the captured arguments through the permission gate (`FastRule.Tool`), so an unapproved plugin still confirms and an Outward tool still reads back and asks. The reply is the tool's text, spoken as is, marked personal: not recorded in the action log or events, and no follow-up window.

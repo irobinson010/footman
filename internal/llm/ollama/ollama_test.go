@@ -390,6 +390,18 @@ func TestThinkingIsNotSpoken(t *testing.T) {
 	}
 }
 
+// With reasoning = strip, a reply whose opening <think> came from the chat
+// template is not spoken up to its </think>.
+func TestTemplateOpenedThinkingIsNotSpoken(t *testing.T) {
+	f := newServer(t, reply{body: `{"message":{"role":"assistant","content":"The user greets me.</th"}}
+{"message":{"role":"assistant","content":"ink>\n\nHello!"},"done":true,"done_reason":"stop"}
+`})
+	r := collect(t, ollama.New(ollama.Options{URL: f.URL, Reasoning: llmnet.ReasoningStrip}), ask("Hi"))
+	if r.Message.Text != "Hello!" {
+		t.Errorf("text = %q", r.Message.Text)
+	}
+}
+
 // A failed stream stays failed.
 func TestStreamErrorIsSticky(t *testing.T) {
 	f := newServer(t, reply{body: fixture(t, "midstream_error.ndjson")})

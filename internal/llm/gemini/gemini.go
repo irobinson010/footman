@@ -701,7 +701,8 @@ func (s *stream) finishReply() {
 	default:
 		// SAFETY, RECITATION, MALFORMED_FUNCTION_CALL and the like: there
 		// is no complete reply to act on.
-		s.err = fmt.Errorf("gemini: the reply stopped early (%s)", s.finish)
+		// The tokens were still spent, so the usage goes with the error.
+		s.err = &llm.UsageError{Err: fmt.Errorf("gemini: the reply stopped early (%s)", s.finish), Usage: s.usage}
 		return
 	}
 	if s.calls > 0 && e.Stop == llm.StopEnd {

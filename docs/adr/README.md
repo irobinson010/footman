@@ -89,3 +89,5 @@ Each significant decision is recorded here, numbered and never deleted. A change
 | [0083](0083-gemini-provider.md) | Gemini provider: REST streaming, function calling and Google Search grounding | Accepted |
 | [0084](0084-install-from-an-address-git-and-mcp-servers.md) | Installing plugins from an address or git, and running existing MCP servers | Accepted |
 | [0085](0085-profiles.md) | Profiles: named sets of settings, switched by voice, judged by what they change | Accepted |
+| [0086](0086-speech-coaching.md) | Speech coaching: numbers only, the owner's dictation only, kept for a while | Proposed |
+| [0087](0087-teams-plugin-notifications-and-graph.md) | Teams plugin: notifications and Microsoft Graph, and three small extensions | Proposed |

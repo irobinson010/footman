@@ -41,8 +41,9 @@ const ChildFlag = "--testplugin"
 type Options struct {
 	// Footman announces capabilities.experimental.footman.
 	Footman bool
-	// Log is a file that gets a line per start ("start <pid>") and per
-	// cancelled call ("cancelled <tool>").
+	// Log is a file that gets a line per start ("start <pid>"), per sleep
+	// call as it begins ("sleeping") and per cancelled call ("cancelled
+	// <tool>").
 	Log string
 	// CrashOnStart exits at once, before the handshake.
 	CrashOnStart bool
@@ -116,6 +117,7 @@ var Tools = []ToolDef{
 	{"subscribe", "Calls footman/events.subscribe with events and reports the answer.", schema(`"events":{"type":"array","items":{"type":"string"}}`), nil},
 	{"events", "Lists the footman/event notifications received so far.", schema(``), nil},
 	{"extensions", "Lists the footman extensions the core announced in initialize.", schema(``), nil},
+	{"core", "Calls the footman/* method named method with params and reports the answer.", schema(`"method":{"type":"string"},"params":{"type":"object"}`), nil},
 }
 
 func schema(props string) json.RawMessage {
@@ -355,6 +357,9 @@ func (s *server) call(req request) {
 		Title       string   `json:"title"`
 		Speak       bool     `json:"speak"`
 		Events      []string `json:"events"`
+
+		Method string          `json:"method"`
+		Params json.RawMessage `json:"params"`
 	}
 	_ = json.Unmarshal(p.Arguments, &args)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -379,6 +384,7 @@ func (s *server) call(req request) {
 	case "echo":
 		ok(text("echo: " + args.Text))
 	case "sleep":
+		s.logLine("sleeping") // the call has reached the plugin
 		select {
 		case <-time.After(time.Duration(args.MS) * time.Millisecond):
 			ok(text("slept"))
@@ -433,6 +439,8 @@ func (s *server) call(req request) {
 		ev := strings.Join(s.events, ";")
 		s.mu.Unlock()
 		ok(text(ev))
+	case "core":
+		ok(text(describe(s.toCore(args.Method, args.Params))))
 	case "extensions":
 		s.mu.Lock()
 		ex := strings.Join(s.extensions, ",")

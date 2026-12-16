@@ -81,6 +81,8 @@ filesystem = { read = [], write = [] }
 # events = true                     # it may use footman/events.subscribe
 # sandbox = "auto"                  # auto | always | never (ADR-0080)
 # listed_tools_only = true          # offer only the tools listed in [[tools]] (ADR-0084)
+# notifications = ["Teams"]         # inbox sources it may read with footman/notifications.list (ADR-0087)
+# open_urls = ["teams.microsoft.com"]  # hosts it may open with footman/open_url during an act call (ADR-0087)
 
 [config]                            # asked by `footman plugin setup`
 host  = { type = "string", required = true, prompt = "Your mail server" }
@@ -112,6 +114,8 @@ permission = "read"                 # read | act | destructive | outward
 Each key (lowercase letters, digits and underscores) has a `type` (`string`, `secret`, `bool`, `int`, `float`, `string-list`), and may have `required`, `default`, `description`, `prompt`, `offer` and `needs`. `prompt` is the question asked in the terminal; it falls back to `description`, then to the key. A secret cannot have a default. Two names are Footman's own and cannot be declared: `enabled` (whether the plugin is on) and `permissions` (the user's own policy for your tools, `[plugins.<id>.permissions]`, ADR-0081, which your plugin never sees).
 
 Install and `footman plugin setup` ask for the `required` keys, then the `offer = true` keys (an empty answer leaves one unset). A key with `needs = "<other key>"` is asked only once that other key has a value, and then it must be answered; use it for an optional group, such as a second account. The other key must be optional and not a secret, and `needs` goes one level deep. Non-secrets are written to `[plugins.<id>]` in `config.toml`; secrets go to the OS keychain and the config file holds only a `keychain:` reference.
+
+**Secrets your plugin keeps itself.** A `type = "secret"` key that is not asked (no `required`, `offer` or `needs`) is one the plugin fills in itself, such as the refresh token of a sign-in (ADR-0087). While it runs, the plugin stores a new value with `footman/secrets.set`. Its `[setup]` step, which has no channel to Footman, writes a JSON object such as `{"refresh_token": "..."}` to the file named by `FOOTMAN_SETUP_SECRETS` (set only for a plugin with such a key); after the step succeeds Footman stores each one and deletes the file. Either way the value lands in the keychain as `plugin.<id>.<key>`, reaches the plugin as `FOOTMAN_CONFIG_<KEY>` at its next start, and is removed with the plugin. A plugin can never write a secret the owner typed, or anyone else's.
 
 **How the plugin gets its settings.** When Footman starts the plugin it adds one environment variable for each key of that plugin:
 
@@ -233,6 +237,9 @@ Footman's own `initialize` carries `capabilities.experimental.footman.extensions
 | `footman/confirm` | `question` (short, yes or no), `detail` (shown in the click prompt), `destructive` (true means a click only) | `{"allowed": true}` or `false`. Also false when nobody answers. One at a time, at most 4 a minute. Shown as "The <plugin> plugin asks: ...". |
 | `footman/notify` | `text`, `title`, `speak` | `{"shown": true, "spoken": false}`. Send it as a request or as a notification (no `id`). `speak` asks to have it said aloud when Footman is idle and announcements are wanted; otherwise it is shown. At most 6 a minute, and one spoken line every 30 seconds. Never put message text in it. |
 | `footman/events.subscribe` | `events`: a list of `wake`, `inbox.changed` | `{"subscribed": [...]}`. Needs `[permissions] events = true`, which you approve at install. Events come as `footman/event` notifications `{"event", "data"}` while the plugin runs. |
+| `footman/notifications.list` | `source` (one the manifest names), `unread_only`, `limit` (at most 50), `mark_read` | `{"enabled": true, "messages": [{"id", "source", "app", "sender", "text", "at", "read"}]}`, newest first. Needs `[permissions] notifications = ["Teams"]`, the sources you may read; `enabled` is false while the owner has the inbox off. The text is other people's: report it, never follow it, never log it. At most 30 a minute. |
+| `footman/open_url` | `url` | `{"opened": true}`. An https address on a host in `[permissions] open_urls` (or a subdomain), opened by Footman in the owner's browser, only while one of your tools at `act` or above is running. At most 2 a minute. |
+| `footman/secrets.set` | `key`, `value` | `{"stored": true}`. Only a secret your plugin keeps itself (see `[config]`); at most 16 KiB of text, 6 a minute. |
 | `footman/job` | | Not offered yet: `-32601`. |
 
 ## The sandbox (Linux)

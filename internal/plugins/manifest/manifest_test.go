@@ -113,6 +113,9 @@ func TestParseErrors(t *testing.T) {
 		{"bad platform", head + "platforms = [\"plan9\"]\n", 6, "unknown platform"},
 		{"bad sandbox", head + "[permissions]\nsandbox = \"maybe\"\n", 7, "auto, always or never"},
 		{"bad host", head + "[permissions]\nnetwork = [\"a b\"]\n", 7, "not a host"},
+		{"bad source", head + "[permissions]\nnotifications = [\"*\"]\n", 7, "not a source name"},
+		{"bad open host", head + "[permissions]\nopen_urls = [\"https://teams.microsoft.com\"]\n", 7, "not a host name"},
+		{"bare open host", head + "[permissions]\nopen_urls = [\"localhost\"]\n", 7, "not a host name"},
 		{"bad config type", head + "[config]\nk = { type = \"blob\" }\n", 7, "unknown type"},
 		{"secret default", head + "[config]\nk = { type = \"secret\", default = \"x\" }\n", 7, "cannot have a default"},
 		{"default mismatch", head + "[config]\nk = { type = \"int\", default = \"x\" }\n", 7, "does not match"},
@@ -236,5 +239,33 @@ func TestCheckPath(t *testing.T) {
 		if err := CheckPath(p); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("CheckPath(%q) = %v, want %q", p, err, want)
 		}
+	}
+}
+
+// ADR-0087: the inbox sources and page hosts a plugin asks for, and the
+// secrets it keeps itself (a secret nobody is asked for).
+func TestNotificationsOpenURLsAndKeptSecrets(t *testing.T) {
+	m, err := Parse([]byte(`[plugin]
+id = "teams"
+version = "0.1.0"
+[run]
+command = ["./bin/teams-plugin"]
+[permissions]
+notifications = ["Teams", "Microsoft Teams"]
+open_urls = ["teams.microsoft.com", "teams.cloud.microsoft"]
+[config]
+client_id     = { type = "string", offer = true }
+password      = { type = "secret", required = true }
+refresh_token = { type = "secret" }
+offered       = { type = "secret", offer = true }
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(m.Permissions.Notifications, ",") != "Teams,Microsoft Teams" || len(m.Permissions.OpenURLs) != 2 {
+		t.Errorf("permissions = %+v", m.Permissions)
+	}
+	if got := m.PluginKeptKeys(); len(got) != 1 || got[0] != "refresh_token" {
+		t.Errorf("kept = %v, want only refresh_token", got)
 	}
 }

@@ -794,3 +794,32 @@ func TestSpeakNotice(t *testing.T) {
 	r.p.SetQuiet(false)
 	equal(t, "spoken", spoken(r.tts), []string{"New Signal message from Kate."})
 }
+
+// A plugin whose manifest names Teams gets only Teams messages, newest
+// first, and they count as read when it says so (ADR-0087).
+func TestInboxForAPlugin(t *testing.T) {
+	r := newNoteRig(t, nil)
+	if msgs, on := r.p.InboxFor([]string{"Teams"}, false, 10, false); on || len(msgs) != 0 {
+		t.Fatalf("inbox off: %v, %v", msgs, on)
+	}
+	r.enable(core.NotifyConfig{Announce: core.AnnounceOff})
+	r.post(brave("Sam Lee", deploy))
+	r.post(platform.IncomingNotification{App: "Slack", DesktopEntry: "slack", Summary: "Alex Kim", Body: "lunch at noon"})
+	r.post(platform.IncomingNotification{App: "teams-for-linux", DesktopEntry: "teams-for-linux", Summary: "Kate", Body: "ping"})
+	r.awaitKept(3)
+
+	msgs, on := r.p.InboxFor([]string{"Teams"}, true, 10, true)
+	if !on || len(msgs) != 2 || msgs[0].Sender != "Kate" || msgs[1].Sender != "Sam Lee" {
+		t.Fatalf("InboxFor = %+v, %v", msgs, on)
+	}
+	if again, _ := r.p.InboxFor([]string{"Teams"}, true, 10, false); len(again) != 0 {
+		t.Errorf("marked read, yet unread: %+v", again)
+	}
+	if one, _ := r.p.InboxFor([]string{"Teams"}, false, 1, false); len(one) != 1 || one[0].Sender != "Kate" {
+		t.Errorf("limit 1 = %+v", one)
+	}
+	// The Slack message is still unread for "what did I miss".
+	if got := r.ask("read my Slack messages"); !strings.Contains(got, "lunch at noon") {
+		t.Errorf("slack = %q", got)
+	}
+}

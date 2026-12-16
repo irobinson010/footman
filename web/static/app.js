@@ -951,6 +951,56 @@
     return card;
   }
 
+  // coachingCard is the Speech coaching card (ADR-0086): the last week's
+  // dictation numbers with one tip, and a button that deletes them all.
+  // Coaching is switched on with its settings below (coaching.*).
+  async function coachingCard() {
+    const card = h('div', { class: 'card', id: 'coaching' });
+    const msg = h('p', { class: 'status-line', role: 'status' });
+    const say = (text, kind) => { msg.className = 'status-line ' + (kind || ''); msg.textContent = text; };
+    async function draw(note, kind) {
+      let data;
+      try { data = await api('GET', '/api/coaching'); } catch (e) {
+        fill(card, h('h3', null, 'Speech coaching'), h('p', { class: 'muted' }, 'Coaching is not available: ' + e.message));
+        return;
+      }
+      const s = data.summary;
+      const lines = [];
+      if (s.dictations === 0 && s.exercises === 0) {
+        lines.push(h('p', { class: 'muted' }, data.enabled ? 'Nothing measured in the last ' + data.days + ' days yet.' : 'Nothing measured in the last ' + data.days + ' days.'));
+      } else {
+        const row = (k, v) => h('tr', null, h('th', null, k), h('td', null, v));
+        const rows = [
+          row('Dictations', String(s.dictations) + (s.exercises ? ' (and ' + s.exercises + (s.exercises === 1 ? ' exercise)' : ' exercises)') : '')),
+          row('Words', String(s.words) + ' in ' + (s.speaking_seconds < 60 ? Math.round(s.speaking_seconds) + 's' : fmtDuration(s.speaking_seconds)) + ' of speech'),
+          row('Pace', Math.round(s.wpm) + ' words a minute'),
+          row('Fillers', s.fillers + ' (' + s.fillers_per_100_words + ' per 100 words)' + (s.top_filler ? ', mostly “' + s.top_filler + '”' : '')),
+          row('Corrections', String(s.corrections)),
+          s.timed ? row('Long pauses', s.long_pauses + ' in ' + s.timed + (s.timed === 1 ? ' dictation' : ' dictations') + ' that could be timed') : null,
+          row('Sentence length', s.sentence_words + ' words on average'),
+        ];
+        lines.push(h('table', null, h('tbody', null, rows)), h('p', null, h('b', null, 'Tip: '), s.tip));
+      }
+      const forget = h('button', { type: 'button', class: 'danger' }, 'Delete coaching stats');
+      forget.addEventListener('click', async () => {
+        if (!await confirmDialog({ title: 'Delete your coaching stats?', body: [h('p', null, 'Footman deletes every number it kept on your dictation. Coaching stays ' + (data.enabled ? 'on and starts again from nothing.' : 'off.'))], okLabel: 'Delete', danger: true })) return;
+        try {
+          const r = await api('POST', '/api/coaching/forget');
+          await draw(r.deleted ? 'Deleted the stats of ' + r.deleted + (r.deleted === 1 ? ' dictation.' : ' dictations.') : 'There were no stats to delete.', 'good');
+        } catch (e) { say(e.message, 'bad'); }
+      });
+      fill(card, h('h3', null, 'Speech coaching'),
+        h('p', null, data.enabled ? badge('on', 'good') : badge('off'), ' ',
+          'Footman can keep numbers on how you dictate: words, pace, filler words, corrections, long pauses and sentence length. Never the text and never the audio. Ask "Alfred, how was my dictation this week" or "give me a dictation exercise".'),
+        h('p', { class: 'small muted' }, (data.enabled ? '' : 'Switch it on with coaching.enabled below; what was measured before is kept until it ages out or you delete it. ') + 'Stats are kept ' + data.retention_days + ' days (coaching.retention_days). When Footman knows your voice, only your dictation counts.'),
+        h('p', { class: 'small muted' }, 'Last ' + data.days + ' days:'), lines,
+        h('div', { class: 'row' }, forget), msg);
+      if (note) say(note, kind);
+    }
+    await draw();
+    return card;
+  }
+
   async function settingsPage(root) {
     const data = await api('GET', '/api/settings');
     noteRestart(data.restart_needed);
@@ -1003,7 +1053,7 @@
     });
     fill(root, h('h2', null, 'Settings'),
       h('p', { class: 'muted' }, 'Every setting Footman has, from its own list. Changes are written to config.toml with your comments kept. Settings marked "restart needed" apply after a restart; the rest apply at once. Settings marked "sensitive" ask you to confirm.'),
-      await profilesCard(data.settings), h('div', { class: 'card' }, search), sections);
+      await coachingCard(), await profilesCard(data.settings), h('div', { class: 'card' }, search), sections);
   }
 
   // ---------- Action log ----------
