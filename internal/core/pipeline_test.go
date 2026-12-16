@@ -502,6 +502,27 @@ func TestLongTaskBecomesJob(t *testing.T) {
 	}
 }
 
+// unavailableWorker is a worker whose program is not installed.
+type unavailableWorker struct{}
+
+func (unavailableWorker) Start(context.Context, jobs.Task) (jobs.Job, error) {
+	return nil, &jobs.UnavailableError{Reason: "Claude Code isn't installed on this computer"}
+}
+
+// When the worker cannot run at all, start_task says so in plain words
+// instead of failing (#231).
+func TestLongTaskWorkerUnavailable(t *testing.T) {
+	r := newRig(t, func(d *core.Deps, _ *core.Config) { d.Worker = unavailableWorker{} })
+	r.ai.Queue(lfake.Reply{ToolCalls: []llm.ToolCall{{
+		ID: "c1", Name: core.StartTaskTool, Args: json.RawMessage(`{"prompt":"refactor the parser"}`),
+	}}})
+
+	r.submit(core.TriggerWake, "Footman, refactor the parser")
+
+	equal(t, "spoken", spoken(r.tts), []string{"Sorry, background work isn't available because Claude Code isn't installed on this computer."})
+	equal(t, "jobs", r.p.Jobs(), []string{})
+}
+
 // startHeldJob starts a job that runs until cancelled.
 func (r *rig) startHeldJob() *jfake.Job {
 	r.t.Helper()

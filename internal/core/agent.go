@@ -324,6 +324,10 @@ func (p *Pipeline) startTask(turn uint64, call llm.ToolCall, untrusted bool) (st
 		ev.Result, ev.IsError = err.Error(), true
 	}
 	bus.Publish(p.d.Bus, ToolCalled, ev)
+	if ue := (*jobs.UnavailableError)(nil); errors.As(err, &ue) {
+		// Say why in plain words rather than as a failure (#231).
+		return "Sorry, background work isn't available because " + ue.Reason + ".", nil
+	}
 	if err != nil {
 		return "", fmt.Errorf("start job: %w", err)
 	}

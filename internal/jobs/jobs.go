@@ -2,6 +2,7 @@ package jobs
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -61,6 +62,9 @@ type Update struct {
 	Message string
 	// At is when the update happened.
 	At time.Time
+	// Diff is the change a code-edit job made, on its final update only,
+	// so the user sees it without asking (design §19).
+	Diff string
 }
 
 // Result is what a finished job produced.
@@ -102,3 +106,19 @@ type Worker interface {
 // Workers holds the workers, keyed by the name used in config
 // (`[jobs] worker = "claude-code"`).
 var Workers = registry.New[Worker]("worker")
+
+// ErrUnavailable is matched (with errors.Is) by an UnavailableError.
+var ErrUnavailable = errors.New("background work is not available")
+
+// UnavailableError is returned by Worker.Start when the worker cannot run
+// anything at all on this computer, for example because the program it drives
+// is not installed. Reason says why in plain words, to be spoken.
+type UnavailableError struct {
+	// Reason completes "Background work isn't available because …".
+	Reason string
+}
+
+func (e *UnavailableError) Error() string { return "background work is not available: " + e.Reason }
+
+// Is makes errors.Is(err, ErrUnavailable) true.
+func (e *UnavailableError) Is(target error) bool { return target == ErrUnavailable }

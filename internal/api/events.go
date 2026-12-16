@@ -170,6 +170,7 @@ type (
 		Status  string    `json:"status"`
 		Message string    `json:"message"`
 		At      time.Time `json:"at"`
+		Diff    string    `json:"diff,omitempty"`
 	}
 )
 
@@ -243,7 +244,7 @@ func eventData(data any) any {
 		}
 		return c
 	case core.JobEvent:
-		return jobData{ID: d.ID, Prompt: d.Prompt, Status: d.Update.Status.String(), Message: d.Update.Message, At: d.Update.At}
+		return jobData{ID: d.ID, Prompt: d.Prompt, Status: d.Update.Status.String(), Message: d.Update.Message, At: d.Update.At, Diff: d.Update.Diff}
 	}
 	return data
 }

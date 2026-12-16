@@ -28,6 +28,7 @@ import (
 	"github.com/irobinson010/footman/internal/inbox"
 	"github.com/irobinson010/footman/internal/install"
 	"github.com/irobinson010/footman/internal/jobs"
+	"github.com/irobinson010/footman/internal/jobs/claudecode"
 	"github.com/irobinson010/footman/internal/llm"
 	"github.com/irobinson010/footman/internal/llm/claude"
 	"github.com/irobinson010/footman/internal/llm/gemini"
@@ -778,6 +779,14 @@ func wire(cfg *config.Config, o daemonOptions, wakeWords []string, logf func(str
 	}
 	if d.Worker, impl["worker"], err = pick(jobs.Workers, name(cfg.String("jobs.worker")), nil, devFakes); err != nil {
 		return d, nil, rl, nil, err
+	}
+	if cfg.String("jobs.worker") == claudecode.Name && (!devFakes || impl["worker"] != fakeName) {
+		d.Worker, impl["worker"] = newClaudeCodeWorker(cfg, o.liveConfig, o.dataDir), claudecode.Name
+	}
+	if d.Worker != nil {
+		// At most jobs.max_concurrent jobs run at once; the rest queue
+		// (design §19).
+		d.Worker = jobs.Limit(d.Worker, func() int { return int(liveCfg(cfg, o.liveConfig)().Int("jobs.max_concurrent")) })
 	}
 
 	// The pipeline cannot run without a platform and speech-to-text.

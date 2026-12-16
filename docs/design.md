@@ -27,7 +27,7 @@ Each user picks a **persona**, which sets the wake word, voice, personality, and
 | Language | **Go** for the product. Python only in the offline voice-training kit and the optional plugin helper (`sdk/python`). |
 | OS | **Linux first** (Wayland/KDE; X11 where needed). Windows and macOS later, through the platform interface. |
 | AI providers | **Claude** (primary, through Anthropic's Go SDK), **Gemini** (plain HTTP, ADR-0083), **Ollama** and the **OpenAI-compatible** services `openai`, `openrouter`, `lmstudio`, `llamacpp`, `vllm` (plain HTTP, ADR-0082). |
-| Worker agents | Built-in tool loop, **Claude Code** (`claude -p`), **Codex** (`codex exec`). Not built yet: no worker is registered, so the AI is not offered `start_task`. |
+| Worker agents | Built-in tool loop, **Claude Code** (`claude -p`), **Codex** (`codex exec`). Built: Claude Code (ADR-0089); the built-in loop and Codex are not built yet. |
 | Speech | `sherpa-onnx` (cgo) for speech detection, wake word, speech-to-text (Parakeet), text-to-speech (Kokoro, Piper) and the speaker check (ADR-0077); `whisper.cpp` (cgo) for speech-to-text on GPUs and in other languages; cloud engines later. Chosen per engine in config, or by hardware (ADR-0024, ADR-0027). |
 | Speech placement | **Inside the service** for now, behind interfaces, so engines can move into their own process later. |
 | Plugins | Separate processes, in a bubblewrap sandbox on Linux (ADR-0080). Plain MCP servers and Footman plugins (which announce the `footman` extensions in the handshake, §26) adapt to one `Tool` interface. Helpers for authors in Go (`sdk/go`) and Python (`sdk/python`). |
@@ -54,7 +54,7 @@ footman (single binary)
 │   ├─ plugin host (mcp | footman adapters)
 │   ├─ speech registry   (vad · wake · stt · tts)
 │   ├─ llm providers     (claude · gemini · ollama · openai-compatible)
-│   ├─ worker registry   (builtin · claude-code · codex; not built yet)
+│   ├─ worker registry   (claude-code built · builtin · codex not built yet)
 │   ├─ speaker check     (owner's voice profile, ADR-0077)
 │   ├─ platform          (linux now; windows / darwin later)
 │   └─ local API         (Unix socket for the CLI; the settings page over HTTP on 127.0.0.1; WebSocket and phone later)
@@ -91,7 +91,7 @@ How the walking skeleton (S0-05, `internal/bus`, `internal/core`, `internal/dict
 - **Commands and the clipboard (ADR-0076).** `copy_to_clipboard` (Act) puts text on the clipboard. "What's my public IP" is a fast-path rule: one HTTPS GET to `net.public_ip_url` (5 s), answered only if the reply is a bare IP address, copied too when the owner says "copy" or "clipboard"; "what's my local IP" reads the interfaces. `run_command` is offered only when `commands.shell` is `ask` or `allowlist` (default `off`, never switched on by voice). Commands run without a shell (argv; `shell` only for pipelines), with no stdin, in the home folder, with Footman's secrets removed from the environment, a timeout, and their process group killed on timeout or the break-glass stop. Output (16 KB, tail kept) is untrusted. The confirmation shows the exact command line; a spoken yes may approve only a short read-only command in an untainted turn; the never-auto-run list, shell lines and any command after untrusted content need a click. The action log records the command line and exit status, never the output.
 - **Who is speaking (ADR-0077).** With the owner's voice enrolled and `speaker.mode` not off, each wake-word and follow-up turn's audio is embedded (`speech.SpeakerEmbedder`, sherpa-onnx TitaNet-small, loaded on first use) in a goroutine started with the transcription, and scored against the owner's profile. An unknown voice in `owner-only` mode is dropped before its transcript is published; otherwise the voice rides in the turn's context and `Pipeline.decide` applies the speaker policy before the permission gate. `pipeline.speaker` reports who, the score and the action for each checked turn; the journal logs one line. Enrollment taps the VAD's segments (`Pipeline.TapSegments`), so it uses the same microphone path with no wake word and no transcription.
 - **Break-glass first.** The stop phrase is checked right after transcription and before routing, even while another utterance is being handled. Every other utterance is refused as busy until the pipeline is idle again.
-- **Long tasks.** The AI hands a long task to the worker by calling a built-in `start_task` tool. Footman replies at once, the pipeline goes back to idle, and the job reports progress on the bus. `start_task` is offered only when a worker is configured, and no real worker is built yet (§19).
+- **Long tasks.** The AI hands a long task to the worker by calling a built-in `start_task` tool. Footman replies at once, the pipeline goes back to idle, and the job reports progress on the bus. `start_task` is offered only when a worker is configured; if the worker's program is missing, it says so in plain words (§19).
 - **Permission gate.** Every tool call, fast path or AI, goes through the speaker policy and then the gate (`permissions.Gate`), which reads the policy from config and asks for a click or a spoken yes as §29 says (ADR-0038, ADR-0039). Without a gate (tests), read and act tools run and destructive and outward ones are refused, with the refusal shown to the AI.
 
 ## 6. Core interfaces
@@ -245,7 +245,7 @@ Non-interactive flags: `--purge` (everything, secrets included, no questions), `
 ## 12. Containers and sandboxing
 
 - **The core runs natively, not in a container.** It needs the desktop session, mic, GPU, keychain, home folder, and the ability to launch apps. A container would have to be opened to all of these, which defeats the point, and on Windows and macOS Docker runs in a VM with no desktop access at all.
-- **Sandboxing** for risky work: plugins run under `bubblewrap` on Linux with access to only what their manifest asks for (`plugin_host.sandbox`, the manifest's `sandbox = "auto" | "always" | "never"`; built, ADR-0080, §26). Worker jobs are not sandboxed yet.
+- **Sandboxing** for risky work: plugins run under `bubblewrap` on Linux with access to only what their manifest asks for (`plugin_host.sandbox`, the manifest's `sandbox = "auto" | "always" | "never"`; built, ADR-0080, §26). Worker jobs are not sandboxed yet; they run in a git worktree with Claude Code's own permissions restricted (ADR-0089).
 - Containers are fine for **remote components** (for example Ollama on another host) and for **reproducible builds**.
 
 ## 13. Remote and mobile access (later phase)
@@ -314,7 +314,7 @@ Diagrams go in `docs/diagrams/`, with PDF exports committed (tool *TBD*).
 
 - Up to **2 simultaneous jobs** by default (configurable); more are queued.
 - **Code-edit jobs** run on a new branch or worktree and show the diff before finishing (on by default, configurable).
-- **Not built yet:** the workers and the job manager's limits and queue. The `jobs.*` keys exist, but no worker is registered, so the AI is not offered `start_task`.
+- **Built: the Claude Code worker and the queue (ADR-0089).** `claude -p` runs with restricted permissions (no shell, no network tools, no MCP servers or hooks) in a fresh git worktree of the project, on a new branch; the diff goes on the job's final update and nothing is committed, merged or pushed. At most `jobs.max_concurrent` jobs run, the rest wait in order. Without the `claude` program, `start_task` says background work isn't available. **Not built yet:** the `builtin` and `codex` workers, keeping jobs across a restart, and approving a merge by click.
 - **Plugin trust:** when a plugin is installed, Footman shows the permissions it requests and asks for approval (in the terminal, or on the settings page for plugins that come with Footman). Plugins run in the sandbox by default where it works (ADR-0080).
 - **Plugin host (ADR-0053, ADR-0056, ADR-0058, ADR-0080, ADR-0084).** Built: the host core of §26 (manifest, MCP over stdio, lazy start, idle stop, crash backoff), `footman plugin install | setup | enable | disable | remove | list` (from a name, a folder, an https archive, a git commit or an existing MCP server), approval that sets how tools are confirmed, the bubblewrap sandbox and per-plugin policy overrides (ADR-0081). Plugins under development load from `plugin_host.dev_dir` and `plugin_host.dev_enabled`, and every call of their tools asks unless they also have a matching install approval.
 
@@ -356,7 +356,7 @@ footman/
 │  ├─ core/                  pipeline state machine, router (simple → smart tiers)
 │  ├─ bus/                   event bus
 │  ├─ dictation/             filler cleanup, mid-dictation commands, insertion
-│  ├─ jobs/                  Worker and Job interfaces · fake/ (workers builtin, claudecode, codex not built yet)
+│  ├─ jobs/                  Worker and Job interfaces · claudecode/ · fake/ (workers builtin, codex not built yet)
 │  ├─ permissions/           permission gate, confirmations, action log
 │  ├─ persona/               pack loading, address forms, clip cache
 │  ├─ config/                TOML schema, load/validate/watch, voice-settable keys
@@ -434,7 +434,7 @@ Each phase has **exit criteria**, so it's clear when it's done.
 - The tool loop and job manager, with Claude Code and Codex workers.
 - The plugin host (footman and MCP protocols), built-in plugins (disk report, web search), memory, cost guardrails, and the web UI.
 - *Exit:* a background code edit (on a new branch, with a diff shown) runs while the user keeps typing; an MCP server and a footman-protocol plugin both work.
-- *Status:* built: the tool loop, the plugin host with both protocols, install, approval and the sandbox, the first plugins (§26), the Go and Python SDKs and the settings page. Not built: the workers and job manager, memory and cost guardrails.
+- *Status:* built: the tool loop, the plugin host with both protocols, install, approval and the sandbox, the first plugins (§26), the Go and Python SDKs, the settings page, and the Claude Code worker and job queue (ADR-0089). Not built: the builtin and Codex workers, job persistence, memory and cost guardrails.
 
 **Phase 4: Providers and smarts**
 - OpenAI, Gemini, and Ollama providers; offline and local-first modes; the context-sharing policies.
@@ -800,7 +800,7 @@ threshold = 0.6                  # cosine similarity to count as the owner (0.2 
 guest_minutes = 60               # how long a guest allowed by click stays allowed (in memory only)
 adapt = true                     # slowly fold confident owner commands into the profile
 
-[jobs]                           # workers not built yet (§19)
+[jobs]                           # claude-code built (ADR-0089); builtin and codex not yet (§19)
 max_concurrent = 2
 worker = "claude-code"           # builtin | claude-code | codex
 code_edits = { new_branch = true, show_diff = true }
