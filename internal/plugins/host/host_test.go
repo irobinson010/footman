@@ -541,7 +541,12 @@ func TestCallerCancellation(t *testing.T) {
 		_, err := tool(t, h, "fx__sleep").Run(ctx, json.RawMessage(`{"ms":30000}`))
 		done <- err
 	}()
-	time.Sleep(100 * time.Millisecond)
+	// Cancel only once the call has reached the plugin: on a slow runner
+	// starting the plugin can take longer than any fixed wait.
+	eventually(t, "the call to reach the plugin", func() bool {
+		b, _ := os.ReadFile(log)
+		return strings.Contains(string(b), "sleeping")
+	})
 	cancel()
 	select {
 	case err := <-done:

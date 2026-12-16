@@ -41,8 +41,9 @@ const ChildFlag = "--testplugin"
 type Options struct {
 	// Footman announces capabilities.experimental.footman.
 	Footman bool
-	// Log is a file that gets a line per start ("start <pid>") and per
-	// cancelled call ("cancelled <tool>").
+	// Log is a file that gets a line per start ("start <pid>"), per sleep
+	// call as it begins ("sleeping") and per cancelled call ("cancelled
+	// <tool>").
 	Log string
 	// CrashOnStart exits at once, before the handshake.
 	CrashOnStart bool
@@ -383,6 +384,7 @@ func (s *server) call(req request) {
 	case "echo":
 		ok(text("echo: " + args.Text))
 	case "sleep":
+		s.logLine("sleeping") // the call has reached the plugin
 		select {
 		case <-time.After(time.Duration(args.MS) * time.Millisecond):
 			ok(text("slept"))
