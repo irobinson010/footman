@@ -126,6 +126,16 @@ type (
 		FirstTokenMS float64 `json:"first_token_ms,omitempty"`
 		FirstAudioMS float64 `json:"first_audio_ms,omitempty"`
 	}
+	acknowledgedData struct {
+		Turn      uint64  `json:"turn"`
+		LatencyMS float64 `json:"latency_ms,omitempty"`
+		LeadMS    float64 `json:"lead_ms"`
+		ClipMS    float64 `json:"clip_ms"`
+	}
+	speechData struct {
+		Turn    uint64  `json:"turn"`
+		AfterMS float64 `json:"after_ms"`
+	}
 	micData struct {
 		Mic string `json:"mic"`
 	}
@@ -223,6 +233,10 @@ func eventData(data any) any {
 	case core.TurnTiming:
 		return timingData{Turn: d.Turn, Trigger: d.Trigger.String(), WakeToEndMS: ms(d.WakeToEnd), STTMS: ms(d.Transcribe),
 			AckMS: ms(d.Ack), FirstTokenMS: ms(d.FirstToken), FirstAudioMS: ms(d.FirstAudio)}
+	case core.Acknowledgement:
+		return acknowledgedData{Turn: d.Turn, LatencyMS: ms(d.Latency), LeadMS: ms(d.Lead), ClipMS: ms(d.Clip)}
+	case core.SpeechStart:
+		return speechData{Turn: d.Turn, AfterMS: ms(d.After)}
 	case platform.TrayStatus:
 		return micData{Mic: micName(d)}
 	case core.SpeakerCheck:

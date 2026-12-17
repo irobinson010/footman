@@ -50,7 +50,7 @@ If Footman says Google refused the password, the usual causes are: 2-Step Verifi
 
 If you use your own domain (such as `sam@example.org`) hosted by Google, Microsoft or Fastmail, Footman recognises that from the domain and uses the provider's settings.
 
-If Footman cannot work out the servers (it says so), ask your provider for the "IMAP" and "SMTP" server names, then set them as `imap_host` and `smtp_host` in the plugin's section of the config file (`[plugins.email]` in `config.toml`; they are not asked for). The usual ports are 993 for IMAP and 587 or 465 for SMTP; leave the ports out unless your provider says otherwise.
+If Footman cannot work out the servers (it says so), ask your provider for the "IMAP" and "SMTP" server names, then set them as `imap_host` and `smtp_host` in the plugin's section of the config file (`[plugins.email]` in `config.toml`; they can also be given when you run `footman plugin setup email`, or on the settings page). The usual ports are 993 for IMAP and 587 or 465 for SMTP; leave the ports out unless your provider says otherwise.
 
 ### Settings
 
@@ -60,10 +60,10 @@ You normally set only the first two.
 |---|---|
 | `address` | Your email address. |
 | `password` | The app password or mailbox password. Kept as a secret. |
-| `display_name` | The name people see on mail you send (optional; not asked for, set it in the config file). |
-| `username` | Only if your login name is not your address (optional; config file only). |
-| `imap_host`, `imap_port` | The incoming server, if it cannot be found (optional; config file only). |
-| `smtp_host`, `smtp_port` | The outgoing server, if it cannot be found (optional; config file only). |
+| `display_name` | The name people see on mail you send (optional; not asked, set it in the config file). |
+| `username` | Only if your login name is not your address (optional). |
+| `imap_host`, `imap_port` | The incoming server, if it cannot be found (optional). |
+| `smtp_host`, `smtp_port` | The outgoing server, if it cannot be found (optional). |
 | `account1_name` | A short name for this first account, such as `personal`. Optional; it is called `main` if you leave it out. |
 | `account2_name`, `account2_address`, `account2_password` | A second mailbox: its short name (such as `work`), its address and its password (kept as a secret like the first). |
 | `account3_*`, `account4_*` | The same for a third and a fourth mailbox. |

@@ -25,7 +25,7 @@ ADR-0038 added the permission gate, which asks a `permissions.Confirmer` before 
 **Settings by voice.** `core.Settings.Set` parses and validates the value first (an invalid value is refused before anything is asked), then asks `config.VoiceChange(path, old, new)`:
 - Allowed: applied at once, published on `settings.changed` with how `voice`.
 - Needs a click: a click-only broker request (`Kind` `setting`, `Detail` `key: old → new`). The spoken reply says why and how to confirm ("click Allow on the notification, or run footman confirm allow 2"; the persona's `confirm` line replaces it when #84 wires personas). Nothing changes until Allow; the change is then applied exactly as asked (the same parsed value through the same `Store.Set` validation as `config.set`), published on `settings.changed` with how `click` and actor `owner`, and the outcome is shown as a notification. Deny or timeout changes nothing.
-- Never: secrets are not set by voice at all, not even with a click; speaking one would already leak it. The reply points to `footman config set`.
+- Never: secrets are not set by voice at all, not even with a click; speaking one would already leak it. The reply points to `footman setup`, which stores a secret in the keychain.
 - With no broker (tests, or a build without it) a loosening is refused with nothing to click.
 
 The daemon now wires settings by voice (the `settings` fast-path rule and the `get_setting`, `set_setting`, `list_settings` AI tools), which earlier work had built but not wired.

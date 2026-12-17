@@ -59,8 +59,9 @@ command = ["./bin/signal-plugin", "setup"]
 description = "links this computer to your phone as a linked device, with a QR code you scan"
 
 # Reading is Read. Sending is Outward: the core asks "Send to <name>: <text>?"
-# and a spoken yes is enough. Until plugin approval can lower them, the host
-# raises every plugin tool to at least Act and always confirms (ADR-0053).
+# and a spoken yes is enough. A plugin that is not installed and approved (one
+# loaded from plugin_host.dev_dir) is raised to at least Act and always
+# confirms; once approved, its read tools run without asking (ADR-0058).
 [[tools]]
 name = "list_contacts"
 permission = "read"

@@ -174,7 +174,7 @@ func TestProfilesOnTheSettingsPage(t *testing.T) {
 	if c := r.loaded(t); c.String("permissions.act") != "auto" {
 		t.Errorf("permissions.act = %s", c.String("permissions.act"))
 	}
-	if st, _ := b.post("/api/profiles/work/remove", nil); st != http.StatusBadRequest {
+	if st, _ := b.post("/api/profiles/work/remove", nil); st != http.StatusNotFound {
 		t.Errorf("removing a missing profile: %d", st)
 	}
 	// The form does not offer profiles.active, which skips the check.

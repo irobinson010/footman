@@ -59,7 +59,7 @@ func Describe(man *manifest.Manifest, goos, goarch string) []string {
 		}
 	}
 	if man.Permissions.Desktop {
-		add("  - It can type for you, and read your windows and clipboard.")
+		add("  - It asks for desktop access (typing for you, reading your windows and clipboard). Footman does not grant that yet, so this has no effect.")
 	}
 	if man.Permissions.Events {
 		add("  - It can listen to what Footman is doing.")
@@ -113,7 +113,7 @@ func Describe(man *manifest.Manifest, goos, goarch string) []string {
 			add("      %s: %s", t.Name, lvl)
 		}
 	}
-	add("  - Footman asks you before every use of its tools.")
+	add("  - Tools that only look run without asking. Footman asks before the others, as it does for its own tools, and always reads a message back before sending it.")
 	return l
 }
 

@@ -150,6 +150,10 @@ type server struct {
 
 	mu      sync.Mutex
 	running map[string]context.CancelFunc // request id -> cancel
+	// early holds cancellations that arrived before their request was
+	// registered (the request is handled on its own goroutine, so a
+	// notification can overtake it); the request is cancelled on arrival.
+	early map[string]bool
 }
 
 // Serve answers MCP requests on in and out until in closes.
@@ -157,7 +161,7 @@ func Serve(in io.Reader, out, errw io.Writer, o Options) {
 	if o.CrashOnStart {
 		os.Exit(3)
 	}
-	s := &server{o: o, out: out, running: map[string]context.CancelFunc{}, waiting: map[string]chan request{}}
+	s := &server{o: o, out: out, running: map[string]context.CancelFunc{}, early: map[string]bool{}, waiting: map[string]chan request{}}
 	s.logLine(fmt.Sprintf("start %d", os.Getpid()))
 	for i := range o.StderrLines {
 		_, _ = fmt.Fprintf(errw, "fixture says line %d\n", i+1)
@@ -188,12 +192,20 @@ func (s *server) logLine(l string) {
 	if s.o.Log == "" {
 		return
 	}
-	f, err := os.OpenFile(s.o.Log, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
-	if err != nil {
-		return
+	// Retry: a transient open failure (descriptor pressure on a loaded
+	// runner) must not lose a line a test is waiting for.
+	for i := 0; i < 50; i++ {
+		f, err := os.OpenFile(s.o.Log, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+		if err != nil {
+			time.Sleep(20 * time.Millisecond)
+			continue
+		}
+		_, werr := fmt.Fprintln(f, l)
+		cerr := f.Close()
+		if werr == nil && cerr == nil {
+			return
+		}
 	}
-	defer func() { _ = f.Close() }()
-	_, _ = fmt.Fprintln(f, l)
 }
 
 func (s *server) send(v any) {
@@ -300,6 +312,9 @@ func (s *server) handle(req request) {
 		_ = json.Unmarshal(req.Params, &p)
 		s.mu.Lock()
 		cancel := s.running[string(p.RequestID)]
+		if cancel == nil {
+			s.early[string(p.RequestID)] = true
+		}
 		s.mu.Unlock()
 		if cancel != nil {
 			cancel()
@@ -366,6 +381,10 @@ func (s *server) call(req request) {
 	key := string(req.ID)
 	s.mu.Lock()
 	s.running[key] = cancel
+	if s.early[key] {
+		delete(s.early, key)
+		cancel()
+	}
 	s.mu.Unlock()
 	defer func() {
 		cancel()
