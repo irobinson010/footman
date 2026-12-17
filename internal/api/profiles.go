@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/irobinson010/footman/internal/config"
 	"github.com/irobinson010/footman/internal/core"
@@ -62,6 +63,10 @@ type ProfileSwitchResult struct {
 }
 
 func (m *methods) profilesList(ctx context.Context, c *Conn, params json.RawMessage) (any, error) {
+	var none struct{}
+	if err := DecodeParams(params, &none); err != nil {
+		return nil, err
+	}
 	return m.profilesOf(m.d.Config.Current()), nil
 }
 
@@ -98,6 +103,9 @@ func (m *methods) profilesDelete(ctx context.Context, c *Conn, params json.RawMe
 		return nil, err
 	}
 	old := m.d.Config.Current()
+	if !slices.Contains(old.Profiles(), p.Name) {
+		return nil, Errorf(CodeNotFound, "there is no profile called %q", p.Name)
+	}
 	cfg, err := m.d.Config.edit(func(path string) error { return config.RemoveProfileFile(path, p.Name) })
 	if err != nil {
 		return nil, profileError(err)

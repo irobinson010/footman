@@ -147,7 +147,7 @@ Installing copies the folder, so a change means installing again. To run a plugi
 
 ```toml
 [plugin_host]
-dev_dir = "/home/kate/src/footman-plugins"   # an absolute path (~ is not expanded); holds mail/footman.toml
+dev_dir = "/home/kate/src/footman-plugins"   # a leading ~ is your home folder; holds mail/footman.toml
 dev_enabled = ["mail"]
 ```
 

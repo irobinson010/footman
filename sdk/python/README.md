@@ -68,7 +68,7 @@ def test_manifest():
 
 It lists, in plain sentences, a tool missing from the manifest, a level that differs and a manifest tool the code does not register.
 
-Phrases that run a tool without the AI go in the manifest (`phrases = [...]` in `[[tools]]`, see the plugin guide). `tool()` also takes `phrases=`, but nothing reads it: it is not sent to the core and `check_manifest` does not compare it.
+Phrases that run a tool without the AI go in the manifest (`phrases = [...]` in `[[tools]]`, see the plugin guide). `tool()` does not take phrases: the core reads them only from the manifest.
 
 ## Settings
 
