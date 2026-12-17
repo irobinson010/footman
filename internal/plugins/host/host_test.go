@@ -556,10 +556,18 @@ func TestCallerCancellation(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("the call did not return after cancel")
 	}
-	eventually(t, "the cancellation to reach the plugin", func() bool {
+	// Fail with the plugin's log, so a miss shows what the plugin saw.
+	deadline := time.Now().Add(10 * time.Second)
+	for {
 		b, _ := os.ReadFile(log)
-		return strings.Contains(string(b), "cancelled sleep")
-	})
+		if strings.Contains(string(b), "cancelled sleep") {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for the cancellation to reach the plugin; plugin log:\n%s", b)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 }
 
 func TestHandshakeFailures(t *testing.T) {

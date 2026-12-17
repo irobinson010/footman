@@ -44,7 +44,7 @@ func TestNewHTTPProvider(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := newHTTPProvider("openai", cfg, func() *config.Config { return live }, plat, t.Logf)
+	p := newHTTPProvider("openai", cfg, func() *config.Config { return live }, plat, t.Logf, nil)
 	if !p.Capabilities().Local {
 		t.Error("not local while offline")
 	}
@@ -54,7 +54,7 @@ func TestNewHTTPProvider(t *testing.T) {
 		t.Errorf("error = %v", err)
 	}
 
-	o := newHTTPProvider("ollama", cfg, nil, plat, t.Logf)
+	o := newHTTPProvider("ollama", cfg, nil, plat, t.Logf, nil)
 	if c := o.Capabilities(); !c.Local || !c.Tools {
 		t.Errorf("ollama caps = %+v", c)
 	}

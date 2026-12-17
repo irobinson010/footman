@@ -171,7 +171,7 @@ var decisions = map[string]decision{
 
 	"ui.web":      tighten(true, true, false),
 	"ui.web_port": ordinary,
-	"web.listen":  clickOnly("127.0.0.1:7878", "0.0.0.0:7878"),
+	"web.listen":  clickOnly("127.0.0.1:7878", "127.0.0.1:7879"),
 	"ui.tray":     tighten(true, false, true),
 
 	"profiles.active": ordinary,

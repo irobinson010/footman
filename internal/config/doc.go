@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"net"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -524,10 +525,16 @@ func checkString(k Key, s string) error {
 			return fmt.Errorf(`must be a web address like "https://ifconfig.me/ip", got %q`, s)
 		}
 	case "hostport":
-		host, port, ok := strings.Cut(s, ":")
-		n, err := strconv.Atoi(port)
-		if !ok || host == "" || err != nil || n < 1 || n > 65535 {
+		// Only web.listen has this format, and the page is never served
+		// beyond this computer (ADR-0072), so an address that is not
+		// loopback is refused rather than quietly ignored.
+		host, port, err := net.SplitHostPort(s)
+		n, perr := strconv.Atoi(port)
+		if err != nil || perr != nil || n < 1 || n > 65535 {
 			return fmt.Errorf(`must be host:port like "127.0.0.1:7878", got %q`, s)
+		}
+		if ip := net.ParseIP(host); !(ip != nil && ip.IsLoopback()) && !strings.EqualFold(host, "localhost") {
+			return fmt.Errorf(`must be a loopback address (127.0.0.1, [::1] or localhost): the web page is never served beyond this computer, got %q`, s)
 		}
 	}
 	return nil

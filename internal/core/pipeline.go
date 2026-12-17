@@ -1076,6 +1076,16 @@ func (p *Pipeline) command(ctx context.Context, id uint64, text string, ended ti
 		}
 	}
 	if err != nil && !errors.Is(err, context.Canceled) && ctx.Err() == nil {
+		// A spending limit is not a fault: say what happened in plain
+		// words, not the persona's error line. The caller still publishes
+		// the failure.
+		var be *llm.BudgetError
+		if errors.As(err, &be) {
+			if rerr := p.replyShown(ctx, id, be.Error(), be.Error()); rerr != nil {
+				err = errors.Join(err, rerr)
+			}
+			return handler, err
+		}
 		// Say the persona's error line; the caller still publishes the
 		// failure.
 		if l := p.line(LineError, ""); l != "" {

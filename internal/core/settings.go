@@ -119,7 +119,7 @@ func (s *Settings) Set(path, text string) (string, Status) {
 	}
 	k, verdict, why := config.VoicePolicy(path)
 	never := func(why string) (string, Status) {
-		return fmt.Sprintf("I won't set %s by voice because %s. Use footman config set or edit the config file.", spoken(k.Path), why), Refused
+		return fmt.Sprintf("I won't set %s by voice because %s. Use the settings page or edit the config file.", spoken(k.Path), why), Refused
 	}
 	switch {
 	case verdict == config.VoiceUnknown:
@@ -179,7 +179,7 @@ func (s *Settings) apply(path string, v any, how, reason string) (string, Status
 // Allow the change is applied exactly as asked.
 func (s *Settings) ask(k config.Key, old, v any, why string) string {
 	if s.Confirm == nil {
-		return fmt.Sprintf("I won't change %s by voice because %s, and I can't ask for a confirmation right now. Use footman config set instead.",
+		return fmt.Sprintf("I won't change %s by voice because %s, and I can't ask for a confirmation right now. Use the settings page instead.",
 			spoken(k.Path), why)
 	}
 	id, err := s.Confirm.AskSetting(ConfirmRequest{Key: k.Path, Old: ValueText(old), New: ValueText(v), Reason: why},
@@ -314,7 +314,6 @@ var aliases = map[string]string{
 	"read actions":               "permissions.read",
 	"destructive actions":        "permissions.destructive",
 	"outward actions":            "permissions.outward",
-	"memory":                     "memory.enabled",
 	"language":                   "user.language",
 	"default persona":            "personas.default",
 	"transcript history":         "history.transcripts",

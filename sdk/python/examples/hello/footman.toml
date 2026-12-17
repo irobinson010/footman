@@ -1,6 +1,9 @@
 # An example plugin written with the Python helper (sdk/python).
 # Install the helper first:  pip install ./sdk/python
 # Then:  footman plugin install ./sdk/python/examples/hello
+# On Linux the sandbox hides your home folder, so a helper installed with
+# `pip install --user` or in a virtual environment under it is not found: see
+# the sandbox note in sdk/python/README.md.
 
 [plugin]
 id = "hello-py"

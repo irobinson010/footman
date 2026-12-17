@@ -59,7 +59,7 @@ func httpProviderURL(cfg *config.Config, name string) string {
 // and never logged; ai.mode is read from live for every request, so
 // switching to offline takes effect at once. Usage is tracked for the cost
 // caps.
-func newHTTPProvider(name string, cfg *config.Config, live func() *config.Config, plat platform.Platform, logf func(string, ...any)) llm.Provider {
+func newHTTPProvider(name string, cfg *config.Config, live func() *config.Config, plat platform.Platform, logf func(string, ...any), usage llm.UsageFunc) llm.Provider {
 	base := "ai.providers." + name + "."
 	var key func(context.Context) (string, error)
 	if ref, ok := cfg.Secret(base + "api_key"); ok && ref.Name != "" {
@@ -73,7 +73,7 @@ func newHTTPProvider(name string, cfg *config.Config, live func() *config.Config
 		if model == "" {
 			model = ollama.DefaultModel
 		}
-		return llm.Metered(p, llm.NewTracker(nil), model)
+		return llm.Metered(p, llm.NewTracker(usage), model)
 	}
 	model := cfg.String(base + "model")
 	p := openai.New(openai.Options{Name: name, URL: cfg.String(base + "url"), Model: model,
@@ -81,7 +81,7 @@ func newHTTPProvider(name string, cfg *config.Config, live func() *config.Config
 	if model == "" {
 		model = openai.Presets[name].Model
 	}
-	return llm.Metered(p, llm.NewTracker(nil), model)
+	return llm.Metered(p, llm.NewTracker(usage), model)
 }
 
 // aiIsLocal says whether the configured AI provider runs on this computer

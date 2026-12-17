@@ -140,6 +140,8 @@ description = "The CalDAV app password of the fourth calendar, or none for an .i
 [config.reminders]
 type = "string"
 default = "off"
+offer = true
+prompt = "Say each timed event this long before it starts, such as 10m (press Enter to keep it off)"
 description = "Say each timed event this long before it starts, such as 10m (\"Team sync in 10 minutes\"), or off"
 
 # The install flow runs this in the user's terminal, with the settings above in

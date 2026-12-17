@@ -108,7 +108,7 @@ func setupAccount(ctx context.Context, acct Account, det *detector, tlsCfg *tls.
 		say("")
 		say("Footman could not find the mail servers for %s on its own.", cfg.domain())
 		say("Ask your email provider (or look in its help pages) for the \"IMAP\" and \"SMTP\" server names,")
-		say("then set imap_host and smtp_host in the plugin's settings. The ports are usually 993 and 587 (or 465).")
+		say("then run footman plugin setup email again and give them when asked (or set imap_host and smtp_host on the settings page). The ports are usually 993 and 587 (or 465).")
 		return false
 	}
 	say("")
@@ -168,7 +168,7 @@ func explain(out io.Writer, err error, srv Servers, cfg Config, what string) {
 	case kindNetwork:
 		say("   Could not reach %s: %s.", ce.Host, networkReason(ce.Err))
 		say("   Check that this computer is online. If it is, the server name or port may be wrong (set imap_host,")
-		say("   smtp_host and the ports in the plugin's settings), or a firewall may block the port.")
+		say("   smtp_host and the ports on the settings page), or a firewall may block the port.")
 	case kindTLS:
 		say("   Could not make a secure connection to %s: %s.", ce.Host, tlsReason(ce.Err))
 		say("   Check the server name and port. Footman only connects over an encrypted connection.")
@@ -220,7 +220,7 @@ func authHelp(provider string, cfg Config) []string {
 		"\"app password\" made in its security settings instead of your normal password.",
 	}
 	if cfg.Username == "" {
-		lines = append(lines, "If your login name is not the email address, set username in the plugin's settings.")
+		lines = append(lines, "If your login name is not the email address, set username on the settings page, or run footman plugin setup email again.")
 	}
 	return lines
 }

@@ -250,7 +250,7 @@ func runDaemon(ctx context.Context, o daemonOptions, logw io.Writer) (err error)
 		}
 	}
 	plugs, err := host.New(host.Config{
-		DevDir: cfg.String("plugin_host.dev_dir"), Enabled: cfg.Strings("plugin_host.dev_enabled"),
+		DevDir: expandHome(cfg.String("plugin_host.dev_dir")), Enabled: cfg.Strings("plugin_host.dev_enabled"),
 		Installed: plugininstall.Enabled(cfg), Verify: plugininstall.Verifier(pluginState),
 		Approve:  plugininstall.DirVerifier(pluginState),
 		EnvFor:   plugininstall.EnvFunc(cfg, deps.Platform.Secrets()),
@@ -762,14 +762,18 @@ func wire(cfg *config.Config, o daemonOptions, wakeWords []string, logf func(str
 	if d.LLM, impl["llm"], err = pick(llm.Providers, name(cfg.String("ai.provider")), nil, devFakes); err != nil {
 		return d, nil, rl, nil, err
 	}
+	budget, err := newBudgetWiring(cfg, o, d.Platform, logf)
+	if err != nil {
+		return d, nil, rl, nil, fmt.Errorf("%w (delete that file to start the month's spend again from zero)", err)
+	}
 	if cfg.String("ai.provider") == claude.Name && (!devFakes || impl["llm"] != fakeName) {
-		d.LLM, impl["llm"] = newClaude(cfg, d.Platform), claude.Name
+		d.LLM, impl["llm"] = newClaude(cfg, d.Platform, budget.hook(claude.Name)), claude.Name
 	}
 	if n := cfg.String("ai.provider"); isHTTPProvider(n) && (!devFakes || impl["llm"] != fakeName) {
-		d.LLM, impl["llm"] = newHTTPProvider(n, cfg, o.liveConfig, d.Platform, logf), n
+		d.LLM, impl["llm"] = newHTTPProvider(n, cfg, o.liveConfig, d.Platform, logf, budget.hook(n)), n
 	}
 	if cfg.String("ai.provider") == gemini.Name && (!devFakes || impl["llm"] != fakeName) {
-		d.LLM, impl["llm"] = newGemini(cfg, d.Platform), gemini.Name
+		d.LLM, impl["llm"] = newGemini(cfg, d.Platform, budget.hook(gemini.Name)), gemini.Name
 	}
 	// Every real provider that is not one of the local-capable HTTP ones
 	// sends to the cloud, so ai.mode offline and local-first refuse it
@@ -777,6 +781,8 @@ func wire(cfg *config.Config, o daemonOptions, wakeWords []string, logf func(str
 	if n := impl["llm"]; n != fakeName && !isHTTPProvider(n) {
 		d.LLM = cloudOnly(d.LLM, n, liveMode(cfg, o.liveConfig))
 	}
+	// ai.budget.<provider>.*: a cloud provider stops at its monthly limit.
+	d.LLM = budget.guard(d.LLM, impl["llm"])
 	if d.Worker, impl["worker"], err = pick(jobs.Workers, name(cfg.String("jobs.worker")), nil, devFakes); err != nil {
 		return d, nil, rl, nil, err
 	}
@@ -899,6 +905,20 @@ func commandsConfig(cfg *config.Config) core.CommandsConfig {
 // netConfig maps the net.* keys (ADR-0076).
 func netConfig(cfg *config.Config) core.NetConfig {
 	return core.NetConfig{PublicIPURL: cfg.String("net.public_ip_url")}
+}
+
+// expandHome turns a leading ~ into the home folder, so a setting can name a
+// folder the way a shell would. Anything else is returned as it is.
+func expandHome(p string) string {
+	rest, ok := strings.CutPrefix(p, "~")
+	if !ok || (rest != "" && rest[0] != '/') {
+		return p
+	}
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return p
+	}
+	return filepath.Join(home, rest)
 }
 
 // filesConfig maps the files.* keys (ADR-0067): a leading tilde in an extra

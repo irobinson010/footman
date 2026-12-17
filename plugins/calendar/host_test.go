@@ -143,6 +143,7 @@ func TestManifest(t *testing.T) {
 		p := "account" + strconv.Itoa(n) + "_"
 		want = append(want, p+"name", p+"url", p+"user", p+"user_password")
 	}
+	want = append(want, "reminders")
 	if got := man.AskedKeys(); !slices.Equal(got, want) {
 		t.Errorf("asked keys:\n  %v\nwant\n  %v", got, want)
 	}

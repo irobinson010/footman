@@ -57,6 +57,11 @@ func TestSettingsFormIsGeneratedFromTheSchema(t *testing.T) {
 	if _, ok := have["version"]; ok {
 		t.Error("the config version is offered for editing")
 	}
+	for _, dead := range []string{"memory.enabled", "web.listen"} {
+		if _, ok := have[dead]; ok {
+			t.Errorf("%s does nothing and must not be offered", dead)
+		}
+	}
 	ins := have["dictation.insert"]
 	if ins.Value != "auto" || len(ins.Enum) != 3 || ins.Type != config.String {
 		t.Errorf("dictation.insert = %+v", ins)
