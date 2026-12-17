@@ -197,7 +197,7 @@ var schema = []Key{
 	{Path: "ui.web", Type: Bool, Default: true, Description: "Serve the settings page on this computer only (127.0.0.1), opened by \"open settings\" or `footman ui` (ADR-0072). Off means no web server at all.", VoiceSettable: true, Reload: Restart, Sensitive: true},
 	{Path: "ui.web_port", Type: Int, Default: int64(7381), Min: f(1024), Max: f(65535), Description: "Port of the settings page. It is only ever served on 127.0.0.1.", Reload: Restart},
 
-	{Path: "web.listen", Type: String, Default: "127.0.0.1:7878", Format: "hostport", Description: "Reserved and not used: the settings page is always served on 127.0.0.1 at ui.web_port (ADR-0072), so this is not shown on the settings page and no address beyond this computer is ever served.", Reload: Restart, Sensitive: true},
+	{Path: "web.listen", Type: String, Default: "127.0.0.1:7878", Format: "hostport", Description: "Reserved and not used: the settings page is always served on 127.0.0.1 at ui.web_port (ADR-0072), so this is not shown on the settings page. Only a loopback address is accepted.", Reload: Restart, Sensitive: true},
 
 	{Path: "ui.tray", Type: Bool, Default: true, Description: "Show the tray icon (a StatusNotifierItem, as KDE Plasma draws it): whether the microphone is off, listening for the wake word or recording, with a menu to switch listening and quiet mode, stop everything, answer pending confirmations and quit (ADR-0071). Without a system tray the icon does not show.", VoiceSettable: true, Reload: Restart, Sensitive: true},
 

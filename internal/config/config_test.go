@@ -532,3 +532,18 @@ func TestErrorsUnwrapToIndividualErrors(t *testing.T) {
 		t.Errorf("unwrapped %d errors", len(got))
 	}
 }
+
+// web.listen is reserved and never read, but the page is only ever served on
+// this computer, so an address anywhere else is refused, not ignored.
+func TestWebListenMustBeLoopback(t *testing.T) {
+	for addr, ok := range map[string]bool{
+		"127.0.0.1:7878": true, "127.0.0.2:7878": true, "localhost:7878": true, "[::1]:7878": true,
+		"0.0.0.0:7878": false, "192.168.1.5:7878": false, ":7878": false, "[::]:7878": false,
+		"example.com:7878": false, "127.0.0.1": false, "127.0.0.1:0": false, "127.0.0.1:99999": false,
+	} {
+		_, err := Parse([]byte("[web]\nlisten = \"" + addr + "\"\n"))
+		if (err == nil) != ok {
+			t.Errorf("web.listen = %q: err = %v, want ok = %v", addr, err, ok)
+		}
+	}
+}

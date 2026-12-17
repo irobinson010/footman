@@ -30,11 +30,17 @@ type budgetWiring struct {
 }
 
 func newBudgetWiring(cfg *config.Config, o daemonOptions, plat platform.Platform, logf func(string, ...any)) (*budgetWiring, error) {
-	l, err := llm.OpenLedger(filepath.Join(o.dataDir, "ai-spend.json"), nil)
-	if err != nil {
-		return nil, err
+	b := &budgetWiring{cfg: cfg, live: o.liveConfig, plat: plat, logf: logf, byName: map[string]*llm.Budget{}}
+	// The ledger is only read when the chosen provider is one that costs
+	// money, so a damaged file cannot stop a daemon that never uses it.
+	if b.budgeted(cfg.String("ai.provider")) {
+		l, err := llm.OpenLedger(filepath.Join(o.dataDir, "ai-spend.json"), nil)
+		if err != nil {
+			return nil, err
+		}
+		b.ledger = l
 	}
-	return &budgetWiring{ledger: l, cfg: cfg, live: o.liveConfig, plat: plat, logf: logf, byName: map[string]*llm.Budget{}}, nil
+	return b, nil
 }
 
 // current is the config as it is now.
@@ -83,7 +89,7 @@ func (b *budgetWiring) budget(name string) *llm.Budget {
 // hook is the usage hook for the named provider's tracker, or nil when its
 // calls are not budgeted.
 func (b *budgetWiring) hook(name string) llm.UsageFunc {
-	if !b.budgeted(name) {
+	if b.ledger == nil || !b.budgeted(name) {
 		return nil
 	}
 	return b.budget(name).Hook()
@@ -91,7 +97,7 @@ func (b *budgetWiring) hook(name string) llm.UsageFunc {
 
 // guard wraps p, the provider built as name, so it stops at its limit.
 func (b *budgetWiring) guard(p llm.Provider, name string) llm.Provider {
-	if p == nil || !b.budgeted(name) {
+	if p == nil || b.ledger == nil || !b.budgeted(name) {
 		return p
 	}
 	return b.budget(name).Guard(p)

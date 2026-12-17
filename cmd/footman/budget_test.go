@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/irobinson010/footman/internal/config"
@@ -50,5 +52,31 @@ func TestBudgetWiring(t *testing.T) {
 	}
 	if q := b.guard(inner, "ollama"); q != llm.Provider(inner) {
 		t.Error("a local provider must not be wrapped")
+	}
+}
+
+// A damaged spend ledger stops a daemon that uses a paid provider, but not
+// one that only uses a model on this computer.
+func TestBudgetLedgerOnlyOpenedForPaidProviders(t *testing.T) {
+	plat, err := pfake.New(registry.Map(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "ai-spend.json"), []byte("{not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for provider, wantErr := range map[string]bool{"claude": true, "gemini": true, "ollama": false} {
+		cfg, err := config.Parse([]byte("[ai]\nprovider = \"" + provider + "\"\n"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := newBudgetWiring(cfg, daemonOptions{dataDir: dir}, plat, t.Logf)
+		if (err != nil) != wantErr {
+			t.Errorf("%s: err = %v, want error %v", provider, err, wantErr)
+		}
+		if err == nil && (b.hook(provider) != nil || b.guard(&countingProvider{}, provider) == nil) {
+			t.Errorf("%s: a local provider must not be budgeted", provider)
+		}
 	}
 }

@@ -283,7 +283,7 @@ func TestTightenByVoiceLoosenByClick(t *testing.T) {
 		{"context.cloud", "clipboard", "clipboard, selection", core.Refused},
 		{"context.local", "all", "window title", core.Changed},
 		{"context.local", "window title", "all", core.Refused},
-		{"web.listen", "127.0.0.1:7878", "0.0.0.0:7878", core.Refused},
+		{"web.listen", "127.0.0.1:7878", "127.0.0.1:7879", core.Refused},
 	} {
 		// Put the old value in place by hand, as the owner would.
 		v, err := config.ParseValue(c.key, c.from)

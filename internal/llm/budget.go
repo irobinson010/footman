@@ -35,8 +35,13 @@ var prices = []price{
 	{"gemini-2.5-flash-lite", 0.1, 0.4, 0.01, 0.035},
 	{"gemini-2.5-flash", 0.3, 2.5, 0.03, 0.035},
 	{"gemini-2.5-pro", 1.25, 10, 0.125, 0.035},
+	{"gemini-3-flash", 0.5, 3, 0.05, 0.014},
+	{"gemini-3", 2, 12, 0.2, 0.014}, // Pro, and a Gemini 3 model not named here: the dearer
 	{"gpt-4o-mini", 0.15, 0.6, 0.075, 0.01},
 	{"gpt-4o", 2.5, 10, 1.25, 0.01},
+	{"gpt-5-nano", 0.05, 0.4, 0.005, 0.01},
+	{"gpt-5-mini", 0.25, 2, 0.025, 0.01},
+	{"gpt-5", 1.25, 10, 0.125, 0.01},
 }
 
 // dearest prices a model the table does not know.
@@ -47,6 +52,10 @@ func Cost(model string, u Usage) float64 {
 	p := dearest
 	best := -1
 	m := strings.ToLower(model)
+	// A gateway names a model "vendor/model" (OpenRouter).
+	if i := strings.LastIndex(m, "/"); i >= 0 {
+		m = m[i+1:]
+	}
 	for _, c := range prices {
 		if strings.HasPrefix(m, c.prefix) && len(c.prefix) > best {
 			p, best = c, len(c.prefix)
@@ -67,9 +76,11 @@ type Ledger struct {
 }
 
 type ledgerData struct {
-	Month  string             `json:"month"`
-	Spent  map[string]float64 `json:"spent_usd"`
-	Warned map[string]bool    `json:"warned,omitempty"`
+	Month string             `json:"month"`
+	Spent map[string]float64 `json:"spent_usd"`
+	// Warned is, per provider, the limit the warning was last given for, so
+	// raising the limit makes the next warning possible.
+	Warned map[string]float64 `json:"warned_at_limit,omitempty"`
 }
 
 // OpenLedger reads the ledger at path (an empty or missing file is a new
@@ -84,6 +95,7 @@ func OpenLedger(path string, now func() time.Time) (*Ledger, error) {
 	case errors.Is(err, os.ErrNotExist):
 	case err != nil:
 		return nil, err
+	case len(strings.TrimSpace(string(b))) == 0:
 	default:
 		if err := json.Unmarshal(b, &l.d); err != nil {
 			// A damaged ledger would otherwise lift every limit for
@@ -98,10 +110,10 @@ func OpenLedger(path string, now func() time.Time) (*Ledger, error) {
 func (l *Ledger) roll() {
 	m := l.now().Format("2006-01")
 	if l.d.Month != m || l.d.Spent == nil {
-		l.d = ledgerData{Month: m, Spent: map[string]float64{}, Warned: map[string]bool{}}
+		l.d = ledgerData{Month: m, Spent: map[string]float64{}, Warned: map[string]float64{}}
 	}
 	if l.d.Warned == nil {
-		l.d.Warned = map[string]bool{}
+		l.d.Warned = map[string]float64{}
 	}
 }
 
@@ -113,22 +125,21 @@ func (l *Ledger) Spent(provider string) float64 {
 	return l.d.Spent[provider]
 }
 
-// add records usd for provider and returns the new total and whether the
-// warning was already given this month.
-func (l *Ledger) add(provider string, usd float64) (total float64, warned bool, err error) {
+// record adds usd to provider's spend and says whether the warning is due
+// now: the limit is set, the total has reached warnAt of it, and the warning
+// has not been given this month for this limit. It marks the warning given,
+// so of several calls finishing together only one is told to warn.
+func (l *Ledger) record(provider string, usd, limit, warnAt float64) (total float64, warn bool, err error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.roll()
 	l.d.Spent[provider] += usd
-	return l.d.Spent[provider], l.d.Warned[provider], l.saveLocked()
-}
-
-func (l *Ledger) markWarned(provider string) error {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	l.roll()
-	l.d.Warned[provider] = true
-	return l.saveLocked()
+	total = l.d.Spent[provider]
+	if limit > 0 && total >= limit*warnAt && l.d.Warned[provider] != limit {
+		l.d.Warned[provider] = limit
+		warn = true
+	}
+	return total, warn, l.saveLocked()
 }
 
 func (l *Ledger) saveLocked() error {
@@ -154,7 +165,7 @@ type BudgetError struct {
 }
 
 func (e *BudgetError) Error() string {
-	return fmt.Sprintf("I've reached this month's $%.2f limit for %s, so I'm not using it until next month. You can raise the limit in the settings page", e.Limit, DisplayName(e.Provider))
+	return fmt.Sprintf("I've reached this month's $%.2f limit for %s, so I'm not using it until next month. You can raise the limit in the settings page.", e.Limit, DisplayName(e.Provider))
 }
 
 // DisplayName is a provider's name for people ("claude" is "Claude").
@@ -190,24 +201,15 @@ const DefaultWarnAt = 0.8
 // cost to the ledger and gives the warning.
 func (b *Budget) Hook() UsageFunc {
 	return func(model string, u Usage) {
-		total, warned, err := b.Ledger.add(b.Provider, Cost(model, u))
-		if err != nil && b.Logf != nil {
-			b.Logf("budget: saving the spend ledger: %v", err)
-		}
 		limit, warnAt := b.Limits()
-		if limit <= 0 || warned {
-			return
-		}
 		if warnAt <= 0 {
 			warnAt = DefaultWarnAt
 		}
-		if total < limit*warnAt {
-			return
-		}
-		if err := b.Ledger.markWarned(b.Provider); err != nil && b.Logf != nil {
+		total, warn, err := b.Ledger.record(b.Provider, Cost(model, u), limit, warnAt)
+		if err != nil && b.Logf != nil {
 			b.Logf("budget: saving the spend ledger: %v", err)
 		}
-		if b.Warn != nil {
+		if warn && b.Warn != nil {
 			b.Warn(fmt.Sprintf("%s has used $%.2f of this month's $%.2f limit. At the limit I'll stop using it until next month.", DisplayName(b.Provider), total, limit))
 		}
 	}

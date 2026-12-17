@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -169,5 +170,27 @@ func TestRouterSetWakeWords(t *testing.T) {
 	r.SetWakeWords([]string{"klaus", "hey klaus", "footman"})
 	if got := r.Route(core.TriggerWake, "Klaus, open YouTube").Text; got != "open YouTube" {
 		t.Errorf("after: %q", got)
+	}
+}
+
+// A spending limit is said in plain words, with or without a persona's error
+// line, and the failure is still reported to the caller.
+func TestBudgetLimitIsSpokenPlainly(t *testing.T) {
+	be := &llm.BudgetError{Provider: "claude", Limit: 10}
+	for _, persona := range []bool{false, true} {
+		r := newRig(t, func(_ *core.Deps, c *core.Config) {
+			c.FastRules = []core.FastRule{{Name: "x", Permission: plugins.Act, Match: func(string) (core.FastAction, bool) {
+				return func(context.Context, *core.Pipeline) (string, error) { return "", fmt.Errorf("ai: %w", be) }, true
+			}}}
+		})
+		if persona {
+			r.p.SetPersona(klaus())
+		}
+		if err := r.p.Submit(r.ctx(), core.Utterance{Trigger: core.TriggerWake, Text: "footman, x"}); !errors.Is(err, be) {
+			t.Errorf("persona %v: Submit = %v, want the budget error", persona, err)
+		}
+		if got := strings.Join(spoken(r.tts), " "); got != be.Error() {
+			t.Errorf("persona %v: spoken %q, want %q", persona, got, be.Error())
+		}
 	}
 }
