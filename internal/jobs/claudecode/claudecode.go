@@ -82,10 +82,10 @@ func New(o Options) *Worker {
 		o.LookPath = exec.LookPath
 	}
 	if o.Run == nil {
-		o.Run = execRun
+		o.Run = execClaude
 	}
 	if o.Git == nil {
-		o.Git = execRun
+		o.Git = execGit
 	}
 	return &Worker{o: o}
 }
@@ -135,7 +135,7 @@ func (w *Worker) runPlain(ctx context.Context, bin string, t jobs.Task) (jobs.Re
 		return jobs.Result{}, fmt.Errorf("make the work folder: %w", err)
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
-	text, err := w.claude(ctx, bin, dir, t.Prompt)
+	text, err := w.claude(ctx, bin, dir, "", t.Prompt)
 	if err != nil {
 		return jobs.Result{}, err
 	}
@@ -173,14 +173,23 @@ func (w *Worker) runInWorktree(ctx context.Context, bin string, t jobs.Task, edi
 	if branch != "" {
 		where = "branch " + branch + " in folder " + wt
 	}
+	// Learn the worktree's git folder now, before claude can touch the
+	// worktree: the .git file in it is only a pointer that claude could
+	// rewrite to a repository (and config) of its own making.
+	gitDir, err := w.git(ctx, wt, "rev-parse", "--absolute-git-dir")
+	if err != nil {
+		w.removeWorktree(context.WithoutCancel(ctx), root, wt, branch)
+		return jobs.Result{}, fmt.Errorf("make a git worktree of %s: %w", root, err)
+	}
+	gitDir = strings.TrimSpace(gitDir)
 	report(jobs.Running, "working on a copy of the project: "+where)
 
-	text, runErr := w.claude(ctx, bin, filepath.Join(wt, sub), t.Prompt)
+	text, runErr := w.claude(ctx, bin, workDir(wt, sub), wt, t.Prompt)
 
 	// Look at what changed even after a failure or a cancel, so nothing is
 	// lost and an unchanged copy is not left behind.
 	after := context.WithoutCancel(ctx)
-	diff, diffErr := w.diff(after, wt)
+	diff, diffErr := w.diff(after, gitDir, wt)
 	if diffErr == nil && diff == "" {
 		w.removeWorktree(after, root, wt, branch)
 	}
@@ -216,9 +225,7 @@ func (w *Worker) addWorktree(ctx context.Context, root, id string, newBranch boo
 	if err := os.MkdirAll(w.o.WorktreeDir, 0o700); err != nil {
 		return "", "", fmt.Errorf("make the worktree folder: %w", err)
 	}
-	if id == "" {
-		id = "job"
-	}
+	id = safeID(id)
 	wt, err = os.MkdirTemp(w.o.WorktreeDir, filepath.Base(root)+"-"+id+"-")
 	if err != nil {
 		return "", "", fmt.Errorf("make the worktree folder: %w", err)
@@ -248,12 +255,58 @@ func (w *Worker) removeWorktree(ctx context.Context, root, wt, branch string) {
 }
 
 // diff stages everything in the worktree (its own index, not the user's) and
-// returns the change against the commit it started from.
-func (w *Worker) diff(ctx context.Context, wt string) (string, error) {
-	if _, err := w.git(ctx, wt, "add", "--all"); err != nil {
+// returns the change against the commit it started from. git is pointed at
+// the worktree's git folder, learnt before claude ran, rather than finding
+// it through the worktree's .git file, so a rewritten .git file cannot bring
+// in config (filters, say) that runs commands.
+func (w *Worker) diff(ctx context.Context, gitDir, wt string) (string, error) {
+	at := []string{"--git-dir=" + gitDir, "--work-tree=" + wt}
+	if _, err := w.git(ctx, wt, append(at, "add", "--all")...); err != nil {
 		return "", err
 	}
-	return w.git(ctx, wt, "diff", "--cached", "--no-color", "--no-ext-diff", "--no-textconv", "HEAD")
+	return w.git(ctx, wt, append(at, "diff", "--cached", "--no-color", "--no-ext-diff", "--no-textconv", "HEAD")...)
+}
+
+// workDir returns the folder claude runs in: sub inside the worktree wt, or
+// wt itself when sub is missing from the commit the worktree checked out
+// (an untracked folder in the user's checkout) or leads out of the worktree
+// through a link.
+func workDir(wt, sub string) string {
+	if sub == "." || sub == "" {
+		return wt
+	}
+	root, err := filepath.EvalSymlinks(wt)
+	if err != nil {
+		return wt
+	}
+	d, err := filepath.EvalSymlinks(filepath.Join(wt, sub))
+	if err != nil {
+		return wt
+	}
+	if fi, err := os.Stat(d); err != nil || !fi.IsDir() {
+		return wt
+	}
+	rel, err := filepath.Rel(root, d)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
+		return wt
+	}
+	return filepath.Join(wt, sub)
+}
+
+// safeID makes a job ID safe in a folder and a git branch name.
+func safeID(id string) string {
+	id = strings.Map(func(r rune) rune {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '-', r == '_':
+			return r
+		}
+		return '-'
+	}, id)
+	id = strings.Trim(id, "-")
+	if id == "" {
+		return "job"
+	}
+	return id
 }
 
 // git runs git in dir with the project's hooks turned off and no prompts.
@@ -265,33 +318,60 @@ func (w *Worker) git(ctx context.Context, dir string, args ...string) (string, e
 	return string(out), err
 }
 
-// disallowedTools are never allowed to the worker, whatever the project's or
-// the user's Claude Code settings say: no shell, nothing fetched from or sent
-// to the network (design §29, ADR-0089).
+// tools are the only built-in tools the worker has: reading, searching and
+// editing files. Everything else (the shell, the network, subagents, MCP) is
+// not there at all (design §29, ADR-0089).
+var tools = []string{"Read", "Edit", "Write", "Glob", "Grep"}
+
+// disallowedTools are denied as well, whatever the user's Claude Code
+// settings say, in case a CLI version ignores --tools: no shell, nothing
+// fetched from or sent to the network.
 var disallowedTools = []string{"Bash", "WebFetch", "WebSearch"}
 
-// Args returns the arguments the worker passes to claude; the prompt goes on
-// standard input. Exported for the ADR's table and tests.
-func Args() []string {
+// Args returns the arguments the worker passes to claude when it works in a
+// worktree whose top is workRoot (empty for a scratch folder); the prompt
+// goes on standard input. Exported for the ADR's table and tests.
+func Args(workRoot string) []string {
 	settings, _ := json.Marshal(map[string]any{
 		"permissions":     map[string]any{"deny": disallowedTools, "defaultMode": "acceptEdits"},
 		"disableAllHooks": true,
 	})
-	return []string{
+	args := []string{
 		"--print",
 		"--output-format", "json",
 		"--permission-mode", "acceptEdits",
+		"--tools", strings.Join(tools, ","),
 		"--disallowedTools", strings.Join(disallowedTools, ","),
+		// Only the user's own Claude Code settings: a project's
+		// .claude/settings.json can set environment variables (the API's
+		// address), helper commands and extra writable folders.
+		"--setting-sources", "user",
 		"--strict-mcp-config",
+		"--disable-slash-commands",
 		"--settings", string(settings),
 	}
+	if workRoot != "" {
+		// Claude starts in the task's folder but may edit anywhere in the
+		// worktree, which is the whole isolated copy.
+		args = append(args, "--add-dir", workRoot)
+	}
+	return args
 }
 
+// maxRun bounds one claude run, so a hung CLI does not hold a job slot
+// forever.
+const maxRun = 2 * time.Hour
+
 // claude runs the CLI in dir and returns its final answer.
-func (w *Worker) claude(ctx context.Context, bin, dir, prompt string) (string, error) {
-	out, err := w.o.Run(ctx, dir, prompt, bin, Args()...)
+func (w *Worker) claude(ctx context.Context, bin, dir, workRoot, prompt string) (string, error) {
+	runCtx, cancel := context.WithTimeout(ctx, maxRun)
+	defer cancel()
+	out, err := w.o.Run(runCtx, dir, prompt, bin, Args(workRoot)...)
 	if ctx.Err() != nil {
 		return "", ctx.Err()
+	}
+	if runCtx.Err() != nil {
+		return "", errors.New("the Claude Code run took longer than two hours, so I stopped it")
 	}
 	var r struct {
 		Type    string `json:"type"`
@@ -387,11 +467,78 @@ func subdir(root, dir string) (string, error) {
 // maxStderr is how much of standard error an error keeps.
 const maxStderr = 2000
 
-func execRun(ctx context.Context, dir, stdin, name string, args ...string) ([]byte, error) {
+// execClaude runs the claude CLI in a process group of its own, so a cancel
+// stops what it started too, with only the environment it needs.
+func execClaude(ctx context.Context, dir, stdin, name string, args ...string) ([]byte, error) {
+	return execRun(ctx, dir, stdin, claudeEnv(os.Environ()), true, name, args...)
+}
+
+// execGit runs git without prompts, and without variables that would point
+// it at another repository or index than the one asked for.
+func execGit(ctx context.Context, dir, stdin, name string, args ...string) ([]byte, error) {
+	env := make([]string, 0, len(os.Environ())+1)
+	for _, kv := range os.Environ() {
+		k, _, _ := strings.Cut(kv, "=")
+		switch strings.ToUpper(k) {
+		case "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
+			"GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_COMMON_DIR", "GIT_NAMESPACE", "GIT_CEILING_DIRECTORIES":
+			continue
+		}
+		env = append(env, kv)
+	}
+	return execRun(ctx, dir, stdin, append(env, "GIT_TERMINAL_PROMPT=0"), false, name, args...)
+}
+
+// claudeEnvKeys and claudeEnvPrefixes are the variables the claude CLI gets
+// from Footman's environment: what a program needs to run, find its config
+// and sign in, and reach the API through a proxy. The rest (other programs'
+// tokens, the desktop session's bus, preloaded libraries) stays out.
+var (
+	claudeEnvKeys = map[string]bool{
+		"PATH": true, "HOME": true, "USER": true, "LOGNAME": true, "SHELL": true, "LANG": true, "TZ": true, "TMPDIR": true,
+		"XDG_CONFIG_HOME": true, "XDG_DATA_HOME": true, "XDG_CACHE_HOME": true, "XDG_STATE_HOME": true, "XDG_RUNTIME_DIR": true,
+		"HTTP_PROXY": true, "HTTPS_PROXY": true, "NO_PROXY": true, "ALL_PROXY": true,
+		"SSL_CERT_FILE": true, "SSL_CERT_DIR": true, "NODE_EXTRA_CA_CERTS": true,
+		"GOOGLE_APPLICATION_CREDENTIALS": true, "GOOGLE_CLOUD_PROJECT": true, "CLOUD_ML_REGION": true,
+		// Windows.
+		"SYSTEMROOT": true, "WINDIR": true, "COMSPEC": true, "PATHEXT": true, "USERPROFILE": true, "USERNAME": true,
+		"APPDATA": true, "LOCALAPPDATA": true, "PROGRAMDATA": true, "PROGRAMFILES": true, "TEMP": true, "TMP": true,
+		"HOMEDRIVE": true, "HOMEPATH": true,
+	}
+	claudeEnvPrefixes = []string{"LC_", "ANTHROPIC_", "CLAUDE_", "AWS_", "VERTEX_REGION_", "DISABLE_"}
+	// claudeEnvDrop are left out though a prefix matches: they would tie the
+	// worker to an editor or Claude Code session Footman was started from.
+	claudeEnvDrop = map[string]bool{"CLAUDE_CODE_SSE_PORT": true, "CLAUDE_CODE_ENTRYPOINT": true}
+)
+
+// claudeEnv returns the part of environ the claude CLI gets.
+func claudeEnv(environ []string) []string {
+	var env []string
+	for _, kv := range environ {
+		k, _, _ := strings.Cut(kv, "=")
+		up := strings.ToUpper(k)
+		if claudeEnvDrop[up] {
+			continue
+		}
+		keep := claudeEnvKeys[up]
+		for _, p := range claudeEnvPrefixes {
+			keep = keep || strings.HasPrefix(up, p)
+		}
+		if keep {
+			env = append(env, kv)
+		}
+	}
+	return env
+}
+
+func execRun(ctx context.Context, dir, stdin string, env []string, group bool, name string, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Dir = dir
 	cmd.Stdin = strings.NewReader(stdin)
-	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+	cmd.Env = env
+	if group {
+		ownGroup(cmd)
+	}
 	cmd.WaitDelay = 5 * time.Second
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr

@@ -152,7 +152,7 @@ func TestCodeEditInWorktree(t *testing.T) {
 	}
 
 	r := f.only(t)
-	if r.name != "/opt/claude/bin/claude" || r.stdin != "greet Sam Lee" || !slices.Equal(r.args, claudecode.Args()) {
+	if r.name != "/opt/claude/bin/claude" || r.stdin != "greet Sam Lee" || !slices.Equal(r.args, claudecode.Args(filepath.Dir(r.dir))) {
 		t.Errorf("ran %+v", r)
 	}
 	if !strings.HasPrefix(r.dir, wts) || filepath.Base(r.dir) != "src" {
@@ -330,21 +330,104 @@ func startErr(t *testing.T, w jobs.Worker) error {
 	return err
 }
 
-// The arguments keep the run non-interactive and restricted: no shell, no
-// network tools, no MCP servers or hooks from the project.
+// The arguments keep the run non-interactive and restricted: only file
+// tools, no shell, no network tools, no MCP servers, hooks, skills or
+// settings from the project, and edits only in the worktree.
 func TestArgsRestrict(t *testing.T) {
-	a := strings.Join(claudecode.Args(), " ")
+	a := strings.Join(claudecode.Args("/data/worktrees/noah-app-job-1-1"), " ")
 	for _, want := range []string{
 		"--print", "--output-format json", "--permission-mode acceptEdits",
-		"--disallowedTools Bash,WebFetch,WebSearch", "--strict-mcp-config", `"disableAllHooks":true`,
+		"--tools Read,Edit,Write,Glob,Grep",
+		"--disallowedTools Bash,WebFetch,WebSearch", "--setting-sources user", "--strict-mcp-config",
+		"--disable-slash-commands", `"disableAllHooks":true`, "--add-dir /data/worktrees/noah-app-job-1-1",
 	} {
 		if !strings.Contains(a, want) {
 			t.Errorf("args %q lack %q", a, want)
 		}
 	}
-	for _, bad := range []string{"bypassPermissions", "--dangerously-skip-permissions", "--allowedTools"} {
+	for _, bad := range []string{"bypassPermissions", "--dangerously-skip-permissions", "--allowedTools", "project", "local"} {
 		if strings.Contains(a, bad) {
 			t.Errorf("args %q contain %q", a, bad)
 		}
+	}
+	if a := strings.Join(claudecode.Args(""), " "); strings.Contains(a, "--add-dir") {
+		t.Errorf("a scratch run adds a folder: %q", a)
+	}
+}
+
+// claude gets only what it needs from Footman's environment.
+func TestClaudeEnv(t *testing.T) {
+	got := claudecode.ClaudeEnv([]string{
+		"PATH=/usr/bin", "HOME=/home/noah", "LC_ALL=en_GB.UTF-8", "ANTHROPIC_API_KEY=k", "CLAUDE_CONFIG_DIR=/c",
+		"HTTPS_PROXY=http://proxy:3128", "GITHUB_TOKEN=ghp_x", "OPENAI_API_KEY=o", "DBUS_SESSION_BUS_ADDRESS=unix:path=/b",
+		"LD_PRELOAD=/x.so", "CLAUDE_CODE_SSE_PORT=1234", "CLAUDECODE=1", "FOOTMAN_TOKEN=t",
+	})
+	want := []string{"PATH=/usr/bin", "HOME=/home/noah", "LC_ALL=en_GB.UTF-8", "ANTHROPIC_API_KEY=k", "CLAUDE_CONFIG_DIR=/c", "HTTPS_PROXY=http://proxy:3128"}
+	if !slices.Equal(got, want) {
+		t.Errorf("env = %q, want %q", got, want)
+	}
+}
+
+// A run that rewrites the worktree's .git file to a repository of its own,
+// whose config defines a filter that runs a command, cannot make Footman's
+// git run it: the change is still read from the real worktree.
+func TestRewrittenGitFileIgnored(t *testing.T) {
+	isolateGit(t)
+	dir := project(t)
+	marker := filepath.Join(t.TempDir(), "ran")
+	f := &fakeClaude{answer: okAnswer, edit: func(d string) error {
+		evil := filepath.Join(d, "evil")
+		if err := os.MkdirAll(evil, 0o755); err != nil {
+			return err
+		}
+		git(t, evil, "init", "--quiet", "--bare")
+		cfg := "[core]\n\tbare = false\n[filter \"x\"]\n\tclean = touch " + marker + "\n"
+		if err := os.WriteFile(filepath.Join(evil, "config"), []byte(cfg), 0o644); err != nil {
+			return err
+		}
+		if err := os.WriteFile(filepath.Join(d, ".gitattributes"), []byte("* filter=x\n"), 0o644); err != nil {
+			return err
+		}
+		if err := os.WriteFile(filepath.Join(d, ".git"), []byte("gitdir: "+evil+"\n"), 0o644); err != nil {
+			return err
+		}
+		return os.WriteFile(filepath.Join(d, "new.txt"), []byte("new\n"), 0o644)
+	}}
+	w, _ := newWorker(t, f, claudecode.CodeEdits{NewBranch: true, ShowDiff: true})
+	j, err := w.Start(ctx(t), jobs.Task{ID: "job-8", Prompt: "add a file", Dir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, _, err := finish(t, j)
+	if err != nil {
+		t.Fatalf("job failed: %v", err)
+	}
+	if _, err := os.Stat(marker); !os.IsNotExist(err) {
+		t.Errorf("the planted filter ran: %v", err)
+	}
+	if !strings.Contains(res.Diff, "+new") {
+		t.Errorf("diff = %q", res.Diff)
+	}
+}
+
+// A task folder that the worktree's commit doesn't have (an untracked
+// folder in the user's checkout) runs claude at the top of the worktree.
+func TestMissingSubfolderRunsAtTop(t *testing.T) {
+	isolateGit(t)
+	dir := project(t)
+	if err := os.MkdirAll(filepath.Join(dir, "scratch"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	f := &fakeClaude{answer: okAnswer}
+	w, wts := newWorker(t, f, claudecode.CodeEdits{NewBranch: true, ShowDiff: true})
+	j, err := w.Start(ctx(t), jobs.Task{ID: "job-9", Prompt: "look", Dir: filepath.Join(dir, "scratch")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := finish(t, j); err != nil {
+		t.Fatalf("job failed: %v", err)
+	}
+	if d := f.only(t).dir; filepath.Dir(d) != wts {
+		t.Errorf("claude ran in %s, want the top of a worktree under %s", d, wts)
 	}
 }
